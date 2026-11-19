@@ -1,0 +1,3 @@
+[submodule "XRPCode"]
+	path = XRPCode
+	url = https://github.com/Open-STEM/XRPCode.git
