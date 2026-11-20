@@ -6,7 +6,8 @@ Decisions (2026-11-20, issues #12 and #20):
 
 - The **robot filesystem is the source of truth** (as in the official IDE).
 - **App mode**: each robot also has a local workspace folder `~/XRPCode/<slug>/`. The editor edits the local copy; saving uploads that file when the robot is connected; **Upload all** / **Pull** sync explicitly, with hash checks that detect conflicts. Agents edit the same folder.
-- **Browser mode** (no app, or robot page): the editor edits robot files directly; unsaved edits are kept as drafts in IndexedDB.
+- **Browser mode** (no app): the editor edits robot files directly; unsaved edits are kept as drafts in IndexedDB.
+- **No coding on phones** (decision 2026-11-20, issue #23): the panel targets computers and tablets. It is not part of the phones' robot-page bundle; phones run existing programs from the Control Panel's file dropdown.
 - **Reuse XRPWeb** (`Open-STEM/XRPWeb`, GPL-3.0): the Monaco editor with the in-browser Pyright language server and its stub bundles, the Blockly 12 blocks / Python generators / toolbox / locales, the block plugin system, the drivers catalog. Files that work unchanged are vendored unchanged (only import paths are rewritten); files tied to XRPWeb's managers (`AppMgr`, `EditorMgr`, `CommandToXRPMgr`) are ported: their logic is kept, the glue is ours.
 - **No Google Drive** (user decision): XRPWeb's Drive storage and Drive backup are replaced by ZIP backup/restore to the computer.
 - **Official parity** (XRPWeb File / View menus and file tree): New File (Python or Blockly), Upload Files, Export to PC, Save, Save As, Copy, New Folder, Rename, Delete, storage bar, View Python, Convert to Python, font size +/−, drivers, 3rd-party block plugins, power check before Run, save all before Run. AI Buddy is replaced by the Agent module. Run-on-boot (XRPWeb rewrites `/main.py` on every Run) is issue #19.
@@ -36,7 +37,6 @@ Website (`web/src/coding/`):
 - `web/src/coding/monaco/setup.ts` (`ensureMonacoInitialized`, ported from XRPWeb `components/MonacoEditor.tsx`)
 - `web/src/coding/monaco/lsp-client.ts` (Pyright worker + language client, ported from XRPWeb `components/lsp-client.ts`)
 - `web/src/coding/PythonEditor.tsx` (Monaco editor component; also used for plain-text files)
-- `web/src/coding/PlainEditor.tsx` (light fallback editor for the robot page)
 - `web/src/coding/blockly/setup.ts` (`loadXrpBlockly`, themes, `blocklyToPython`)
 - `web/src/coding/blockly/plugins.ts` (`PluginManager`, ported from XRPWeb `managers/pluginmgr.ts`)
 - `web/src/coding/BlocklyEditor.tsx` (Blockly workspace, ported from XRPWeb `components/blockly.tsx`)
@@ -88,7 +88,7 @@ Tests: `tests/web/coding/*.test.ts(x)`, `tests/e2e/coding-editor.spec.ts`, `test
   - `'@/utils/i18n'` → `'@/site/i18n'`.
   - Nothing else is changed. Each vendored file gets a first line `// Vendored from Open-STEM/XRPWeb <commit> <original path> (GPL-3.0). Do not edit; see web/scripts/vendor-xrpweb.mjs.`
 - Writes `web/src/vendor/xrpweb/SOURCE` (repo, commit, file list).
-- `xrpwebAssetUrl(path: string): string`: XRPWeb's public asset URLs are origin-relative (`/plugins/x/blocks.js`, `drivers/qwiic_i2c/package.json`). An `http(s)://` URL is returned unchanged; otherwise the leading `/` is removed and the path is resolved against `SITE_ORIGIN + "/xrpweb/"` (`SITE_ORIGIN` = `window.location.origin` on the website and in app mode, `https://xrpcode.cornellcuprobotics.com` in robot-page mode). `next.config.mjs` serves `/xrpweb/**` with `Access-Control-Allow-Origin: *` (rule specified here, owned by Site).
+- `xrpwebAssetUrl(path: string): string`: XRPWeb's public asset URLs are origin-relative (`/plugins/x/blocks.js`, `drivers/qwiic_i2c/package.json`). An `http(s)://` URL is returned unchanged; otherwise the leading `/` is removed and the path is resolved against `SITE_ORIGIN + "/xrpweb/"` (`SITE_ORIGIN` = `window.location.origin`). `next.config.mjs` serves `/xrpweb/**` with `Access-Control-Allow-Origin: *` (rule specified here, owned by Site).
 
 ### web/src/coding/blocks-format.ts
 
@@ -144,17 +144,12 @@ Port of XRPWeb `MonacoEditor.tsx` (editor part; Google Drive read-only logic rem
 - Ctrl/Cmd+S → Save; F5 → Run (same handlers as the toolbar). XRPWeb's Ctrl+K organize-imports binding is kept.
 - Disposes its model when the tab closes.
 
-### web/src/coding/PlainEditor.tsx
-
-- Used instead of `PythonEditor` in `robotPage` mode only: the robot page is served from the robot's own origin, where the cross-origin Pyright / Monaco workers cannot start, and the phone bundle must stay small (issue #5).
-- A `<textarea>` with a line-number gutter, monospace font, Tab inserts 4 spaces, Enter keeps the indentation (and adds 4 spaces after a line ending in `:`), Ctrl/Cmd+S. Same props as `PythonEditor`.
-
 ### web/src/coding/file-source.ts
 
 - `interface FileSource { readonly kind: "robot" | "workspace"; list(path: string): Promise<DirEntry[]>; read(path: string): Promise<Uint8Array>; write(path: string, data: Uint8Array): Promise<void>; rename(src: string, dst: string): Promise<void>; remove(path: string): Promise<void>; mkdir(path: string): Promise<void>; }`.
 - `class RobotFileSource implements FileSource`: forwards to `RobotSession` (`listDir`, `readFile`, `writeFile`, …). Directory removal removes children first (depth-first, one `remove` per entry). `write` creates missing parent folders.
 - `class WorkspaceFileSource implements FileSource`: forwards to `WorkspaceClient` for one robot id.
-- `fileSourceFor(mode, robot): FileSource | null`: app mode with a known `robotId` → `WorkspaceFileSource`; browser/robot-page mode with a session → `RobotFileSource`; otherwise `null` (the panel shows "Connect to see the robot's files").
+- `fileSourceFor(mode, robot): FileSource | null`: app mode with a known `robotId` → `WorkspaceFileSource`; browser mode with a session → `RobotFileSource`; otherwise `null` (the panel shows "Connect to see the robot's files").
 
 ### web/src/coding/file-ops.ts
 
@@ -192,7 +187,7 @@ All operations work on a `FileSource`, so they behave the same on the robot and 
 ### web/src/coding/CodingPanel.tsx
 
 - `<CodingPanel robot: CurrentRobot>`.
-- Layout (desktop): file tree on the left (resizable, 240 px default), editor tabs in the center, console at the bottom (resizable, 30% default). Below 768 px: tree in a slide-over drawer, console as a toggle under the editor.
+- Layout (desktop): file tree on the left (resizable, 240 px default), editor tabs in the center, console at the bottom (resizable, 30% default). No phone layout: below 768 px the same layout is kept (the tree collapses to icons) and a dismissible hint says "Coding works best on a computer or tablet".
 - Toolbar: **File** menu, **View** menu, **Save** (Ctrl/Cmd+S), **Run** (F5) / **Stop** (shown while running), and in app mode **Upload all**, **Pull**, **Open folder**, and the sync summary ("3 files to upload", "1 conflict").
   - **File** (XRPWeb order): New File… (`NewFileDialog`: name, type Python / Blockly, folder), Upload Files… (`UploadFilesDialog`), Export to PC (active tab's file), Save, Save As… (`SaveAsDialog`: folder tree + name), then **Drivers…** (`DriversDialog`), **Back up to ZIP…**, **Restore from ZIP…**.
   - **View**: View Python (Blockly tab: `ViewPythonDialog` shows the generated Python read-only, with Copy), Convert to Python (Blockly tab: writes `<name>.py` with the generated Python next to the `.blocks` file and opens it; the `.blocks` file is kept), Increase Font, Decrease Font.
@@ -318,7 +313,7 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 ### tests/web/coding/vendor-xrpweb.test.ts
 
 - Runs `vendor-xrpweb.mjs` against a fixture tarball (a minimal XRPWeb tree) with `--offline` and a pre-filled cache: the listed files are written, the alias imports are rewritten, each file starts with the vendored header, `SOURCE` lists them; a fixture missing an expected import pattern makes the script fail.
-- `xrpwebAssetUrl`: `/plugins/a/b.js`, `plugins/a/b.js` → `<origin>/xrpweb/plugins/a/b.js`; `https://x/y` unchanged; robot-page mode uses the website origin.
+- `xrpwebAssetUrl`: `/plugins/a/b.js`, `plugins/a/b.js` → `<origin>/xrpweb/plugins/a/b.js`; `https://x/y` unchanged.
 
 ### tests/web/coding/blockly-setup.test.ts (jsdom, real vendored files)
 
@@ -357,11 +352,6 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 - App mode: Save writes locally and calls `upload` with the path; a conflict result opens the dialog; Run uploads all changed files before `run`.
 - No session in app mode: Save works, Run is disabled.
 - File menu: New File creates `name.py` / `name.blocks` and opens it; Convert to Python writes the `.py` next to the `.blocks` file; Increase Font raises the store's font size by 1.
-- Robot-page mode renders `PlainEditor` instead of `PythonEditor`.
-
-### tests/web/coding/plain-editor.test.tsx
-
-- Tab inserts 4 spaces; Enter after `if x:` indents by 4 more than the line; Ctrl+S calls `onSave`.
 
 ### tests/e2e/coding-editor.spec.ts (Playwright against `next build && next start`, no robot)
 

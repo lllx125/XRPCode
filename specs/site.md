@@ -145,8 +145,8 @@ Tests: `tests/web/site/*.test.tsx`.
 
 The robot serves a bootstrap page that loads this bundle from `https://xrpcode.cornellcuprobotics.com/robot-page/v1/robot-page.js` (see XRP local, `page.py`). Phones use it over Wi-Fi without the app.
 
-- `web/src/robot-page/main.tsx`: mounts into `#root` a reduced shell: `<ThemeProvider><ConnectionProvider>` (Connection detects `window.__XRP_ROBOT__` and runs in `robotPage` mode), connects to the robot automatically (`useConnection().connect` for the single robot), then shows the same `<TopBar>` with hash routing (`#/control`, `#/code`, `#/connection`) instead of Next.js routes.
-- Included subpages (default until issue #5 decides): **Control** (default), **Code**, **Connection**. Twin and Agent are not included (Agent needs the app; Twin's 3D libraries are large). Code uses `PlainEditor` instead of Monaco (Monaco's workers cannot start cross-origin from the robot's page, and they are several MB); Blockly is included.
+- `web/src/robot-page/main.tsx`: mounts into `#root` a reduced shell: `<ThemeProvider><ConnectionProvider>` (Connection detects `window.__XRP_ROBOT__` and runs in `robotPage` mode), connects to the robot automatically (`useConnection().connect` for the single robot), then shows the same `<TopBar>` with hash routing (`#/control`, `#/connection`) instead of Next.js routes.
+- Included subpages: **Control** (default) and **Connection** only. Code is not included: people are not expected to code on a phone (decision 2026-11-20, issue #23); the Control Panel's file dropdown runs existing programs. Twin and Agent are not included (Agent needs the app; Twin's 3D libraries are large).
 - i18n, Settings and Help are included (same components).
 - `web/scripts/build-robot-page.mjs`: esbuild, `bundle`, `minify`, target `es2020`, output `web/public/robot-page/v1/robot-page.js` and `.css` (Tailwind build). The `v1` path segment changes only when `robotPageVersion` changes in XRP local, so robots with an older service keep loading a compatible bundle.
 - `public/robot-page/**` is served with `Access-Control-Allow-Origin: *` and `Cache-Control: public, max-age=300` (set in `next.config.mjs` `headers()`).
@@ -170,7 +170,7 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 
 ### tests/web/site/robot-page.test.tsx
 
-- With `window.__XRP_ROBOT__` set and a mocked `ConnectionProvider`: the bundle's shell renders Control first, `#/code` shows the Coding Panel, and Twin/Agent links are absent.
+- With `window.__XRP_ROBOT__` set and a mocked `ConnectionProvider`: the bundle's shell renders Control first, `#/connection` shows the Connection tab, and Code/Twin/Agent links are absent.
 
 ### tests/web/site/i18n.test.ts
 
