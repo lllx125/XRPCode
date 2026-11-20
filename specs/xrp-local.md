@@ -5,8 +5,8 @@ Code that runs **on the robot** (MicroPython) and is uploaded by XRPCode, plus t
 The module provides:
 
 - **Robot Wi-Fi service**: joins the configured Wi-Fi network at boot and serves the "Robot Wi-Fi service protocol" defined in `specs/connection.md` (status, identify, console WebSocket with a controller lease, bootstrap page).
-- **Control data shim**: lets the unchanged official `XRPLib.gamepad.Gamepad` receive Control Panel input over Wi-Fi and USB, not only over Bluetooth, and lets robot programs publish values to the Control Panel (`xrpcode.panel`).
-- **Run state**: tells the service whether user code is running, so Ctrl-C from Wi-Fi interrupts it.
+- **Bluetooth import shim** (Wi-Fi mode only): keeps the official XRPLib from starting the Bluetooth console on top of the Wi-Fi console. Control Panel data uses the official XPP protocol (`XRPLib/puppet.py`, XRPLib ≥ 2.2.1) in its `USB_STDIO` mode, which works over the Wi-Fi console unchanged (verified on the robot, see `specs/connection.md` → "XPP data channel"). This module adds no gamepad or data code.
+- **Run state**: tells the service whether user code is running, so the Wi-Fi interrupt message stops it.
 - **Installer**: `install_service` / `installServiceFiles` copy the robot files over any `RobotSession`, with version checks.
 
 Out of scope: the client side of the protocol (Connection), the UI bundle served to phones (issue #5), the Control Panel layout file format (Control Panel), the Digital Twin file format (Digital Twin; its only robot file is `/lib/xrpcode/twin.json`).
@@ -29,9 +29,7 @@ Robot (MicroPython, under `robot/`; the tree mirrors the robot filesystem):
 - `robot/lib/xrpcode/console.py` (`WsConsole`: the `os.dupterm` stream backed by the console WebSocket)
 - `robot/lib/xrpcode/lease.py` (pure controller lease logic; CPython-testable)
 - `robot/lib/xrpcode/runstate.py` (is user code running?)
-- `robot/lib/xrpcode/control.py` (gamepad data dispatcher, Bluetooth/Wi-Fi/USB sources, `ble.blerepl` shim)
-- `robot/lib/xrpcode/frames.py` (pure parser for USB control frames; CPython-testable)
-- `robot/lib/xrpcode/panel.py` (public API for programs: `xrpcode.panel.show`)
+- `robot/lib/xrpcode/bleshim.py` (`ble.blerepl` stand-in for Wi-Fi mode)
 - `robot/lib/xrpcode/identify.py` (LED blink)
 - `robot/lib/xrpcode/page.py` (bootstrap HTML for `GET /`)
 
@@ -53,7 +51,7 @@ Tests:
 ## Imports
 
 - `RobotSession` (TypeScript interface and Python class) from Connection: `info`, `exec`, `listDir`/`list_dir`, `readFile`/`read_file`, `writeFile`/`write_file`, `mkdir`, `remove`, `rename`.
-- `TRANSPORT_PRIORITY`, the robot Wi-Fi service protocol, the config file format and the control frame format (`specs/connection.md` → "Robot Wi-Fi service protocol" and "Control data channel") from Connection. This module implements the robot side of them.
+- `TRANSPORT_PRIORITY`, the robot Wi-Fi service protocol, the config file format and the interrupt text frame (`specs/connection.md` → "Robot Wi-Fi service protocol") from Connection. This module implements the robot side of them.
 - The Control Panel and Digital Twin only read/write files on the robot; they import nothing from here.
 
 ## Implementations
@@ -69,7 +67,7 @@ Tests:
 - Everything network-related runs on core 0 through **socket callbacks**: `sock.setsockopt(socket.SOL_SOCKET, 20, handler)` (the `SO_REGISTER_HANDLER` option used by MicroPython's WebREPL). MicroPython runs these handlers as scheduled callbacks between bytecodes of the running program, so the service answers while user code runs (including `time.sleep` and busy loops). Handlers must be short and never block: all sockets are non-blocking (`setblocking(False)`), and every handler catches all exceptions (an uncaught exception in a scheduled callback would be raised inside the user's program).
 - Writes always loop on partial `write()` results (W3). Outgoing data is queued and sent from the handlers; see `httpd.py`.
 - Memory budget: the service must use < 40 KB of heap when idle (checked by the hardware test with `gc.mem_free()` before/after start).
-- Pure modules (`httpparse`, `ws`, `lease`, `frames`) import nothing robot-specific, so they run unchanged on CPython for tests.
+- Pure modules (`httpparse`, `ws`, `lease`) import nothing robot-specific, so they run unchanged on CPython for tests.
 - Constants (in `start.py`): `HTTP_PORT = 80`, `BOOT_WIFI_WAIT_MS = 8000`, `MAX_HTTP_CLIENTS = 3`, `CONSOLE_TX_BUF = 8192`, `IDLE_POLL_MS = 60`.
 
 ### robot/boot.py
@@ -109,13 +107,13 @@ except Exception as e:
 
 - `start() -> None`, called by `/boot.py`:
   1. `cfg = config.load()`. Writes nothing.
-  2. If `cfg["wifi"]` is `None` or has no `ssid`: `control.install_bluetooth_mode()` and return. Wi-Fi stays off (Wi-Fi slows Bluetooth, B3).
+  2. If `cfg["wifi"]` is `None` or has no `ssid`: return (the official `main.py` starts Bluetooth as usual). Wi-Fi stays off (Wi-Fi slows Bluetooth, B3).
   3. `ok = netup.join(cfg, BOOT_WIFI_WAIT_MS)`.
-  4. If not `ok`: turn Wi-Fi off (`wlan.active(False)`), `control.install_bluetooth_mode()`, write `/lib/xrpcode/last_wifi_error.txt` (`{"status": <wlan.status()>, "ssid": ...}`), return. The official `main.py` then starts the Bluetooth REPL as usual.
+  4. If not `ok`: turn Wi-Fi off (`wlan.active(False)`), write `/lib/xrpcode/last_wifi_error.txt` (`{"status": <wlan.status()>, "ssid": ...}`), return. The official `main.py` then starts the Bluetooth REPL as usual.
   5. If `ok` and `cfg["bluetooth_when_wifi"]` is false (the default):
      - `console.install()`: creates the `WsConsole` and attaches it with `os.dupterm(stream, 0)`. Because slot 0 is now taken, the official `main.py` does not start the Bluetooth REPL (it only imports `ble.blerepl` when `os.dupterm(None, 0)` returns `None`; this must be confirmed by `test_main_py_skips_ble` in the hardware tests for the current official `main.py`).
-     - `control.install_wifi_mode()` (puts the `ble.blerepl` shim in `sys.modules`, see `control.py`).
-  6. If `ok` and `bluetooth_when_wifi` is true: `control.install_bluetooth_mode()`; the console WebSocket is then refused with close code `4003` (`bluetooth_console`), because the only dupterm slot belongs to Bluetooth. Status and identify still work.
+     - `bleshim.install()` (see `bleshim.py`). Without it, the first `import ble.blerepl` (done by `XRPLib/puppet.py` when a program uses the gamepad) would run the official `background_task()`, which calls `os.dupterm(stream, 0)` and takes the console away from Wi-Fi.
+  6. If `ok` and `bluetooth_when_wifi` is true: nothing more (the official `main.py` starts Bluetooth); the console WebSocket is then refused with close code `4003` (`bluetooth_console`), because the only dupterm slot belongs to Bluetooth. Status and identify still work.
   7. `runstate.install()`, `httpd.start(HTTP_PORT, routes)`.
 - `routes`: `GET /` → `page.html()`, `GET /xrp/status` → `status()`, `POST /xrp/identify` → `identify.blink(3000)` then `204`, `GET /xrp/console` with `Upgrade: websocket` → `console.accept(conn, query)`. Anything else → `404`. `OPTIONS` on any `/xrp/*` path → `204` with the CORS headers below.
 - All `/xrp/*` responses carry `Access-Control-Allow-Origin: *` and `Cache-Control: no-store`, so the website and the local app can read them.
@@ -171,9 +169,9 @@ RFC 6455 server side, only what the console needs.
 ### robot/lib/xrpcode/console.py
 
 - `class WsConsole` (`io.IOBase` subclass, used with `os.dupterm`):
-  - `readinto(buf) -> int | None`: copies bytes from the receive buffer (filled from binary frames); returns `None` when empty (non-blocking, as dupterm expects).
+  - `readinto(buf) -> int | None`: copies bytes from the receive buffer (filled from binary frames); returns `None` when empty (non-blocking, as dupterm expects). **A call that finds the buffer empty records `runstate.note_idle_read()`**: measured on the robot (2026-11-20), the waiting REPL calls `readinto` on the slot-0 stream about 32 000 times per second, while a running program (even in `time.sleep`) calls it never.
   - `write(buf) -> int`: called by the REPL for every output byte. Appends to the console connection's `tx` (up to `CONSOLE_TX_BUF`). When no client is attached, output is dropped. When the buffer is full, it waits up to 1 s, flushing the socket directly, then drops the oldest bytes and appends `"\r\n[output dropped]\r\n"` once. So `print` in a tight loop slows the program down instead of using unbounded memory.
-  - `ioctl(op, arg)`: `MP_STREAM_POLL` (3) returns readable when the receive buffer is non-empty. **Every poll call records `runstate.note_poll()`**: the REPL polls its input streams only while it is waiting for input.
+  - `ioctl(op, arg)`: `MP_STREAM_POLL` (3) returns readable when the receive buffer is non-empty, and always writable. Polls are **not** counted as idle: the REPL never polls (measured), but XPP's 20 ms `select.poll` timer does while a program runs. XPP reads only when data is waiting, so its reads never find the buffer empty.
 - `install()`: creates the singleton and calls `os.dupterm(stream, 0)`.
 - `accept(conn, query)`:
   - If dupterm slot 0 is not ours (Bluetooth mode): handshake, then close with `4003` / `bluetooth_console`.
@@ -183,8 +181,8 @@ RFC 6455 server side, only what the console needs.
     - `replaced_same` → close the old socket with `1000`, attach the new one.
     - `granted` → attach.
   - Frames from the attached socket:
-    - **Binary**: console input bytes. Each `0x03` byte goes through `runstate.interrupt_byte()` (see below); the other bytes go to the receive buffer.
-    - **Text**: control messages (format in `specs/connection.md` → "Control data channel"): `"G" + hex` → `control.feed(binascii.unhexlify(hex))`. Other text → ignored.
+    - **Binary**: console input bytes, all appended to the receive buffer unchanged (including `0x03`: it may be XPP data; the REPL and `kbd_intr` handle real Ctrl-C bytes when they read them).
+    - **Text** `"I"`: `runstate.interrupt()`. Other text → ignored.
     - **Ping** → pong. **Close** → release the lease, detach.
   - Detach or a socket error releases the lease. Output is then dropped until the next client.
 
@@ -192,42 +190,22 @@ RFC 6455 server side, only what the console needs.
 
 Decides whether user code is running, without hooks in user programs.
 
-- The REPL waits for input by polling its streams (`WsConsole.ioctl`); while user code runs (including `time.sleep`), nothing polls stdin.
-- `note_poll()`: stores `time.ticks_ms()`.
-- `running() -> bool`: `ticks_diff(now, last_poll) > IDLE_POLL_MS`, and at least one poll has happened since boot. Before the first poll (the official `main.py` may be running `/law.py`, O1), returns `True`.
-- `interrupt_byte()`: called for a `0x03` from the Wi-Fi console.
-  - If `running()`: `micropython.schedule(_raise_kbd, None)` once, where `_raise_kbd` raises `KeyboardInterrupt` (an exception raised in a scheduled callback propagates into the interrupted program). Further `0x03` bytes within 100 ms are dropped. Tested to stop busy loops, sleeps and XRPLib motor loops in 15–150 ms.
-  - Else: the `0x03` is put into the receive buffer like any other byte (the REPL handles it, e.g. `\r\x03\x03` when entering the raw REPL).
+- The REPL waits for input by reading its streams (`WsConsole.readinto` on an empty buffer); while user code runs (including `time.sleep`), nothing does.
+- `note_idle_read()`: stores `time.ticks_ms()`.
+- `running() -> bool`: `ticks_diff(now, last_idle_read) > IDLE_POLL_MS`, and at least one idle read has happened since boot. A program blocked in `input()` counts as not running (it reads like the REPL). Before the first poll (the official `main.py` may be running `/law.py`, O1), returns `True`.
+- `interrupt()`: called for the `"I"` text frame from the Wi-Fi console.
+  - If `running()`:
+    1. If `"XRPLib.puppet"` is in `sys.modules` and its `Puppet._DEFAULT_PUPPET_INSTANCE` exists, call its `stop()` (inside `try`). This ends XPP stdin polling and turns Ctrl-C back on (`kbd_intr(3)`), so the console works right after the program ends.
+    2. `micropython.schedule(_raise_kbd, None)` once, where `_raise_kbd` raises `KeyboardInterrupt` (an exception raised in a scheduled callback propagates into the interrupted program). Further `"I"` frames within 100 ms are ignored. Tested to stop busy loops, sleeps and XRPLib motor loops in 15–150 ms.
+  - Else: a `0x03` byte is put into the receive buffer (the REPL or `input()` handles it as Ctrl-C).
 - `install()`: nothing to set up beyond module state; exists so `start.py` documents the order.
 - Limitation: only meaningful in Wi-Fi console mode (when `WsConsole` is the dupterm stream). In Bluetooth mode `running` is reported as `null`.
 
-### robot/lib/xrpcode/frames.py (pure)
+### robot/lib/xrpcode/bleshim.py
 
-- `class UsbFrameParser`: finds control frames in a byte stream read from `sys.stdin` over USB. Frame format: `ESC "G" <even number of lowercase hex digits> "\n"` (`\x1bG...\n`), max 130 hex digits. `feed(data: bytes) -> list[bytes]` returns decoded packets; all other bytes are discarded.
-
-### robot/lib/xrpcode/control.py
-
-Delivers Control Panel packets to the official `XRPLib.gamepad.Gamepad`, which calls `from ble.blerepl import uart` and `uart.set_data_callback(cb)`, and expects packets `[0x55, n, idx, val, idx, val, ...]` (values 0–255, see Control Panel). Programs keep using the official API unchanged.
-
-- `class Dispatcher`: `set_data_callback(cb)` stores `cb`; `feed(packet: bytes)` calls `cb(packet)` inside `try` (errors printed once, not raised).
-- `dispatcher: Dispatcher` (module singleton).
-- `install_wifi_mode()`:
-  - Creates a module object `shim` with `shim.uart = dispatcher` and sets `sys.modules["ble.blerepl"] = shim`, so `import ble.blerepl` (from `gamepad.py`, or from the official `main.py`) does **not** start the Bluetooth REPL and does not steal dupterm slot 0. Confirmed by the hardware test `test_gamepad_over_wifi`.
-  - Wi-Fi packets arrive as console text frames (`console.py`).
-- `install_bluetooth_mode()`:
-  - `import ble.blerepl` here (it starts the official Bluetooth REPL exactly as `main.py` would; importing twice is a no-op), then wraps `ble.blerepl.uart.set_data_callback` so that a registered callback is also stored in `dispatcher`. Bluetooth packets keep arriving on the official data characteristic; USB packets reach the same callback through the dispatcher.
-  - If `ble.blerepl` is missing (no official library), do nothing.
-- **USB source** (both modes): when a callback is set, start a 20 ms `machine.Timer` that, while `runstate`/the program is running, polls `sys.stdin` with `select.poll` (timeout 0), reads available bytes, and feeds `UsbFrameParser` → `dispatcher.feed`. While this reader is active, other stdin input to the program is discarded (documented limitation: a program cannot use `input()` and the gamepad over USB at the same time). The client only sends USB frames between the robot's "gamepad start" and "gamepad stop" signals (Control Panel/Connection).
-- `feed(packet)`: module-level alias of `dispatcher.feed`.
-
-### robot/lib/xrpcode/panel.py
-
-Public API for user programs (documented in the docs as "Show values on the Control Panel").
-
-- `show(name: str, value) -> None`: prints `"\x1bV" + json.dumps([name, value]) + "\n"` to stdout. The client removes these lines from the console and shows them in readout widgets (Control Panel).
-  - `name`: 1–16 characters; `value`: number, bool, or string ≤ 32 characters (longer strings are cut). Each line stays < 64 bytes (Bluetooth B1).
-  - Rate limit: at most 10 lines per second per name; extra calls only update the pending value, which is printed by the next allowed call. No timers are used, so a value only appears when the program calls `show` again; `flush()` prints all pending values now.
-- Import is cheap and has no side effects.
+- `install() -> None` (Wi-Fi mode only): if `"ble.blerepl"` is not yet in `sys.modules`, creates a module object `shim` with `shim.uart = _NoBle()` and sets `sys.modules["ble.blerepl"] = shim` (and `sys.modules["ble"]` if missing).
+- `class _NoBle`: `_connections = ()` (so `Puppet` in `AUTO` mode selects `USB_STDIO`, i.e. our console), `set_data_callback(cb)` and `write_data(data)` do nothing, `is_connected() -> False`.
+- The official `main.py` imports `ble.blerepl` only when dupterm slot 0 is empty, which it is not in Wi-Fi mode; the shim covers every other importer. Confirmed by `test_main_py_skips_ble` and `test_gamepad_over_wifi`.
 
 ### robot/lib/xrpcode/identify.py
 
@@ -253,7 +231,7 @@ Public API for user programs (documented in the docs as "Show values on the Cont
 | `/lib/xrpcode/twin.json` | Digital Twin | small (≤ 8 KB) wiring notes only; models and thumbnails are not stored on the robot; kept on update |
 | `/control_panel.json` | user / Control Panel | kept on update |
 
-The official IDE's library update replaces only `/lib/XRPLib` and `/lib/ble`, so everything here survives it. A UF2 reflash that wipes the filesystem removes it (not tested).
+The official library update (and ours, Connection → "Robot setup") deletes and rewrites only `/lib/XRPLib`, `/lib/ble`, `/lib/phew` (and `/lib/AgXRPLib`) and writes the official `/main.py` project files, so everything here survives it. A UF2 reflash that wipes the filesystem removes it (not tested).
 
 ### web/scripts/gen-service-files.mjs and scripts/sync_service_files.py
 
@@ -296,13 +274,13 @@ The official IDE's library update replaces only `/lib/XRPLib` and `/lib/ble`, so
 
 - Table test for `request`: none → granted; same id → `replaced_same`; other id → `busy`; other id with takeover → `taken_over`; `release` by a non-holder does nothing; `current()` reports `since_ms`.
 
-### tests/robot/test_frames.py
+### tests/robot/test_bleshim.py
 
-- `\x1bG5502040f\n` → `[b"\x55\x02\x04\x0f"]`; frames mixed with other bytes and split across `feed` calls are found; odd hex length, non-hex, or > 130 digits are discarded without breaking the next frame.
+- After `install()`, `from ble.blerepl import uart` returns the stand-in, `len(uart._connections) == 0`, and the callbacks are no-ops; `install()` does nothing if a real `ble.blerepl` is already imported.
 
-### tests/robot/test_panel.py
+### tests/robot/test_runstate.py
 
-- With `sys.stdout` captured and a fake clock: `show("speed", 1.5)` prints `\x1bV["speed", 1.5]\n`; 20 calls within one second print at most 10 lines; long strings are cut to 32 characters; every line is < 64 bytes.
+- With a fake clock: idle reads keep `running()` false; 61 ms without an idle read → true; `interrupt()` while running stops a fake `XRPLib.puppet` default instance and schedules one `KeyboardInterrupt` (stub `micropython.schedule`), a second `interrupt()` within 100 ms does nothing; while idle it puts `0x03` into the console buffer.
 
 ### tests/app/xrp_local/test_install.py and tests/web/xrp-local/install.test.ts
 
@@ -318,8 +296,10 @@ Needs a robot over USB with Wi-Fi credentials in `XRP_WIFI_SSID` / `XRP_WIFI_PAS
 - `test_status_and_identify`: `GET /xrp/status` matches the schema; `POST /xrp/identify` → `204`.
 - `test_main_py_skips_ble`: with Wi-Fi configured, no `XRP-xxxxx` Bluetooth advertisement is seen for 10 s after boot. With a wrong password, Bluetooth is advertised and `last_wifi_error.txt` exists.
 - `test_status_while_running`: while `while True: pass` runs, `/xrp/status` answers within 500 ms and `running` is `true`; at the REPL, `running` is `false`.
-- `test_ctrl_c_over_wifi`: Ctrl-C stops a busy loop, a `time.sleep(30)`, and an XRPLib motor loop within 1 s.
+- `test_interrupt_over_wifi`: the `"I"` frame stops a busy loop, a `time.sleep(30)`, an XRPLib motor loop, and a program polling the gamepad over XPP within 1 s; afterwards the raw REPL can be entered on the first try. Binary `0x03` bytes sent while a program runs do not stop it.
+- `test_running_with_xpp`: `running` stays `true` while a gamepad program receives XPP frames every 50 ms.
 - `test_lease`: second client id gets `4001`; takeover gives the first `4002`.
-- `test_gamepad_over_wifi` and `test_gamepad_over_usb`: a program using `Gamepad.get_default_gamepad()` prints `get_value(X1)` after packets are sent over each channel; over Wi-Fi no Bluetooth REPL is started by the import.
+- `test_gamepad_over_wifi` and `test_gamepad_over_usb` (official XRPLib ≥ 2.2.1 installed): a program using `Gamepad.get_default_gamepad()` and `start()` emits PROGRAM_START, then prints `get_value(X1)` after XPP VAR_UPDATE frames are sent over each channel; over Wi-Fi no Bluetooth advertisement starts and the console stays on Wi-Fi.
+- `test_firmware_1_28`: the whole hardware suite also passes on the official MicroPython 1.28.0 firmware for the board (current official release); until then only 1.25 preview is verified.
 - `test_idle_memory`: the idle service uses < 40 KB.
 - `test_output_flood`: `for i in range(100000): print(i)` neither crashes the robot nor blocks status requests; the client receives the end of the output.

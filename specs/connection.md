@@ -34,7 +34,8 @@ Website (TypeScript, under `web/`):
 - `web/src/connection/raw-repl.ts` (raw REPL protocol over a `Transport`)
 - `web/src/connection/session.ts` (`ReplRobotSession`: `RobotSession` over a transport)
 - `web/src/connection/robot-snippets.ts` (MicroPython code strings sent to the robot)
-- `web/src/connection/console-filter.ts` (removes control signals from console output)
+- `web/src/connection/xpp.ts` (XPP frame codec, ported from the official `XRPLib/puppet.py` and XRPWeb `connections/connection.ts`)
+- `web/src/connection/console-filter.ts` (`XppFilter`: separates XPP frames from console output)
 - `web/src/connection/app-client.ts` (talks to the local app; `AppRobotSession`)
 - `web/src/connection/manager.ts` (`BrowserConnectionManager`: browser-only discovery and connections)
 - `web/src/connection/react.tsx` (`ConnectionProvider`, hooks)
@@ -44,6 +45,15 @@ Website (TypeScript, under `web/`):
 - `web/src/components/connection/ConnectionTab.tsx` (switch transport on a robot page)
 - `web/src/components/connection/WifiSetupDialog.tsx` (Wi-Fi setup popup)
 - `web/src/components/connection/ConnectPrompt.tsx` (shown on a robot page that is not connected)
+- Robot setup sub-module (library and firmware updates, power checks; reuses XRPWeb code, GPL-3.0):
+  - `web/scripts/fetch-xrp-firmware.mjs` (build step: stages the latest official `Open-STEM/XRP_Firmware` release)
+  - `web/scripts/gen-firmware-manifests.mjs` (copied from XRPWeb `scripts/gen-firmware-manifests.mjs`)
+  - `web/src/connection/setup/firmware-loader.ts` (copied from XRPWeb `src/utils/firmware-loader.ts`, adapted to our asset base URL; exports XRPWeb's `firmwareLoaderUrl(pathRelativeToFirmwareRoot)` and `resolveInstall`, also used by Coding Panel for the XRPLib stub zip)
+  - `web/src/connection/setup/board.ts` (board id from robot info)
+  - `web/src/connection/setup/updates.ts` (version check, library install, restart, BOOTSEL)
+  - `web/src/connection/setup/power.ts` (battery / power-switch check)
+  - `web/src/components/connection/setup/UpdatePrompt.tsx`, `FirmwareWizard.tsx`, `FirmwareLoaderDialog.tsx`, `PowerDialogs.tsx` (ported from XRPWeb `components/dialogs/updatedlg.tsx`, `firmware-install-wizard.tsx`, `firmware-loaderdlg.tsx`, `power-switchdlg.tsx`, `battery-baddlg.tsx`)
+  - `app/xrpcode_app/connection/bootsel.py` (app mode: copy a UF2 to the BOOTSEL drive)
 
 Local app (Python, package `xrpcode_app`, under `app/`):
 
@@ -56,7 +66,7 @@ Local app (Python, package `xrpcode_app`, under `app/`):
 - `app/xrpcode_app/connection/raw_repl.py` (raw REPL protocol)
 - `app/xrpcode_app/connection/session.py` (`RobotSession`)
 - `app/xrpcode_app/connection/snippets.py` (MicroPython code strings; same content as `robot-snippets.ts`)
-- `app/xrpcode_app/connection/console_filter.py` (same as `console-filter.ts`)
+- `app/xrpcode_app/connection/xpp.py`, `app/xrpcode_app/connection/console_filter.py` (same as `xpp.ts`, `console-filter.ts`)
 - `app/xrpcode_app/connection/store.py` (known-robots file)
 - `app/xrpcode_app/connection/discovery.py` (USB, Bluetooth and Wi-Fi discovery)
 - `app/xrpcode_app/connection/manager.py` (`ConnectionManager`: merging, priority, auto-upgrade, one link)
@@ -75,6 +85,7 @@ Tests:
 - `installServiceFiles(session: RobotSession): Promise<void>` from XRP local: same, browser side.
 - `SERVICE_VERSION: str` / `SERVICE_VERSION: string` from XRP local: version string of the robot service this build ships.
 - The **robot Wi-Fi service protocol** (section "Robot Wi-Fi service protocol" below) is defined here and implemented by XRP local.
+- `backupToZip(source, slug, opts, onProgress)` and `RobotFileSource` from Coding Panel (firmware wizard's optional backup step).
 - The local app shell mounts `build_router()` from this module and serves it on `127.0.0.1:47823`; it also provides `GET /api/health` (see "Local app contract").
 
 ## Implementations
@@ -90,7 +101,9 @@ Tests:
 - **Wi-Fi controller lease**: at most one client id controls a robot over Wi-Fi. A client id belongs to a device: the local app uses one id for all its windows; a browser uses one id per origin (stored in `localStorage`), so all tabs of one browser share it. A different client is refused (`busy`) unless it explicitly takes over (the old client is closed with `taken_over`).
 - **Running programs**: entering the raw REPL sends Ctrl-C, which interrupts a running program. Connecting therefore does not enter the raw REPL. The first command that needs it does (the official IDE behaves the same on connect).
 - **Stop**:
-  - USB and Wi-Fi: send `0x03` (Ctrl-C) into the console. This was tested over Wi-Fi to interrupt busy loops, sleeps, blocking sockets and XRPLib motor loops in 15–150 ms.
+  - USB: send `"\r\x03"` into the console. While a program uses XPP (see "XPP data channel"), the official `puppet.py` turns Ctrl-C off (`kbd_intr(-1)`) and only turns it back on when it reads a `0x03` outside a frame, so the first Ctrl-C may only end XPP polling. Therefore: wait up to 300 ms for `run()` to end, and repeat, at most 3 times (the official XRPWeb also retries).
+  - Wi-Fi: send the **interrupt text frame** `"I"` on the console socket (not a `0x03` byte: console bytes may be XPP binary data, which can contain `0x03`). The robot service raises `KeyboardInterrupt` in the running program and stops XPP polling (XRP local, `runstate.py`). Tested over Wi-Fi to interrupt busy loops, sleeps, blocking sockets and XRPLib motor loops in 15–150 ms (with the earlier `0x03` design; the interrupt path on the robot is the same). Repeat like USB if `run()` has not ended.
+  - `RawRepl.enter()` after a stop retries `"\r\x03\x03\x01"` up to 3 times, 100 ms apart, because XPP polling may consume the first bytes.
   - Bluetooth: the official robot code cannot interrupt a running program from Bluetooth input. Send the official stop message instead (see `webbluetooth.ts`), which sets `/lib/ble/isrunning` and resets the robot; then reconnect.
   - In every case, after the program has stopped, run the motor reset snippet (`SNIPPET_RESET_BOT`). Ctrl-C alone leaves motors at their last effort.
 - **Bluetooth output limit**: the official robot code sends Bluetooth output in fixed 200-byte packets and silently drops whatever exceeds the negotiated MTU − 3 (bug B1). Every snippet this module runs over Bluetooth must keep its output small (target < 160 bytes per line, results printed as compact JSON). Programs that print a lot may lose output on clients with MTU < 203 (macOS/iOS). This is a known limitation, not fixed here.
@@ -114,6 +127,7 @@ This is the contract between this module (client) and the robot service (XRP loc
   - If another client id holds the lease and `takeover=0`: the robot accepts, then immediately closes with code `4001` (reason `busy`).
   - With `takeover=1`, the robot closes the previous controller's socket with code `4002` (reason `taken_over`) and attaches the new one.
   - A second socket from the **same** client id replaces the first one without `4002`. The client must keep one console socket per robot and per client id.
+  - Client → robot **text** frame `"I"`: interrupt the running program (see Stop). Binary bytes, including `0x03`, are always passed to the console unchanged; when no program runs, the REPL itself handles a `0x03` byte (e.g. when entering the raw REPL). Other text frames are ignored.
 - **Config file** on the robot: `/lib/xrpcode/config.json`. Written by this module, read by the robot service at boot. The official IDE's library update does not touch `/lib/xrpcode/`.
   ```json
   {"version": 1, "name": "xrp-0c85e", "wifi": {"ssid": "RedRover", "password": ""}, "bluetooth_when_wifi": false}
@@ -121,20 +135,23 @@ This is the contract between this module (client) and the robot service (XRP loc
   - `bluetooth_when_wifi: false` means: when the robot joins Wi-Fi at boot, the Bluetooth console is not started, so the robot is not listed under Bluetooth. If Wi-Fi does not connect at boot, Bluetooth starts as usual.
 - **Local name**: the service sets the network hostname to the robot name, so `http://<name>.local/` works where the network passes mDNS. Best effort; campus networks may block it.
 
-### Control data channel (implemented by XRP local on the robot)
+### XPP data channel (official XRP Puppet Protocol)
 
-Carries Control Panel input to the official `XRPLib.gamepad.Gamepad` and values from `xrpcode.panel.show` back, on every transport. Kept tiny (minimal robot rule, see `specs/xrp-local.md`).
+Carries Control Panel input to the official `XRPLib.gamepad.Gamepad` (and, later, Dashboard data, issue #21) on every transport. The robot side is the unchanged official `XRPLib/puppet.py` (XRPLib ≥ 2.2.1); XRP local adds no code for it (minimal robot rule). With an older XRPLib the channel never becomes active and the Control Panel shows the library update prompt (see "Robot setup").
 
-- **Robot → client signals**, embedded in console output:
-  - `ESC "e"` (`\x1b\x65`): the program called `Gamepad.start()` ("gamepad start"; official XRPLib behavior).
-  - `ESC "f"` (`\x1b\x66`): `Gamepad.stop()` ("gamepad stop").
-  - `ESC "V" <json array [name, value]> "\n"`: a panel value from `xrpcode.panel.show`.
-  - These bytes are removed from the console stream by `ConsoleFilter` and reported as events. The gamepad is also considered stopped when `run()` ends.
-- **Client → robot packets**: the official format `[0x55, n, idx0, val0, idx1, val1, ...]` (`n` = number of following bytes, values 0–255, built by the Control Panel). Sent only while the gamepad is started. Per transport:
-  - Bluetooth: `writeValueWithResponse` on `XPP.rx` (the official data characteristic).
-  - Wi-Fi: a WebSocket **text** frame `"G" + lowercase hex(packet)` on the console socket (binary frames stay console bytes).
-  - USB: the bytes `"\x1bG" + hex(packet) + "\n"` written into the serial stream (the robot reads them from stdin while the program runs).
-- Rate: at most one packet per 50 ms, only changed values (as the official IDE).
+- **Frame**: `AA 55 <type> <len> <payload: len bytes> 55 AA`, `len ≤ 251`. All multi-byte values little-endian.
+  - `1` VAR_DEF: `name_len, name (UTF-8), var_type, permissions, var_id`.
+  - `2` VAR_UPDATE: `count (1–50)`, then `count` × `var_id, var_type, value` (int: int32, float: float32, bool: 1 byte).
+  - `3` SUBSCRIBE: `var_id, rate_hz` (0 = on demand). `4` UNSUBSCRIBE: `var_id`.
+  - `5` PROGRAM_START, `6` PROGRAM_END (empty payload). `7` HEARTBEAT.
+  - `var_type`: `1` int, `2` float, `3` bool. `permissions`: `1` read-only, `2` write-only, `3` read-write (from the robot's point of view).
+  - Standard variable ids 1–37 are fixed (`_STANDARD_VAR_IDS` in `puppet.py`): gamepad `$gamepad.x1, y1, x2, y2` = 1–4 (float), buttons `button_a … dpad_r` = 5–18 (int 0/1), `$gamepad.enabled` = 19 (bool), then IMU, encoders, currents, rangefinder, reflectance, `$voltage` (20–37). Custom variables start at 38 and are announced with VAR_DEF.
+- **Paths**:
+  - USB and Wi-Fi: frames travel **inside the console byte stream** in both directions (the robot's `USB_STDIO` mode writes frames to stdout and polls stdin every 20 ms). Verified on the robot (2026-11-20, RP2350, MicroPython 1.25 preview): a stream on `os.dupterm` slot 0, which is what our Wi-Fi console is, is read by `select.poll(sys.stdin.buffer)` and receives binary `sys.stdout.buffer.write` output, so Wi-Fi works exactly like USB.
+  - Bluetooth: robot → client as notifications on `XPP.tx`; client → robot with `writeValueWithResponse` on `XPP.rx`.
+  - Robot → client frames on the console stream are removed by `XppFilter` (`console-filter.ts`) and delivered as events.
+- **Active window**: the session is `xppActive` from a received PROGRAM_START until a PROGRAM_END, the end of `run()`, or the close of the transport. Client → robot frames are sent only while active: before that the robot does not read stdin for XPP, so the bytes would reach the program or the REPL as input.
+- **Rate**: the session sends at most one frame per 50 ms per variable set; newer values replace queued ones (the robot subscribes to gamepad variables at 50 Hz).
 
 ### Local app contract
 
@@ -150,7 +167,7 @@ Carries Control Panel input to the official `XRPLib.gamepad.Gamepad` and values 
 - `const APP_BASE_URL = "http://127.0.0.1:47823"`.
 - `const XRP_USB_IDS: {vendorId: number; productId: number}[]`: `[{vendorId: 0x1b4f, productId: 0x0046}` (SparkFun XRP Controller, RP2350), `{vendorId: 0x2e8a, productId: 0x0005}` (MicroPython on Pico W, beta XRP)`]`.
 - `const NUS = {service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e", rx: "6e400002-b5a3-f393-e0a9-e50e24dcca9e", tx: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"}` (rx = browser → robot write, tx = robot → browser indicate).
-- `const XPP = {rx: "92ae6088-f24d-4360-b1b1-a432a8ed36ff", tx: "92ae6088-f24d-4360-b1b1-a432a8ed36fe"}` (official dashboard data characteristics; only passed through, not interpreted here).
+- `const XPP = {rx: "92ae6088-f24d-4360-b1b1-a432a8ed36ff", tx: "92ae6088-f24d-4360-b1b1-a432a8ed36fe"}` (the official binary data characteristics in the NUS service, used for XPP: rx = browser → robot write, tx = robot → browser notify).
 - `type CloseCode = "user" | "device_lost" | "busy" | "taken_over" | "reset" | "error"`.
 - `interface CloseReason { code: CloseCode; message: string }`.
 - `interface RobotInfo { id: string; shortId: string; name: string; model: string; firmware: string; xrplib: string | null; service: string | null; wifi: { configured: boolean; ssid: string | null; connected: boolean; ip: string | null } }`.
@@ -204,20 +221,21 @@ Carries Control Panel input to the official `XRPLib.gamepad.Gamepad` and values 
   - `readonly label: string` (for UI, e.g. `"USB"`)
   - `readonly isOpen: boolean`
   - `readonly maxWriteChunk: number` (largest single `write` the transport sends in one piece; callers may pass larger buffers, the transport splits them)
-  - `readonly interruptStopsProgram: boolean` (`true` if writing `0x03` interrupts running code)
+  - `readonly interruptStopsProgram: boolean` (`true` if `interrupt()` stops running code: USB and Wi-Fi)
+  - `interrupt(): Promise<void>`: USB writes `"\r\x03"`; Wi-Fi sends the text frame `"I"`; Bluetooth: not supported (throws).
   - `open(): Promise<void>`
   - `close(): Promise<void>` (idempotent; fires `onClose` with `{code: "user"}`)
   - `write(data: Uint8Array): Promise<void>` (resolves when the bytes were handed to the OS/browser in order; rejects with `TransportClosedError` when closed)
   - `onData(cb: (data: Uint8Array) => void): () => void` (returns an unsubscribe function; chunks arrive in order, never merged incorrectly)
   - `onClose(cb: (reason: CloseReason) => void): () => void`
-  - `writeControl(packet: Uint8Array): Promise<void>`: sends one control packet on this transport's control path (see "Control data channel"). Called only by the session.
+  - `writeXpp(frame: Uint8Array): Promise<void>`: sends one encoded XPP frame (see "XPP data channel"). USB and Wi-Fi: same as `write(frame)`. Bluetooth: `XPP.rx`. Called only by the session.
+  - `onXppData(cb: (data: Uint8Array) => void): () => void`: XPP bytes that arrive outside the console stream (Bluetooth `XPP.tx` notifications only; never fires on USB/Wi-Fi).
 - `class WebSerialTransport implements Transport`
   - `constructor(port: SerialPort)`.
   - `kind = "usb"`, `maxWriteChunk = 256`, `interruptStopsProgram = true`.
   - `open()`: `port.open({baudRate: 115200})` (baud is ignored by USB CDC but required by the API). Starts a read loop on `port.readable` that forwards chunks to `onData`. Listens to `navigator.serial` `"disconnect"` for this port → closes with `device_lost`.
   - `close()`: cancels the reader, releases locks, closes the port.
   - `write()`: writes through a single `WritableStreamDefaultWriter`, `maxWriteChunk` at a time.
-  - `writeControl(p)`: `write("\x1bG" + hex(p) + "\n")`.
 - `requestXrpPort(): Promise<SerialPort>`: `navigator.serial.requestPort({filters: XRP_USB_IDS.map(id => ({usbVendorId: id.vendorId, usbProductId: id.productId}))})`. Rejects with `ConnectionError("cancelled")` if the user closes the chooser.
 - `grantedXrpPorts(): Promise<SerialPort[]>`: `navigator.serial.getPorts()` filtered by `getInfo()` against `XRP_USB_IDS`.
 
@@ -230,7 +248,7 @@ Carries Control Panel input to the official `XRPLib.gamepad.Gamepad` and values 
     - Each `characteristicvaluechanged` event's bytes are copied (`new Uint8Array(value.buffer.slice(...))`) and passed to `onData` immediately, in order. No string concatenation (legacy bug B6).
     - `gattserverdisconnected` → close with `device_lost`, unless a stop is in progress (then `reset`).
   - `write()`: splits into `maxWriteChunk` pieces and sends each with `writeValueWithResponse`, strictly one at a time through a promise queue. The robot's receive buffer is 250 bytes, so pieces must never be sent concurrently.
-  - `writeControl(p)`: `writeValueWithResponse(p)` on the `XPP.rx` characteristic (fetched in `open()`; if the robot lacks it, `writeControl` is a no-op). Uses its own queue, so control packets do not wait behind console writes.
+  - XPP: in `open()` also fetches `XPP.rx` and `XPP.tx` from the same service and starts notifications on `XPP.tx` (→ `onXppData`). `writeXpp(f)`: `writeValueWithResponse(f)` on `XPP.rx`, with its own queue so frames do not wait behind console writes. If the robot lacks the characteristics, `writeXpp` is a no-op.
   - `sendStopMessage(): Promise<void>`: writes the 11 bytes `"##XRPSTOP##"` with `writeValueWithResponse`, ignoring a rejection caused by the disconnect. The robot then writes `0x01` to `/lib/ble/isrunning` and resets 50 ms later. This transport then closes with code `reset`.
     - Build the string from two parts in source (`"##XRPSTOP#" + "#"`) so that uploading this file over Bluetooth cannot trigger the reset.
   - `reconnect(timeoutMs = 10000): Promise<void>`: after a `reset` close, retries `device.gatt.connect()` every 400 ms until it succeeds or the timeout passes (the official IDE needs ≥ 400 ms after a disconnect before reconnecting).
@@ -246,7 +264,6 @@ Carries Control Panel input to the official `XRPLib.gamepad.Gamepad` and values 
     - Resolves on `open`. If the socket closes within 1 s with code `4001`, rejects with `RobotBusyError`.
     - Close codes map to `CloseReason`: `4001` → `busy`, `4002` → `taken_over`, `4003` → `error` with message "The robot's console is on Bluetooth (bluetooth_when_wifi)", `1000` → `user`, anything else → `device_lost`.
   - `write()`: sends binary frames of at most `maxWriteChunk` bytes.
-  - `writeControl(p)`: sends the text frame `"G" + hex(p)`.
 - `getBrowserClientId(storage: Storage = localStorage): string`: returns `storage["xrpcode.clientId"]`, creating a random 128-bit hex id the first time.
 - `fetchRobotStatus(host?: string): Promise<RobotStatus>`: `GET http://<host>/xrp/status` with a 2 s timeout. `RobotStatus` is the JSON object of the protocol above, in camelCase.
 
@@ -274,7 +291,7 @@ MicroPython source strings. Each prints exactly one line of compact JSON (or not
 
 - `SNIPPET_INFO`: prints `{"id","name","model","fw","lib","svc","wifi":{"cfg","ssid","conn","ip"}}`.
   - `id`: `ubinascii.hexlify(machine.unique_id())`. `model`: `sys.implementation._machine`. `fw`: `".".join(map(str, sys.implementation.version[:3]))` plus `-preview` if the version has a 4th part.
-  - `lib`: `XRPLib.version.__version__` or `null`. `svc`: the service version read from `/lib/xrpcode/VERSION` or `null`.
+  - `lib`: the text between the first pair of quotes in `/lib/XRPLib/version.py` (official location, `__version__ = '2.1.4'`; read as a file, not imported, so the library is not loaded) or `null` if the file is missing. `svc`: the service version read from `/lib/xrpcode/VERSION` or `null`.
   - `name`: from `/lib/xrpcode/config.json`, or `null`.
   - `wifi`: from the config and `network.WLAN(network.STA_IF)`. Must not activate Wi-Fi if it is off.
   - Output must stay under 160 characters.
@@ -283,7 +300,7 @@ MicroPython source strings. Each prints exactly one line of compact JSON (or not
 - `snippetWriteFileChunk(path, offset, b64)`: opens `path` with mode `"wb"` when `offset == 0`, else `"ab"`, and writes the decoded bytes.
 - `snippetRename(src, dst)`, `snippetRemove(path)` (file, or empty directory), `snippetMkdir(path)` (no error if it exists).
 - `SNIPPET_RESET_BOT`: `import sys` / delete `XRPLib.resetbot` from `sys.modules` if present / `import XRPLib.resetbot` (same as the official `main.py` `finally` block). No output. Ignore `ImportError` if XRPLib is missing.
-- `snippetRun(path)`: `exec(compile(open(path).read(), path, "exec"))` wrapped in `try`/`finally` that runs the reset-bot code.
+- `snippetRun(path)`: first the official memory clean-up from XRPWeb `executeLines` (delete every module from `sys.modules` except `ble`, `ble.*`, `XRPLib*` **and `xrpcode*`** (our robot service), delete user globals, `gc.collect()`), so a second run does not run out of memory and edited imported files are reloaded; then `exec(compile(open(path).read(), path, "exec"))` wrapped in `try`/`finally` that runs the reset-bot code.
 - `SNIPPET_SCAN_WIFI`: activates the STA interface, scans, prints a JSON list of `[ssid, rssi, open]`, keeping the strongest entry per SSID. At most 12 entries, sorted by RSSI, so the output stays small; one entry per line for Bluetooth.
 - `snippetTestWifi(ssid, password, timeoutS = 15)`: connects and waits up to `timeoutS`. Prints `{"ok":true,"ip":"..."}` or `{"ok":false,"status":<wlan.status()>}`. Disconnects afterwards only if `ok` is false.
 - `snippetWriteConfig(configJson)`: makes `/lib/xrpcode` if missing and writes `/lib/xrpcode/config.json.tmp`, then renames it over `config.json`.
@@ -291,12 +308,22 @@ MicroPython source strings. Each prints exactly one line of compact JSON (or not
 - `SNIPPET_IDENTIFY`: blinks `Pin("LED")` 6 times over 3 s.
 - `SNIPPET_HARD_RESET`: `import machine; machine.reset()`.
 
+### web/src/connection/xpp.ts
+
+Port of the frame format in "XPP data channel"; constants and the standard id table copied from the official `XRPLib/puppet.py` (GPL-3.0) and kept in sync by a test.
+
+- `const XPP_TYPE = {VAR_DEF: 1, VAR_UPDATE: 2, SUBSCRIBE: 3, UNSUBSCRIBE: 4, PROGRAM_START: 5, PROGRAM_END: 6, HEARTBEAT: 7}`, `const XPP_VAR = {INT: 1, FLOAT: 2, BOOL: 3}`, `const XPP_STANDARD_IDS: Record<string, number>` (the 37 standard names).
+- `type XppValue = {id: number; type: 1 | 2 | 3; value: number | boolean}`.
+- `type XppMessage = {type: "var_def"; name: string; varType; permissions; id} | {type: "var_update"; values: XppValue[]} | {type: "subscribe"; id; rateHz} | {type: "unsubscribe"; id} | {type: "program_start"} | {type: "program_end"} | {type: "heartbeat"; payload: Uint8Array}`.
+- `encodeXpp(msg: XppMessage): Uint8Array`: builds one frame; a `var_update` with more than 50 values or a payload over 251 bytes is split into several frames (returns them concatenated).
+- `decodeXppPayload(type: number, payload: Uint8Array): XppMessage | null` (malformed → `null`).
+
 ### web/src/connection/console-filter.ts
 
-- `class ConsoleFilter`
-  - `push(data: Uint8Array): Uint8Array`: returns the bytes with the control signals of "Control data channel" removed. Keeps state across chunks (a signal may be split between chunks; an incomplete `ESC V` line is held back until `\n`, at most 128 bytes, then released unchanged). Any other `ESC` sequence passes through untouched (the console terminal renders it).
-  - `onGamepad(cb: (active: boolean) => void): () => void`, `onPanelValue(cb: (name: string, value: number | boolean | string) => void): () => void`.
-  - Invalid `ESC V` JSON is dropped silently.
+- `class XppFilter` (logic ported from XRPWeb `extractCompleteXPPPackets`)
+  - `push(data: Uint8Array): {console: Uint8Array; frames: XppMessage[]}`: splits a console chunk into plain console bytes and complete XPP frames. Keeps state across chunks: a trailing `AA`, or `AA 55` with an incomplete frame, is held back. A held-back candidate that turns out invalid (bad end bytes, `len > 251`) is released as console bytes unchanged. A candidate held for more than 300 bytes or 200 ms is released as console bytes.
+  - `flush(): Uint8Array` (releases held bytes; called when `run()` ends).
+  - `pushXppOnly(data: Uint8Array): XppMessage[]` (for Bluetooth `XPP.tx` data, which contains only frames).
 
 ### web/src/connection/session.ts
 
@@ -322,18 +349,19 @@ MicroPython source strings. Each prints exactly one line of compact JSON (or not
   - `setName(name: string): Promise<void>`
   - `onClose(cb: (reason: CloseReason) => void): () => void`
   - `close(): Promise<void>`
-  - `onGamepad(cb: (active: boolean) => void): () => void`: robot started/stopped reading gamepad input (see "Control data channel"). Fires `false` when `run()` ends.
-  - `onPanelValue(cb: (name: string, value: number | boolean | string) => void): () => void`
-  - `sendControl(packet: Uint8Array): Promise<void>`: sends one packet on the transport's control path; a no-op while the gamepad is not active. Not queued behind commands (like `consoleWrite`). Packets sent faster than 50 ms apart are coalesced (latest wins).
+  - `readonly xppActive: boolean` (see "XPP data channel": PROGRAM_START seen, program not ended)
+  - `onXpp(cb: (msg: XppMessage) => void): () => void`: every decoded robot → client XPP message, from the console stream (USB/Wi-Fi) or `XPP.tx` (Bluetooth).
+  - `onXppActive(cb: (active: boolean) => void): () => void`: fires on PROGRAM_START (`true`) and on PROGRAM_END / end of `run()` / close (`false`).
+  - `sendXpp(msg: XppMessage): Promise<void>`: sends one message with `transport.writeXpp(encodeXpp(msg))`; a no-op while `!xppActive`. Not queued behind commands (like `consoleWrite`). `var_update` messages sent less than 50 ms after the previous one are merged (per id, latest value wins) and sent when the 50 ms pass.
 - `class ReplRobotSession implements RobotSession`
   - `constructor(transport: Transport, opts?: { expectedId?: string })`. Owns a `RawRepl`.
-  - All console bytes pass through a `ConsoleFilter` before reaching `onConsole` and `run()`'s `onOutput`.
-  - **Command queue**: all methods except `stop`, `consoleWrite`, `sendControl`, `onConsole`, `onGamepad`, `onPanelValue`, `onClose` and `close` run one at a time in call order. Each command does `enter()` → snippet(s) → `exit()`, so between commands the robot is in the friendly REPL and the console works.
+  - All console bytes pass through an `XppFilter` before reaching `onConsole` and `run()`'s `onOutput`; its frames go to `onXpp`. `transport.onXppData` bytes go through `pushXppOnly`.
+  - **Command queue**: all methods except `stop`, `consoleWrite`, `sendXpp`, `onConsole`, `onXpp`, `onXppActive`, `onClose` and `close` run one at a time in call order. Each command does `enter()` → snippet(s) → `exit()`, so between commands the robot is in the friendly REPL and the console works.
   - While `running` is `true`, queued commands are rejected with `RobotBusyError` (except `identify`, which over Wi-Fi uses `POST /xrp/identify`; over USB/Bluetooth it is rejected while running).
   - `info()`: runs `SNIPPET_INFO`, parses JSON, fills `shortId`. If `expectedId` is set and differs, closes the transport and throws `RobotMismatchError`.
   - `run(path, onOutput)`: sets `running`, `enter()`, `execFollow(snippetRun(path), onOutput)`, `exit()`, clears `running`. A traceback in stderr is also passed to `onOutput` so the console shows it.
   - `stop()`:
-    - If `transport.interruptStopsProgram`: writes `0x03` twice, 50 ms apart, waits for `run()` to finish (3 s; if it has not, throws `TimeoutError`), then runs `SNIPPET_RESET_BOT` as a normal command.
+    - If `transport.interruptStopsProgram`: `transport.interrupt()`, waits up to 300 ms for `run()` to finish, repeats up to 3 times (see the Stop rule); if it still runs after 3 s, throws `TimeoutError`. Then runs `SNIPPET_RESET_BOT` as a normal command (the official `resetbot` also stops the gamepad and dashboard, which turns Ctrl-C back on).
     - Otherwise (Bluetooth): calls `sendStopMessage()`, then `reconnect()`. The robot reboots and the official `main.py` skips the last program because `isrunning` is set, so the motors stop on reboot. `running` is cleared and `run()` resolves with `stderr = "stopped (robot reset)"`.
   - `readFile`: `os.stat` via `exec` for the size, then `snippetReadFileChunk` in chunks of 3072 bytes over USB/Wi-Fi and 96 bytes over Bluetooth (base64 output ≤ 128 characters).
   - `writeFile`: writes to `path + ".tmp"` with `snippetWriteFileChunk` (chunks of 1536 bytes over USB/Wi-Fi, 768 over Bluetooth), then `snippetRename(path + ".tmp", path)`, so an interrupted upload never leaves a half-written file at `path`.
@@ -358,7 +386,7 @@ MicroPython source strings. Each prints exactly one line of compact JSON (or not
   - `disconnect(robotId: string): Promise<void>`.
   - `switchTransport(robotId: string, transport: TransportKind | null): Promise<void>`: `null` unpins and returns to automatic.
   - `session(robotId: string): AppRobotSession`.
-- `class AppRobotSession implements RobotSession`: each method maps to one API call below. `onConsole` and `consoleWrite` use `WS /api/connection/robots/{id}/console` (binary frames); `sendControl`, `onGamepad` and `onPanelValue` use JSON text frames on the same socket. `run` sends the request and streams output from the same console socket until the response arrives. Errors come back as JSON `{code, message}` and are rethrown as the matching `ConnectionError` subclass.
+- `class AppRobotSession implements RobotSession`: each method maps to one API call below. `onConsole` and `consoleWrite` use `WS /api/connection/robots/{id}/console` (binary frames); `sendXpp`, `onXpp` and `onXppActive` use JSON text frames on the same socket. `run` sends the request and streams output from the same console socket until the response arrives. Errors come back as JSON `{code, message}` and are rethrown as the matching `ConnectionError` subclass.
 
 ### web/src/connection/manager.ts
 
@@ -433,6 +461,26 @@ Browser-only connection management, used when the app is not available.
   - Also: **Rename** (calls `setName`) and **Set up Wi-Fi** (opens `<WifiSetupDialog>`).
   - A pin lasts until the robot disconnects; after a reconnect, the automatic order applies again.
 
+  - **Robot setup** card (see "Robot setup"): installed and latest XRPLib and MicroPython versions with **Update library** / **Update firmware** buttons, **Restart robot**, and **Firmware loader** (opens `<FirmwareLoaderDialog>` for any official board/project, e.g. WPILib or AgXRP firmware, as in XRPWeb).
+
+### Robot setup (sub-module)
+
+Official parity: XRPWeb's update prompt, library update, firmware install wizard, firmware loader, restart, BOOTSEL entry, and the power-switch / low-battery checks before Run. Code is ported from XRPWeb (files named above); behavior below is what we keep.
+
+- **Release content**: `web/scripts/fetch-xrp-firmware.mjs` (run by `pnpm build` before `next build`) downloads the source tarball of the latest release of `Open-STEM/XRP_Firmware` (GitHub API `releases/latest`; tag recorded in `web/public/firmware-loader/RELEASE`), extracts its `boards/` folder into `web/public/firmware-loader/boards/` (not committed), and copies XRPWeb's `public/firmware-loader/index.json`, `wizard-assets.json` and `images/` once into `web/public/firmware-loader/` (committed). Then `gen-firmware-manifests.mjs` writes each `boards/XRPLib/<version>/files.json`. The layout is the official `boards/spec.md`. The same pipeline as XRPWeb's `deploy.yml`, so we always ship the newest official XRPLib and MicroPython.
+- `board.ts` — `boardIdFor(info: RobotInfo): "xrp-2350" | "xrp-beta" | "xrp-nano" | null`: from `info.model` (`"RP2350"` → `xrp-2350`; `"Pico W"` / RP2040 XRP → `xrp-beta`; NanoXRP → `xrp-nano`), same rules as XRPWeb `getBoardId`.
+- `updates.ts`
+  - `latestVersions(boardId) -> Promise<{micropython: string; xrplib: string; projectDir: string}>`: reads the board's `micropython/project.json` and resolves it with `resolveInstall` (firmware-loader.ts).
+  - `checkUpdates(session) -> Promise<{xrplib: {installed: string | null; latest: string; needed: boolean}; micropython: {installed: string; latest: string; needed: boolean}; boardId}>`: installed versions from `info()` (`xrplib` comes from `/lib/XRPLib/version.py`, the official location); comparison with XRPWeb's `isVersionNewer` (numeric, dot-separated; `2026.10.1 > 2.2.3`).
+  - `installLibrary(session, onProgress)`: resolves the board's MicroPython project (`resolveInstall` → `libraryEntries`, `xrplibVersion`); deletes `/lib/XRPLib`, `/lib/ble`, `/lib/phew` (and `/lib/AgXRPLib`) when the manifest writes into them, exactly as XRPWeb `updateLibraryFromFirmwareManifest`; creates the destination folders; writes every `[dest, url]` entry with `session.writeFile` (fetching `url` from the website); writes `/lib/XRPLib/version.py` = `__version__ = '<version>'`; then `restart(session)`. Never touches `/lib/xrpcode`, `/boot.py` or user files. Over Bluetooth it works but warns that it is slow (XRPWeb allows it too).
+  - `restart(session)`: `exec("import machine; machine.reset()")` without waiting for output, then reconnect as after a Bluetooth stop (USB: re-open the granted port; Wi-Fi: reconnect after the robot rejoins).
+  - `enterBootsel(session)`: `exec("import machine; machine.bootloader()")` without waiting; the transport closes with `reset`.
+- `<UpdatePrompt>`: after every successful `connect()`, `checkUpdates` runs once per robot per browser session; if anything is `needed`, a dialog (XRPWeb `updatedlg.tsx` texts) offers **Update now** / **Later**. MicroPython updates need USB ("updateAvailableNeedUsb" text otherwise). The Control Panel also opens it when the robot's XRPLib has no XPP (< 2.2.1).
+- `<FirmwareWizard boardId uf2Url libraryEntries xrplibVersion>`: port of XRPWeb's wizard: (0) when connected, offer "Back up files first" (XRPWeb `firmware-backup-promptdlg`; calls Coding Panel's `backupToZip` with a `RobotFileSource`), (1) power off, (2) enter BOOTSEL (or `enterBootsel` when connected), (3) choose the robot drive with `showDirectoryPicker` and write `firmware.uf2`, (4) reconnect over USB, (5) `installLibrary`. **App mode**: step 3 calls `POST /api/connection/firmware {uf2Url}` instead (no picker). Browsers without `showDirectoryPicker` (Firefox, Safari, phones) show a download link and "copy the file onto the RP2350 drive" instructions.
+- `<FirmwareLoaderDialog>`: XRPWeb's board → project selector over `index.json` / `boards/<board>.json`, ending in `<FirmwareWizard>`.
+- `power.ts` — `checkPower(session) -> Promise<"ok" | "switch_off" | "battery_low">`, called by the Coding Panel before every Run: `exec` of `from machine import ADC, Pin` / `print(ADC(Pin("BOARD_VIN_MEASURE")).read_u16())` (pin `28` on firmware without the board name), volts = `raw / (65536 / 14)`. `< 0.45 V` and not NanoXRP → `switch_off`; over Bluetooth, `< 5.0 V` (NanoXRP `< 3.6 V`) → `battery_low`; else `ok`. Verified on the robot (2026-11-20): the named pin exists on the RP2350 firmware and reads 24533 → 5.24 V. `<PowerDialogs>` show XRPWeb's power-switch picture or low-battery warning with **Run anyway** / **Cancel**.
+- `app/xrpcode_app/connection/bootsel.py` — `find_bootsel_drive() -> Path | None` (a mounted volume containing `INFO_UF2.TXT`, label `RP2350` or `RPI-RP2`; polls 30 s), `async copy_uf2(url) -> None` (downloads from the website, writes `firmware.uf2` to the drive). Route `POST /api/connection/firmware` in `api.py`.
+
 ### web/src/components/connection/WifiSetupDialog.tsx
 
 - `<WifiSetupDialog session onClose>`:
@@ -461,7 +509,7 @@ Browser-only connection management, used when the app is not available.
 
 - `class Transport(Protocol)`: async version of the TypeScript `Transport`.
   - Attributes: `kind: str`, `label: str`, `is_open: bool`, `max_write_chunk: int`, `interrupt_stops_program: bool`.
-  - `async open() -> None`, `async close() -> None`, `async write(data: bytes) -> None`, `async write_control(packet: bytes) -> None` (same per-transport behavior as `writeControl` in TypeScript).
+  - `async open() -> None`, `async close() -> None`, `async write(data: bytes) -> None`, `async interrupt() -> None`, `async write_xpp(frame: bytes) -> None`, `on_xpp_data(cb)` (same per-transport behavior as in TypeScript; the Wi-Fi transport sends the text frame `"I"` for `interrupt`).
   - `on_data(cb: Callable[[bytes], None]) -> Callable[[], None]`, `on_close(cb: Callable[[CloseReason], None]) -> Callable[[], None]`.
   - Callbacks run on the asyncio event loop thread.
 
@@ -508,7 +556,7 @@ Browser-only connection management, used when the app is not available.
 - `class RobotSession`: same behavior as `ReplRobotSession` in `session.ts`, async. Constructor `RobotSession(transport: Transport, expected_id: str | None = None)`.
   - Methods: `info`, `refresh_info`, `exec`, `run(path, on_output)`, `stop`, `list_dir`, `read_file`, `write_file`, `rename`, `remove`, `mkdir`, `console_write`, `on_console`, `identify`, `scan_wifi`, `setup_wifi(ssid, password, name) -> str` (returns the IP), `set_name`, `on_close`, `close`.
   - `setup_wifi` calls `install_service(self)` from XRP local when needed.
-  - `on_gamepad`, `on_panel_value`, `send_control(packet: bytes)`: as in TypeScript; console bytes pass through `ConsoleFilter` (`console_filter.py`).
+  - `xpp_active`, `on_xpp`, `on_xpp_active`, `send_xpp(msg)`: as in TypeScript; console bytes pass through `XppFilter` (`console_filter.py`), messages use `xpp.py`.
   - Extra: `console_subscribers` support. Several `on_console` callbacks may be registered (one per browser window); all receive the same bytes.
 
 ### app/xrpcode_app/connection/store.py
@@ -576,7 +624,7 @@ Browser-only connection management, used when the app is not available.
   - `POST /robots/{id}/identify` → `204`.
   - `GET /robots/{id}/wifi/networks` → `WifiNetwork[]`. `POST /robots/{id}/wifi/setup` body `{"ssid", "password", "name"}` → `{"ip"}`. `POST /robots/{id}/name` body `{"name"}` → `RobotInfo`.
   - `WS /robots/{id}/console`: binary frames. Server → client: console bytes, already filtered (all subscribers get the same bytes). Client → server: keystrokes (`console_write`).
-    - Text frames (JSON): server → client `{"type": "gamepad", "active": bool}` and `{"type": "panel", "name", "value"}`; client → server `{"type": "control", "hex": "55..."}` (`send_control`).
+    - Text frames (JSON): server → client `{"type": "xpp", "hex": "<encoded frame>"}` and `{"type": "xpp_active", "active": bool}`; client → server `{"type": "xpp", "hex": "<encoded frame>"}` (`send_xpp`). Frames are passed as hex of `encodeXpp` output, so both sides use the same codec.
 
 ## Tests
 
@@ -586,7 +634,7 @@ All tests run without hardware unless marked `hardware`. Hardware tests are skip
 
 - `FakeRobot(id="bd545c596a4d500a", files: dict[str, bytes] = {}, transport_kind="usb")` provides a `Transport` whose far end behaves like MicroPython:
   - It understands `\r\x03\x03`, `\x01`, `\x02`, `\x04`, the raw-REPL `OK` / stdout `\x04` / stderr `\x04` / `>` framing, and the snippets in `snippets.py` (matched by template, not by running Python).
-  - Supports a "program running" state that prints a line every 10 ms until `0x03` arrives (USB/Wi-Fi), or until the Bluetooth stop message arrives (then it closes with `reset`).
+  - Supports a "program running" state that prints a line every 10 ms until it is interrupted (USB: `0x03`; Wi-Fi: the text frame `"I"`; a `0x03` inside Wi-Fi binary frames does **not** interrupt it), optionally after first emitting XPP frames (PROGRAM_START, VAR_DEF) and ignoring the first `0x03` like the official `puppet.py`, or until the Bluetooth stop message arrives (then it closes with `reset`).
   - For Bluetooth, truncates each 200-byte output chunk to `mtu - 3` bytes, to reproduce bug B1.
 - It is shared by the session, manager and API tests.
 
@@ -621,8 +669,14 @@ All tests run without hardware unless marked `hardware`. Hardware tests are skip
 
 ### tests/app/connection/test_console_filter.py and tests/web/connection/console-filter.test.ts
 
-- `ESC e` / `ESC f` are removed and fire `gamepad(true/false)`; `ESC V["speed",1.5]\n` is removed and fires `panel("speed", 1.5)`; signals split at every byte position are still found; other ESC sequences (`\x1b[2J`) pass unchanged; an `ESC V` line without `\n` longer than 128 bytes is released unchanged.
-- Session: `sendControl` is a no-op before `ESC e`; over USB it writes `\x1bG<hex>\n`; over Wi-Fi a text frame `G<hex>`; over Bluetooth a write to `XPP.rx`; ten calls within 50 ms produce at most two sends, the last with the latest packet. `run()` ending fires `gamepad(false)`.
+- `XppFilter`: a frame between console text is removed and decoded; frames split at every byte position are still found; console text containing `0xAA` alone, `AA 55` followed by an invalid frame, or binary that never completes (300 bytes / 200 ms) comes out unchanged and in order; `flush` releases held bytes.
+- Session: `sendXpp` is a no-op before PROGRAM_START; over USB and Wi-Fi the frame is written into the console stream (binary); over Bluetooth to `XPP.rx`; ten `var_update` calls within 50 ms produce at most two frames, the last with the latest value per id; `run()` ending fires `onXppActive(false)`. Over Wi-Fi `stop()` sends the text frame `"I"`, never a `0x03` byte; over USB it retries `\r\x03` up to 3 times.
+
+### tests/app/connection/test_xpp.py and tests/web/connection/xpp.test.ts
+
+- Every message type round-trips through `encodeXpp` / `decodeXppPayload`; ints, floats and bools use the little-endian layouts; a `var_update` with 60 values becomes two frames.
+- Frames match bytes produced by the official `puppet.py` `_pack_message` for the same messages (fixture bytes generated once from the official code and committed, with the XRPLib version noted).
+- `XPP_STANDARD_IDS` equals `_STANDARD_VAR_IDS` parsed from the official `puppet.py` source when the `XRP_MicroPython` checkout is present (skipped otherwise).
 
 ### tests/web/connection/webbluetooth.test.ts
 
@@ -665,6 +719,14 @@ All tests run without hardware unless marked `hardware`. Hardware tests are skip
 - `ConnectionPanel`: a robot available over USB and Bluetooth appears only in the USB row; an offline remembered robot appears greyed in its last row. In browser mode on iPhone, no Search buttons are shown, only the Wi-Fi field.
 - `ConnectionTab`: unavailable transports are disabled with a reason. In browser mode, the Wi-Fi button reads "Open robot page".
 - `WifiSetupDialog`: an invalid name disables Save; a `wifi_failed` error shows the explanation text.
+
+### tests/web/connection/setup.test.ts and tests/app/connection/test_bootsel.py
+
+- `boardIdFor` for the three official model strings; `isVersionNewer` cases (`2026.10.1` vs `2.2.3`, `2.1.4` vs `2.1.4`).
+- With a fixture `boards/` tree (two XRPLib releases, one board): `checkUpdates` reports `needed` correctly; `installLibrary` on `FakeRobot` deletes only the manifest's library folders, writes every entry and `version.py`, leaves `/lib/xrpcode/config.json` and a user file untouched, then restarts.
+- `checkPower` maps raw ADC values to `ok` / `switch_off` / `battery_low` per transport.
+- `fetch-xrp-firmware.mjs` with a mocked GitHub API writes `boards/` and `RELEASE`; `gen-firmware-manifests.mjs` output matches XRPWeb's for the same tree.
+- `find_bootsel_drive` finds a temp folder with `INFO_UF2.TXT`; `copy_uf2` writes `firmware.uf2`.
 
 ### tests/app/connection/test_store.py
 

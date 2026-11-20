@@ -1,12 +1,13 @@
 # Doc
 
-User documentation at `xrpcode.cornellcuprobotics.com/docs`, rendered with **fumadocs** from the repo's `docs/` folder. Every page is also served as plain markdown (`/docs/<page>.md`) with an index (`/llms.txt`), so the Agent and any chatbot can read the docs without parsing HTML.
+Deploys the repo's `docs/` folder as user documentation at `xrpcode.cornellcuprobotics.com/docs`, rendered with **fumadocs**. Every page is also served as plain markdown (`/docs/<page>.md`) with an index (`/llms.txt`), so the Agent and any chatbot can read the docs without parsing HTML.
 
-This module owns the docs framework (rendering, navigation, search, raw markdown, link checks) and the top-level pages (home, getting started). Each feature module writes its own user pages under `docs/<module>/` (listed in its spec).
+Scope (decision 2026-11-20, issue #20): this module is **only the deployment code** (build, rendering, navigation, search, raw markdown, checks). It writes no documentation content. Whatever markdown is in `docs/` is published as-is; existing pages are not modified, and pages need no special format beyond plain markdown.
 
 ## Relevant code
 
-- `web/source.config.ts` (fumadocs-mdx: collection over `../docs`, frontmatter schema)
+- `web/scripts/prepare-docs.mjs` (copies `docs/` to `web/.docs-build/`, adding the frontmatter fumadocs needs)
+- `web/source.config.ts` (fumadocs-mdx: collection over `.docs-build`, frontmatter schema)
 - `web/src/docs/source.ts` (fumadocs `loader()` with `baseUrl: "/docs"`)
 - `web/src/docs/markdown.ts` (raw markdown for a page; `llms.txt` builders)
 - `web/src/app/docs/layout.tsx` (fumadocs `DocsLayout`)
@@ -16,8 +17,7 @@ This module owns the docs framework (rendering, navigation, search, raw markdown
 - `web/src/app/api/search/route.ts` (fumadocs search API)
 - `web/src/docs/CopyMarkdownButton.tsx`
 - `web/next.config.mjs` (rewrite rule; owned by Site, the rule is specified here)
-- `scripts/check_docs.py` (frontmatter and link checker, run in CI)
-- Content: `docs/index.md`, `docs/meta.json`, `docs/getting-started/*.md`; existing `docs/xrpcode-official-issues/*` (frontmatter added by this module)
+- `scripts/check_docs.py` (link checker, run in CI)
 
 Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`.
 
@@ -29,55 +29,53 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`.
 
 ## Implementations
 
-### Content rules (`docs/`)
+### What `docs/` may contain (accepted input)
 
-- Files are `.md` (plain markdown, GitHub-flavored; MDX features are not used so the raw markdown is readable as-is). `.mdx` is not allowed (checked by `check_docs.py`).
-- Every page starts with frontmatter:
-  ```yaml
-  ---
-  title: Bluetooth diagnosis
-  description: Why the official Bluetooth link is slow, and what we found.
-  ---
-  ```
-  The page body then does **not** repeat the title as an `# H1` (fumadocs renders the title). Existing pages are converted: their `# H1` becomes `title`, the first paragraph's first sentence becomes `description`.
-- Each folder has a `meta.json` (`{"title": "...", "pages": ["index", "..."]}`) giving the order; `index.md` is the folder's landing page.
-- Links between pages are relative markdown links to `.md` files (`[B3](bluetooth.md#b3-...)`); fumadocs resolves them to `/docs/...` URLs when rendering, and the raw markdown keeps them (they also resolve relative to the `.md` URL).
-- Images live next to the page (`docs/<folder>/img/*.png`) and are referenced relatively.
-- Top-level structure (`docs/meta.json` order):
-  1. `index` — what XRPCode is, links to the sections.
-  2. `getting-started/` — `index` (choose: app or browser), `install-app` (links to `docs/app/install.md`), `first-program`, `wifi-setup`, `phones`.
-  3. `connection/` (Connection), `coding/` (Coding Panel), `control-panel/` (Control Panel), `robot/` (Digital Twin), `agent/` (Agent), `app/` (App shell).
-  4. `xrpcode-official-issues/` — developer notes, titled "Developer notes: official code issues".
-- Pages owned by other modules are listed in those modules' specs; this module creates a stub (`title`, `description`, "Coming soon") for every folder in `docs/meta.json` that has no `index.md` yet, so navigation never breaks.
+- `.md` files (GitHub-flavored markdown). `.mdx` is rejected by `check_docs.py` (raw markdown must stay readable as-is).
+- **Title** of a page, first match wins: frontmatter `title`; the first line `# Heading` (the usual GitHub style, as in the existing `docs/xrpcode-official-issues/*.md`); the file name (`wifi-setup.md` → "Wifi setup").
+- **Description** (optional): frontmatter `description`; otherwise none (no text is invented).
+- Folders: `index.md` is the folder's landing page (optional). `meta.json` (`{"title": "...", "pages": ["index", "..."]}`, fumadocs format) is optional and gives the order and folder title; without it pages are sorted by title and the folder title comes from `index.md`'s title or the folder name.
+- Links between pages: relative links to `.md` files (`[B3](bluetooth.md#b3-...)`), as on GitHub. Images next to the pages, referenced relatively.
+
+### web/scripts/prepare-docs.mjs
+
+- Runs before `dev`, `build` and `test` (package scripts `predev`, `prebuild`, `pretest`); `pnpm dev` also runs it with `--watch` (re-runs on any change under `docs/`, using `fs.watch` with `recursive: true`).
+- Deletes and recreates `web/.docs-build/` (gitignored), then for every file under `docs/`:
+  - `.md`: parses existing frontmatter (`gray-matter`). If `title` is missing and the body's first non-empty line is `# X`, sets `title: X` and removes that line from the body (fumadocs renders the title itself, so it would show twice); otherwise uses the file-name title. Keeps any `description`. Writes the file with the completed frontmatter. The body is otherwise byte-for-byte unchanged.
+  - Every other file (`meta.json`, images) is copied unchanged.
+- If `docs/index.md` is missing, writes `.docs-build/index.md` with `title: XRPCode Docs` and a bullet list linking every top-level page and folder (by title), so `/docs` always exists. If `docs/` has no pages at all, the list is empty and the page says "No documentation yet."
+- Writes `.docs-build/.sources.json`: `{ "<build path>": "<original docs/ path>" }`, used for "Edit on GitHub" links and raw markdown.
 
 ### web/source.config.ts
 
-- `export const docs = defineDocs({ dir: "../docs", docs: { schema: frontmatterSchema.extend({ description: z.string().min(1) }) } })`; files matched: `**/*.md`; `meta.json` files as fumadocs meta.
-- Remark plugins: GitHub-flavored markdown (fumadocs default), heading ids (fumadocs default), and fumadocs' relative-link resolver so `.md` links become page URLs.
+- `export const docs = defineDocs({ dir: ".docs-build", docs: { schema: frontmatterSchema.extend({ description: z.string().optional() }) } })`; files matched: `**/*.md`; `meta.json` files as fumadocs meta.
+- Remark plugins: GitHub-flavored markdown (fumadocs default), heading ids (fumadocs default, GitHub slug rules), and fumadocs' relative-link resolver so `.md` links become page URLs.
 
 ### web/src/docs/source.ts
 
 - `export const source = loader({ baseUrl: "/docs", source: docs.toFumadocsSource() })`.
-- `pageFilePath(page) -> string`: the page's path relative to `docs/` (e.g. `connection/index.md`).
+- `pageFilePath(page) -> string`: the page's original path relative to `docs/` (from `.sources.json`; the generated index → `null`).
 
 ### web/src/app/docs/layout.tsx and [[...slug]]/page.tsx
 
 - `DocsLayout` with `tree={source.pageTree}`, nav title "XRPCode Docs" linking to `/`, a link back to the robot selection.
-- Page: `DocsPage` with the table of contents, `DocsTitle`, `DocsDescription`, `DocsBody`, previous/next links, "Edit on GitHub" (`https://github.com/lllx125/XRPCode/edit/main/docs/<file>`), and `<CopyMarkdownButton>`.
-- `generateStaticParams()` from `source.generateParams()`; `generateMetadata` uses the frontmatter title and description. Unknown pages → `notFound()`.
+- Page: `DocsPage` with the table of contents, `DocsTitle`, `DocsDescription` (only when set), `DocsBody`, previous/next links, "Edit on GitHub" (`https://github.com/lllx125/XRPCode/edit/main/docs/<pageFilePath>`, hidden for the generated index), and `<CopyMarkdownButton>`.
+- `generateStaticParams()` from `source.generateParams()`; `generateMetadata` uses the title and description. Unknown pages → `notFound()`.
 
 ### Raw markdown: `/docs/<page>.md`
 
 - Rewrite in `next.config.mjs`: `{ source: "/docs/:path(.*)\\.md", destination: "/docs-md/:path" }`. Also `/docs.md` → `/docs-md/index`.
 - `web/src/app/docs-md/[...path]/route.ts` (`GET`, statically generated for every page with `generateStaticParams`):
-  - Finds the page whose slug equals `path` (`index` for folder landing pages: `/docs/connection/index.md` and `/docs/connection.md` both work).
+  - Finds the page whose slug equals `path` (`index` for folder landing pages: `/docs/a/index.md` and `/docs/a.md` both work).
   - Returns `markdownForPage(page)` with `Content-Type: text/markdown; charset=utf-8`, `Cache-Control: public, max-age=300`, `Access-Control-Allow-Origin: *`.
   - Unknown → `404` with a plain-text body listing `/llms.txt`.
+- `web/next.config.mjs` `outputFileTracingIncludes`: `.docs-build/**` (the routes read the markdown at build time; included so request-time fallbacks work too).
 - `web/src/docs/markdown.ts`:
-  - `markdownForPage(page): string`: `# <title>\n\n> <description>\n\n` + the file body without frontmatter, unchanged otherwise. Relative links are kept (they resolve against the `.md` URL); relative image paths are rewritten to absolute `https://xrpcode.cornellcuprobotics.com/docs/...` URLs.
-  - `llmsTxt(): string` (the [llms.txt](https://llmstxt.org) format): `# XRPCode` / `> one-line summary` / one `## <section title>` per top-level folder in `meta.json` order with `- [Title](https://xrpcode.cornellcuprobotics.com/docs/<path>.md): description` per page.
+  - `markdownForPage(page): string`: `# <title>\n\n` + (`> <description>\n\n` when set) + the prepared body (frontmatter removed). Relative links are kept (they resolve against the `.md` URL); relative image paths are rewritten to absolute `https://xrpcode.cornellcuprobotics.com/docs-assets/...` URLs (see Images below).
+  - `llmsTxt(): string` (the [llms.txt](https://llmstxt.org) format): `# XRPCode` / `> one-line summary` / one `## <folder title>` per top-level folder in navigation order (top-level pages under `## Pages`), with `- [Title](https://xrpcode.cornellcuprobotics.com/docs/<path>.md)` per page, followed by `: description` when set.
   - `llmsFullTxt(): string`: every page's `markdownForPage`, in navigation order, separated by `\n\n---\n\n`, each preceded by `Source: <url>`.
 - `/llms.txt` and `/llms-full.txt` route handlers return those (`text/plain; charset=utf-8`), statically generated.
+- Images in rendered pages: fumadocs-mdx's default image plugin turns relative image paths into bundled static assets. For raw markdown, `prepare-docs.mjs` also copies every image to `web/public/docs-assets/<path>` (gitignored), and `markdownForPage` rewrites relative image paths to `https://xrpcode.cornellcuprobotics.com/docs-assets/<path>`.
 
 ### web/src/app/api/search/route.ts
 
@@ -89,21 +87,28 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`.
 
 ### scripts/check_docs.py
 
-- Walks `docs/`. Errors (exit 1) for: a `.md` file without `title` or `description`; an `.mdx` file; a folder without `meta.json`; a `meta.json` listing a missing page; a page missing from its folder's `meta.json`; a relative link or image to a missing file or a missing heading anchor (anchors computed with GitHub's slug rules: lowercase, spaces → `-`, punctuation removed); a top-level `# H1` in the body.
-- Prints `file:line: message` per problem. Run in CI and by `pnpm test`.
+- `check_docs.py [docs_dir]` (default `docs/`). Walks the folder and prints `file:line: error|warning: message`; exit 1 if any error.
+- Errors: an `.mdx` file; a `meta.json` that is not valid JSON or lists a missing page; a relative link or image to a missing file; a link to a missing heading anchor in a `.md` file (anchors computed with GitHub's slug rules: lowercase, spaces → `-`, punctuation other than `-` and `_` removed, duplicates get `-1`, `-2`).
+- Warnings (never fail): a page not listed in an existing `meta.json` that has no `"..."` entry (fumadocs hides it from navigation); a page titled from its file name (no frontmatter title, no `# H1`).
+- An empty or missing `docs/` folder passes.
+- Run in CI and by `pnpm test`.
 
 ## Tests
 
 ### tests/docs/test_check_docs.py
 
-- On a temporary docs tree: a valid tree passes; each error case above is reported with the right file and line; a link to `other.md#a-heading` passes only when that heading exists.
+- On a temporary docs tree: a valid tree passes; each error case is reported with the right file and line; warnings do not change the exit code; a link to `other.md#a-heading` passes only when that heading exists, and `#a-heading-1` matches the second identical heading; an empty folder passes.
 - The real `docs/` folder passes (`check_docs.py docs/` exits 0).
+
+### tests/web/docs/prepare-docs.test.ts
+
+- On a fixture `docs/` tree: a page with `# Title` gets `title: Title` and loses that line; a page with frontmatter keeps it unchanged; a page without either gets the file-name title; `meta.json` and images are copied byte for byte; a missing `index.md` produces the generated index listing the top-level entries; `.sources.json` maps each build file to its original path.
 
 ### tests/web/docs/markdown.test.ts
 
-- With a fixture source of three pages in two folders: `markdownForPage` starts with the title and description and contains the body without frontmatter; relative images become absolute; `llmsTxt` lists the pages grouped by folder in `meta.json` order with `.md` URLs; `llmsFullTxt` contains every page once.
+- With a fixture source of three pages in two folders (one without description): `markdownForPage` starts with the title, includes `> description` only when set, and contains the body without frontmatter; relative images become absolute; `llmsTxt` lists the pages grouped by folder in navigation order with `.md` URLs; `llmsFullTxt` contains every page once.
 
 ### tests/web/docs/routes.test.ts
 
-- The `docs-md` route returns `text/markdown` for `connection/index`, the same content for `connection`, and `404` for an unknown page. The rewrite pattern in `next.config.mjs` maps `/docs/a/b.md` → `/docs-md/a/b` (tested with `path-to-regexp`).
-- `/api/search?query=bluetooth` returns the Bluetooth diagnosis page among the results (fixture source).
+- The `docs-md` route returns `text/markdown` for `a/index`, the same content for `a`, and `404` for an unknown page. The rewrite pattern in `next.config.mjs` maps `/docs/a/b.md` → `/docs-md/a/b` (tested with `path-to-regexp`).
+- `/api/search?query=bluetooth` returns the Bluetooth diagnosis page among the results (built from the real `docs/` folder).

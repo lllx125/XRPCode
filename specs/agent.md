@@ -7,6 +7,8 @@ Lets users work on their XRP with their own coding agent (**Codex** or **Claude 
 - read robot status and wiring notes,
 - read and explain the XRPCode documentation and website features.
 
+Official parity: this module replaces XRPWeb's "AI Buddy" (a Gemini chat in the IDE, `components/chat`, `utils/gemini-client.ts`). It covers AI Buddy's features (chat about the user's code, XRPLib and the curriculum, with the open file as context) and adds tools that act on the robot. Gemini is not offered.
+
 Decisions (2026-11-20, issue #16):
 
 - The app runs an **MCP server** (`http://127.0.0.1:47823/mcp`) with the XRP tools and docs tools. Users can attach their own terminal/IDE Codex or Claude Code to it.
@@ -44,8 +46,6 @@ Website (`web/src/agent/`):
 - `web/src/agent/ChatView.tsx` (messages, tool cards, approvals, input)
 - `web/src/agent/ProviderSetup.tsx` (sign-in / API key)
 - `web/src/agent/TerminalSetup.tsx` ("Use your own Codex / Claude Code")
-
-Docs: `docs/agent/index.md`, `docs/agent/codex.md`, `docs/agent/claude.md`, `docs/agent/terminal.md`, `docs/agent/tools.md`.
 
 Tests: `tests/app/agent/test_*.py`, `tests/web/agent/*.test.tsx`.
 
@@ -264,10 +264,6 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 ### web/src/agent/TerminalSetup.tsx
 
 - For each CLI: installed/registered status, **Add XRPCode to Codex** / **Add XRPCode to Claude Code** (register), **Remove**, and the copyable command. Notes that the app must be running while the CLI uses the tools, and that the workspace folder is `~/XRPCode/<slug>/` (copy button), so the user can `cd` there before starting the CLI.
-
-### docs/agent/
-
-- `index.md` (what the agent can do, safety: approvals and Stop), `codex.md` (sign-in), `claude.md` (API key; subscription users → terminal), `terminal.md` (register commands, working in the workspace folder), `tools.md` (the tool table above, for curious users and agent authors).
 
 ## Tests
 

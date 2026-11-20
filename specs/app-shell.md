@@ -21,7 +21,6 @@ v1 ships **unsigned** (decision 2026-11-20, issue #4). Windows SmartScreen and m
 - `app/packaging/build_windows.ps1`, `app/packaging/build_macos.sh`, `app/packaging/installer.iss` (Inno Setup script for Windows)
 - `.github/workflows/app-release.yml` (builds and publishes releases)
 - `web/src/app/download/[os]/route.ts` (website route `/download/windows` and `/download/macos`)
-- `docs/app/install.md` (user docs: install, open an unsigned app, uninstall)
 
 Tests: `tests/app/shell/test_*.py`, `tests/web/download.test.ts`.
 
@@ -127,10 +126,6 @@ The local server accepts requests only from the XRPCode website (any local progr
 
 - `GET /download/windows` and `/download/macos`: fetches the latest release from the GitHub API (cached 10 minutes with `next: {revalidate: 600}`) and redirects (`302`) to the asset whose name ends with `.exe` / `.dmg`. If none is found, redirects to the releases page. Any other `os` → `404`.
 
-### docs/app/install.md
-
-- Download, first start, the SmartScreen ("More info → Run anyway") and Gatekeeper ("right-click → Open", or System Settings → Privacy & Security → "Open Anyway") steps for an unsigned app, the Chrome local network prompt, the Bluetooth permission prompt on macOS, start at login, uninstall (Windows: Apps settings; macOS: drag to Trash, remove the LaunchAgent with the tray option first).
-
 ## Tests
 
 ### tests/app/shell/test_security.py
@@ -162,7 +157,7 @@ The local server accepts requests only from the XRPCode website (any local progr
 
 - With mocked `fetch`: `/download/windows` redirects to the `.exe` asset, `/download/macos` to the `.dmg`; a release without assets redirects to the releases page; `/download/linux` → `404`.
 
-### Manual checks (recorded in the release checklist `docs/app/release-checklist.md`)
+### Manual checks (before each release)
 
 - Fresh install on Windows 11 and macOS 14+: the website detects the app (Chrome, Edge, Safari); the Chrome local network prompt appears once; `xrpcode://open` starts the app from the AppGate's **Launch** button; Bluetooth works on macOS after the permission prompt.
 - Safari on macOS: confirm whether `https://xrpcode.cornellcuprobotics.com` may fetch `http://127.0.0.1:47823`. If Safari blocks it, record a `Bug` issue (the app is then unusable from Safari; the AppGate would direct Safari users to Chrome).
