@@ -1,3 +1,12 @@
 [submodule "XRPCode"]
 	path = XRPCode
 	url = https://github.com/Open-STEM/XRPCode.git
+[submodule "assets-src/SparkFun_XRP_Controller"]
+	path = assets-src/SparkFun_XRP_Controller
+	url = https://github.com/sparkfun/SparkFun_XRP_Controller.git
+	shallow = true
+	update = none
+[submodule "assets-src/XRP-3D-Printing-Files"]
+	path = assets-src/XRP-3D-Printing-Files
+	url = https://github.com/Open-STEM/V1.0-XRP-3D-Printing-Files.git
+	update = none

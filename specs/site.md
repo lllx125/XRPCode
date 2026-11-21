@@ -54,6 +54,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 ### web/ project
 
 - Vite 7 + React Router 8 framework mode, React 19, TypeScript `strict`, Tailwind CSS 4 (`@tailwindcss/vite`). Package manager `pnpm`.
+- `package.json` scripts owned by other modules: `"twin-assets": "node scripts/build-twin-assets.mjs"` (Digital Twin; run by hand, not part of `build`) with its dev dependencies `fflate`, `fast-xml-parser`, `@gltf-transform/core`, `@gltf-transform/functions`, `@gltf-transform/extensions`, `meshoptimizer`, `playwright`.
 - `react-router.config.ts`: `appDirectory: "src/app"`, `ssr: false` (SPA mode: every route renders in the browser), `prerender: ["/", ...docsPrerenderPaths()]` (Doc: docs pages, `llms*.txt`, raw markdown, the search index). The build writes static files to `web/build/client/`, including `__spa-fallback.html` for all other routes.
 - `vite.config.ts`, merging XRPWeb's `vite.config.ts` settings that the reused code needs (copied, with a comment naming the source):
   - `plugins: [fumadocsMdx(), tailwindcss(), reactRouter(), vercelDev()]`.
