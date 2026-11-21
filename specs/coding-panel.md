@@ -187,7 +187,7 @@ All operations work on a `FileSource`, so they behave the same on the robot and 
 ### web/src/coding/CodingPanel.tsx
 
 - `<CodingPanel robot: CurrentRobot>`.
-- Layout (desktop): file tree on the left (resizable, 240 px default), editor tabs in the center, console at the bottom (resizable, 30% default). No phone layout: below 768 px the same layout is kept (the tree collapses to icons) and a dismissible hint says "Coding works best on a computer or tablet".
+- Layout (desktop): file tree on the left (resizable, 240 px default), editor tabs in the center, console at the bottom (resizable, 30% default). **Phones** (`matchMedia("(max-width: 767px)")`): the editor is not rendered; the page shows "Coding is done on a laptop. On a phone, use the Control page to drive and run programs." with a link to the Control subpage (`subpageHref(slug, "control")`). Tablets and computers get the normal layout.
 - Toolbar: **File** menu, **View** menu, **Save** (Ctrl/Cmd+S), **Run** (F5) / **Stop** (shown while running), and in app mode **Upload all**, **Pull**, **Open folder**, and the sync summary ("3 files to upload", "1 conflict").
   - **File** (XRPWeb order): New File… (`NewFileDialog`: name, type Python / Blockly, folder), Upload Files… (`UploadFilesDialog`), Export to PC (active tab's file), Save, Save As… (`SaveAsDialog`: folder tree + name), then **Drivers…** (`DriversDialog`), **Back up to ZIP…**, **Restore from ZIP…**.
   - **View**: View Python (Blockly tab: `ViewPythonDialog` shows the generated Python read-only, with Copy), Convert to Python (Blockly tab: writes `<name>.py` with the generated Python next to the `.blocks` file and opens it; the `.blocks` file is kept), Increase Font, Decrease Font.
@@ -351,6 +351,7 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 - Browser mode: Save writes to the robot and clears the draft; Run saves **all** dirty tabs, calls `checkPower`, then `session.run` with the absolute path; `checkPower → "switch_off"` shows the power dialog and Cancel does not run; Stop calls `session.stop`; Run without an active runnable tab shows `no-editor-run`.
 - App mode: Save writes locally and calls `upload` with the path; a conflict result opens the dialog; Run uploads all changed files before `run`.
 - No session in app mode: Save works, Run is disabled.
+- At 375 px width (mocked `matchMedia`) the editor is not rendered and the laptop message links to `/<slug>/control`.
 - File menu: New File creates `name.py` / `name.blocks` and opens it; Convert to Python writes the `.py` next to the `.blocks` file; Increase Font raises the store's font size by 1.
 
 ### tests/e2e/coding-editor.spec.ts (Playwright against `next build && next start`, no robot)
