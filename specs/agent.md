@@ -14,30 +14,35 @@ Decisions (2026-11-20, issue #16):
 - The app runs an **MCP server** (`http://127.0.0.1:47823/mcp`) with the XRP tools and docs tools. Users can attach their own terminal/IDE Codex or Claude Code to it.
 - The website's `/(slug)/agent` subpage is a **chat panel** that drives an agent through the app:
   - **Codex** through `codex app-server` (JSON-RPC over stdio), signed in with the user's ChatGPT account or API key, using Codex's own login flow.
-  - **Claude** through the Claude Agent SDK with the user's **Anthropic API key**. The chat panel never uses a Claude.ai subscription login (Anthropic does not allow third-party apps to offer it). Users who want their subscription use their own Claude Code CLI with the MCP server.
+  - **Claude** through the Claude Agent SDK (TypeScript) with the user's **Anthropic API key**. The chat panel never uses a Claude.ai subscription login (Anthropic does not allow third-party apps to offer it). Users who want their subscription use their own Claude Code CLI with the MCP server.
 - The agent needs the app (browser-only mode shows "needs the app").
 - Minimal robot rule (`specs/xrp-local.md`): tools answer from cached data where possible (status, console buffer); only file, run and exec tools talk to the robot.
 
 ## Relevant code
 
-Local app (`app/xrpcode_app/agent/`):
+Shared (`@xrpcode/core`):
 
-- `app/xrpcode_app/agent/robots.py` (`resolve_robot`: robot argument → robot id)
-- `app/xrpcode_app/agent/console_log.py` (`ConsoleLog`: recent console output per robot)
-- `app/xrpcode_app/agent/docs_client.py` (`DocsClient`: fetch docs from the website)
-- `app/xrpcode_app/agent/tools.py` (`XrpTools`: tool implementations, shared by MCP and the chat bridge)
-- `app/xrpcode_app/agent/approvals.py` (`ApprovalBroker`)
-- `app/xrpcode_app/agent/mcp_server.py` (`build_mcp_app`)
-- `app/xrpcode_app/agent/instructions.md` (system instructions given to chat agents)
-- `app/xrpcode_app/agent/events.py` (`AgentEvent` types)
-- `app/xrpcode_app/agent/providers/base.py` (`AgentProvider` protocol)
-- `app/xrpcode_app/agent/providers/codex.py` (`CodexProvider`, `CodexRpc`)
-- `app/xrpcode_app/agent/providers/claude.py` (`ClaudeProvider`)
-- `app/xrpcode_app/agent/secrets.py` (API key in the OS keychain)
-- `app/xrpcode_app/agent/chats.py` (`ChatStore`, `Chat`)
-- `app/xrpcode_app/agent/bridge.py` (`AgentBridge`: chats ↔ providers ↔ browser)
-- `app/xrpcode_app/agent/integrations.py` (register the MCP server in the user's Codex / Claude Code CLI)
-- `app/xrpcode_app/agent/api.py` (`build_router`)
+- `core/src/agent/types.ts` (`AgentEvent`, `Chat`, `ProviderInfo` types, used by the app and the website)
+
+Local app (`app/src/agent/`, TypeScript):
+
+- `app/src/agent/index.ts` (`createAgent`: builds everything below for App shell)
+- `app/src/agent/robots.ts` (`resolveRobot`, `ToolError`)
+- `app/src/agent/console-log.ts` (`ConsoleLog`: recent console output per robot)
+- `app/src/agent/docs-client.ts` (`DocsClient`: fetch docs from the website)
+- `app/src/agent/tools.ts` (`XrpTools`: tool table and implementations, shared by MCP and the chat bridge)
+- `app/src/agent/approvals.ts` (`ApprovalBroker`)
+- `app/src/agent/mcp-server.ts` (`createMcpHandler`)
+- `app/src/agent/instructions.md` (system instructions given to chat agents; bundled as text)
+- `app/src/agent/providers/base.ts` (`AgentProvider` interface, `ProviderNotReady`)
+- `app/src/agent/providers/codex.ts` (`CodexProvider`, `CodexRpc`)
+- `app/src/agent/providers/claude.ts` (`ClaudeProvider`)
+- `app/src/agent/spawn-cli.ts` (`findCli`, `spawnCli`: run a user-installed CLI on Windows and macOS)
+- `app/src/agent/secrets.ts` (API key with Electron `safeStorage`)
+- `app/src/agent/chats.ts` (`ChatStore`)
+- `app/src/agent/bridge.ts` (`AgentBridge`: chats ↔ providers ↔ browser)
+- `app/src/agent/integrations.ts` (register the MCP server in the user's Codex / Claude Code CLI)
+- `app/src/agent/api.ts` (`agentRoutes`)
 
 Website (`web/src/agent/`):
 
@@ -47,48 +52,55 @@ Website (`web/src/agent/`):
 - `web/src/agent/ProviderSetup.tsx` (sign-in / API key)
 - `web/src/agent/TerminalSetup.tsx` ("Use your own Codex / Claude Code")
 
-Tests: `tests/app/agent/test_*.py`, `tests/web/agent/*.test.tsx`.
+Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.test.tsx`.
 
 ## Imports
 
-- Connection (app side): `ConnectionManager.summaries()`, `.session(robot_id)`, `.add_listener()`; `RobotSession` (`info`, `refresh_info`, `exec`, `run`, `stop`, `list_dir`, `read_file`, `write_file`, `on_console`, `running`); `RobotBusyError`, `ConnectionError`; `parse_slug`, `is_valid_name` from `identity.py`; the `resolveSlug` rules (`specs/connection.md` → `identity.ts`).
-- Coding Panel (app side): `WorkspaceManager.workspace(robot_id)`, `Workspace.status`, `.pull`, `.upload`, `WorkspaceManager.path(robot_id)`.
-- Digital Twin: the `/lib/xrpcode/twin.json` format (`specs/digital-twin.md` → `twin-file.ts`), read as a file.
+- Connection (app side, `app/src/connection/manager.ts`): `ConnectionManager.summaries()`, `.session(robotId)`, `.addListener()`, `.onSession()`; `ManagedSession`.
+- Connection (`@xrpcode/core`): `RobotSession` (`info`, `refreshInfo`, `exec`, `run`, `stop`, `listDir`, `readFile`, `onConsole`, `running`), `ExecResult`, `DirEntry`, `RobotError`, `RobotBusyError`, `resolveSlug`, `formatSlug`, `SYSTEM_PATHS`; Coding Panel's `FileStatus`, `SyncResult` (`core/src/workspace/types.ts`).
+- Coding Panel (app side, `app/src/workspace/manager.ts`): `WorkspaceManager.workspace(robotId)`, `Workspace.status`, `.pull`, `.upload`, `WorkspaceManager.path(robotId)`.
+- Digital Twin: `parseTwin` rules and the `/lib/xrpcode/twin.json` format (`specs/digital-twin.md` → `twin-file.ts`), read as a file (the app re-implements only the JSON parse; unknown fields are passed through).
 - Doc: `/docs/<page>.md`, `/llms.txt`, `/docs-index.json` on the website (`specs/doc.md`).
-- App shell: `paths.data_dir()`, `paths.config_dir()`, `Settings`, `create_app` mounts `build_router` at `/api/agent` and `build_mcp_app` at `/mcp`; the `/mcp` security rule (`specs/app-shell.md` → `security.py`).
-- Website: `useConnection()` (`mode`) from Connection, `CurrentRobot` from Site, `APP_BASE_URL`.
-- External: `mcp>=2.3,<3` (`mcp.server.mcpserver.MCPServer`), `claude-agent-sdk>=0.2.186` (bundles the Claude Code CLI), `keyring`, `httpx`; the user's installed `codex` CLI (≥ 0.150; the app-server protocol is checked against `codex app-server generate-json-schema`).
+- App shell: `dataDir()`, `Settings` (`codexPath`), `readJsonFile` / `writeJsonFile`, `HttpError`; App shell registers `routes` at `/api/agent` and hands `/mcp` to `mcpHandler`; the `/mcp` security rule (`specs/app-shell.md` → `security.ts`).
+- Website: `useConnection()` (`mode`), `appRequest`, `appSocket` from Connection, `CurrentRobot` from Site.
+- External: `@modelcontextprotocol/sdk` (1.x; `McpServer`, `StreamableHTTPServerTransport`), `@anthropic-ai/claude-agent-sdk` (bundles the Claude Code CLI), `zod` (tool schemas), `cross-spawn`; the user's installed `codex` CLI (≥ 0.150; the app-server protocol is checked against `codex app-server generate-json-schema`).
 
 ## Implementations
 
-### app/xrpcode_app/agent/robots.py
+### app/src/agent/index.ts
 
-- `resolve_robot(manager, robot: str | None) -> str` (robot id):
-  - `None`: the only connected robot; else `ToolError("Several robots are connected; pass robot=<name or slug>")` or `ToolError("No robot is connected")`.
-  - A 16-hex id; a slug or bare name (the `resolveSlug` rules over `manager.summaries()`); exactly one match required, else `ToolError` listing the matches as `name-shortid`.
-- `ToolError(Exception)`: its message is returned to the agent as the tool's error text.
+- `createAgent({manager, workspaces, settings}) -> {routes: FastifyPluginAsync; mcpHandler(req, res, parsedBody): Promise<void>; close(): Promise<void>}`: builds `ConsoleLog(manager)`, `DocsClient()`, `ApprovalBroker()`, `XrpTools(...)`, `createMcpHandler(tools, approvals)`, the providers (`codex`, `claude`), `ChatStore()`, `AgentBridge(...)`, `Integrations()`, and `agentRoutes(...)`. `close()` = `bridge.close()`.
 
-### app/xrpcode_app/agent/console_log.py
+### app/src/agent/robots.ts
 
-- `class ConsoleLog`: one ring buffer per robot (64 KB), filled from `session.on_console` for every session the manager creates (subscribed through `manager.add_listener`; re-subscribed after transport switches, since the `ManagedSession` keeps its subscribers).
-- `tail(robot_id, max_bytes) -> str` (decoded UTF-8 with replacement), `mark(robot_id) -> int` (current position), `since(robot_id, mark) -> str`.
+- `class ToolError extends Error`: its message is returned to the agent as the tool's error text (`isError: true`).
+- `resolveRobot(manager, robot?: string): string` (robot id):
+  - Missing: the only connected robot; else `ToolError("Several robots are connected; pass robot=<name or slug>")` or `ToolError("No robot is connected")`.
+  - A 16-hex id; otherwise `resolveSlug(robot, manager.summaries())` (Connection's rules, slug or bare name); exactly one match required, else `ToolError` listing the matches as `name-shortid`.
 
-### app/xrpcode_app/agent/docs_client.py
+### app/src/agent/console-log.ts
 
-- `DocsClient(base="https://xrpcode.cornellcuprobotics.com", client: httpx.AsyncClient)`, in-memory cache 10 minutes per URL, timeout 10 s.
-  - `index() -> str`: `GET /llms.txt`.
-  - `read(path: str) -> str`: accepts `connection/index`, `/docs/connection`, `/docs/connection.md`, or a full URL on the site; fetches `/docs/<path>.md`; strips `#anchor`.
-  - `search(query: str, limit: int = 8) -> list[{title, url, snippet}]`: downloads `GET /docs-index.json` (cached like other URLs) and searches it locally (the site is static, there is no search endpoint). Query split into lowercase words; score per page = Σ over words of 5 × hits in `title` + 3 × hits in `headings` + 1 × hits in `text` (case-insensitive substring counts); pages with score 0 dropped; sorted by score, then title. `snippet` = up to 200 characters of `text` around the first hit of the first matching word (whitespace collapsed). `url` is the entry's `.md` URL.
+- `class ConsoleLog(manager)`: one ring buffer per robot (64 KB), filled from `session.onConsole` for every `ManagedSession` (subscribed once through `manager.onSession`; the `ManagedSession` keeps its subscribers across transport switches).
+- `tail(robotId, maxBytes): string` (decoded UTF-8 with replacement), `mark(robotId): number` (total bytes received so far), `since(robotId, mark): string`.
 
-### app/xrpcode_app/agent/tools.py
+### app/src/agent/docs-client.ts
 
-- `class XrpTools(manager, workspaces, console_log, docs, approvals)`. Every method is `async`, takes JSON-serializable arguments and returns a JSON-serializable dict or string. Robot errors are turned into `ToolError` with a short explanation (busy → "A program is running on the robot. Call stop_program first, or wait.").
-- Each tool has `kind`: `"read"` (no robot changes) or `"act"` (changes files on the robot or moves it). The list below is the complete tool set; the docstrings become the MCP tool descriptions.
+- `class DocsClient(base = "https://xrpcode.cornellcuprobotics.com", fetchImpl = fetch)`, in-memory cache 10 minutes per URL, timeout 10 s (`AbortSignal.timeout`).
+  - `index(): Promise<string>`: `GET /llms.txt`.
+  - `read(path: string): Promise<string>`: accepts `connection/index`, `/docs/connection`, `/docs/connection.md`, or a full URL on the site; fetches `/docs/<path>.md`; strips `#anchor`.
+  - `search(query: string, limit = 8): Promise<{title, url, snippet}[]>`: downloads `GET /docs-index.json` (cached like other URLs) and searches it locally (the site is static, there is no search endpoint). Query split into lowercase words; score per page = Σ over words of 5 × hits in `title` + 3 × hits in `headings` + 1 × hits in `text` (case-insensitive substring counts); pages with score 0 dropped; sorted by score, then title. `snippet` = up to 200 characters of `text` around the first hit of the first matching word (whitespace collapsed). `url` is the entry's `.md` URL.
+
+### app/src/agent/tools.ts
+
+- `class XrpTools(manager, workspaces, consoleLog, docs, approvals)`.
+  - `TOOLS: ToolDef[]` where `ToolDef = {name; kind: "read" | "act"; description; input: ZodRawShape; handler(args, ctx: {chatId: string | null}): Promise<unknown>}`. Results are JSON-serializable (returned to MCP as one text content block with the JSON, or the string itself).
+  - Robot errors are turned into `ToolError` with a short explanation (busy → "A program is running on the robot. Call stop_program first, or wait.").
+- `kind`: `"read"` (no robot changes) or `"act"` (changes files on the robot or moves it). The table is the complete tool set; descriptions become the MCP tool descriptions. Every robot has a workspace in the app (Coding Panel creates it on first connect), so there is no tool that writes robot files directly: agents edit the workspace and call `upload_files`.
 
 | Tool | Kind | Arguments | Result |
 |---|---|---|---|
 | `list_robots` | read | – | `[{id, name, slug, model, transport, state, running}]` from `summaries()` (no robot traffic) |
-| `robot_status` | read | `robot?`, `refresh=false` | summary + cached `info()` (`refresh_info()` only if `refresh`) + workspace path |
+| `robot_status` | read | `robot?`, `refresh=false` | summary + cached `info()` (`refreshInfo()` only if `refresh`) + workspace path |
 | `robot_wiring` | read | `robot?` | parsed `/lib/xrpcode/twin.json` (notes per connector, motors and ports), read once per session and cached; `{}` if missing |
 | `list_robot_files` | read | `robot?`, `path="/"` | `DirEntry[]` from the robot |
 | `read_robot_file` | read | `robot?`, `path` | text (≤ 256 KB; binary → error) |
@@ -96,7 +108,6 @@ Tests: `tests/app/agent/test_*.py`, `tests/web/agent/*.test.tsx`.
 | `read_console` | read | `robot?`, `max_bytes=4000` | recent console text (`ConsoleLog.tail`) |
 | `upload_files` | act | `robot?`, `paths?`, `force=false` | `SyncResult` (workspace → robot) |
 | `pull_files` | act | `robot?`, `paths?` | `SyncResult` (robot → workspace; never overwrites local changes) |
-| `write_robot_file` | act | `robot?`, `path`, `content` | writes directly on the robot (for users without a workspace); also updates the workspace copy and its base |
 | `run_program` | act | `robot?`, `path`, `upload_first=true`, `wait_s=20` | see below |
 | `stop_program` | act | `robot?` | `{stopped: true}` |
 | `exec_python` | act | `robot?`, `code`, `timeout_s=10` | `ExecResult` of a short snippet in the raw REPL (for quick checks, e.g. reading a sensor) |
@@ -106,75 +117,83 @@ Tests: `tests/app/agent/test_*.py`, `tests/web/agent/*.test.tsx`.
 
 - `run_program`:
   1. If `upload_first`: `upload_files(robot)`; conflicts → `ToolError` naming the files.
-  2. `mark = console_log.mark()`; start `session.run(path, ...)` as a background task (output goes to the console log through the normal console path).
-  3. Wait until the program ends or `wait_s` (max 120) passes. Return `{finished: bool, output: console_log.since(mark)[-8000:], error: stderr or null}`. A program still running keeps running; the agent can call `read_console` and `stop_program`.
+  2. `mark = consoleLog.mark(robotId)`; start `session.run(path, () => {})` without awaiting (output reaches the console log through `onConsole`).
+  3. Wait until the run promise settles or `wait_s` (max 120) passes. Return `{finished: boolean, output: consoleLog.since(mark).slice(-8000), error: stderr || null}`. A program still running keeps running; the agent can call `read_console` and `stop_program`.
 - `exec_python` refuses code longer than 4 KB and while a program runs.
 - `stop_program` is always allowed without approval (it only makes the robot safer).
-- Every `act` tool call passes through `approvals.check(call)` first (see below).
+- Every other `act` tool call passes through `approvals.check(ctx.chatId, call)` first (see below).
 
-### app/xrpcode_app/agent/approvals.py
+### app/src/agent/approvals.ts
 
 Robot actions physically move a robot, so chat-panel agents ask the user before each `act` tool (except `stop_program`).
 
 - `class ApprovalBroker`
-  - `current_chat: ContextVar[str | None]`: set by the MCP app from the request URL (`/mcp?chat=<chat id>`). `None` for external CLIs.
-  - `async check(call: ToolCall) -> None`:
-    - `current_chat` is `None` (an external Codex/Claude Code CLI): allowed; those CLIs show their own permission prompts.
+  - `check(chatId: string | null, call: {name; args}): Promise<void>`:
+    - `chatId` is `null` (an external Codex/Claude Code CLI, no `?chat=`): allowed; those CLIs show their own permission prompts.
     - The chat's policy is `"allow_robot_actions"` (the user chose "Allow robot actions for this chat"): allowed.
-    - Otherwise: emits an `approval_request` event for that chat (`kind: "robot"`, summary like "Run /drive.py on alice-0c85e", detail = arguments) and waits for the user's decision (timeout 10 minutes → declined). Declined → `ToolError("The user declined this action.")`.
-  - `resolve(request_id, decision: "accept" | "accept_for_chat" | "decline")`.
+    - Otherwise: emits an `approval_request` event for that chat (`kind: "robot"`, summary like "Run /drive.py on alice-0c85e", detail = arguments) through `onRequest` and waits for the user's decision (timeout 10 minutes → declined). Declined → `ToolError("The user declined this action.")`.
+  - `resolve(requestId, decision: "accept" | "accept_for_chat" | "decline")`: `accept_for_chat` also sets the chat's policy (through `ChatStore.update`).
+  - `onRequest(cb)`: the bridge stores and broadcasts the event.
 
-### app/xrpcode_app/agent/mcp_server.py
+### app/src/agent/mcp-server.ts
 
-- `build_mcp_app(tools: XrpTools, approvals: ApprovalBroker) -> ASGIApp`:
-  - `server = MCPServer("xrpcode", instructions=<short text: what the tools do, that workspace files live under ~/XRPCode/<slug>/ and must be uploaded with upload_files before run_program, and that the robot is slow so avoid polling>)`.
-  - Registers every tool of the table with `@server.tool(name=..., description=<docstring>)` and typed parameters; tool annotations: `readOnlyHint` for `read` tools, `destructiveHint=false`, `openWorldHint` only for docs tools.
-  - `server.streamable_http_app(streamable_http_path="/")`, wrapped by a small ASGI function that reads the `chat` query parameter into `approvals.current_chat` for the request.
-- Mounted by App shell at `/mcp`. No token: the App shell's middleware allows `/mcp` only on `127.0.0.1`/`localhost` Host headers and refuses any request that carries an `Origin` header (web pages cannot reach it; local programs can, which they could already do through the serial port).
+- `createMcpHandler(tools: XrpTools, approvals) -> (req, res, parsedBody) => Promise<void>`: **stateless** Streamable HTTP. For each request:
+  - `chatId` = the `chat` query parameter of `req.url` (or `null`).
+  - `server = new McpServer({name: "xrpcode", version}, {instructions: <short text: what the tools do, that workspace files live under ~/XRPCode/<slug>/ and must be uploaded with upload_files before run_program, and that the robot is slow so avoid polling>})`; every tool of `TOOLS` registered with `server.registerTool(name, {description, inputSchema, annotations: {readOnlyHint: kind === "read", destructiveHint: false, openWorldHint: name.startsWith("docs_")}}, args => handler(args, {chatId}))`; a `ToolError` becomes `{isError: true, content: [{type: "text", text: message}]}`.
+  - `transport = new StreamableHTTPServerTransport({sessionIdGenerator: undefined})`, `server.connect(transport)`, `transport.handleRequest(req, res, parsedBody)`; both are closed when `res` closes. Building a server per request is cheap (no I/O) and gives each request its chat id without shared state.
+- No token: App shell's security hook allows `/mcp` only with a `127.0.0.1`/`localhost` Host header and refuses any request that carries an `Origin` header (web pages cannot reach it; local programs can, which they could already do through the serial port).
 
-### app/xrpcode_app/agent/instructions.md
+### app/src/agent/instructions.md
 
 Appended to the provider's system/developer instructions for chat-panel agents (template variables in `{}`):
 
 - You are helping a student program the XRP robot `{name}` (`{slug}`, model `{model}`) with MicroPython and XRPLib.
 - Working directory = the robot's workspace mirror. Edit files there with your normal file tools, then call `upload_files`; use `run_program` to test; read `robot_wiring` before writing code that uses motors, servos or sensors; use `docs_search` / `docs_read` for XRPLib and XRPCode questions (cite the docs URL).
 - The robot is slow and moves physically: keep programs bounded (timeouts, `stop` conditions), never loop on `read_console` faster than every 2 s, call `stop_program` if the robot behaves unexpectedly.
-- Do not edit `/lib/XRPLib`, `/lib/ble`, `/lib/xrpcode` or `/boot.py`.
+- Do not edit {systemPaths} (filled from `SYSTEM_PATHS`).
 - Explain what you changed in plain language suitable for students.
 
-### app/xrpcode_app/agent/events.py
+### core/src/agent/types.ts
 
-- `AgentEvent` (JSON, `type` field), sent to the browser and stored in the chat log:
-  - `{"type": "user", "text"}`
-  - `{"type": "delta", "text"}` (streamed assistant text; not stored, the final `assistant` is)
-  - `{"type": "assistant", "text"}`
-  - `{"type": "tool", "id", "name", "input", "status": "running" | "done" | "error", "output"?}` (MCP tool calls and the provider's own tools: shell commands, file reads)
-  - `{"type": "file_change", "id", "path", "diff", "status"}`
-  - `{"type": "approval_request", "requestId", "kind": "robot" | "command" | "file", "summary", "detail"}` and `{"type": "approval_resolved", "requestId", "decision"}`
-  - `{"type": "turn_end", "reason": "done" | "interrupted" | "error", "error"?}`
-  - `{"type": "status", "provider", "ready": bool, "message"?}`
+- `type AgentEvent` (JSON, `type` field), sent to the browser and stored in the chat log:
+  - `{type: "user", text}`
+  - `{type: "delta", text}` (streamed assistant text; not stored, the final `assistant` is)
+  - `{type: "assistant", text}`
+  - `{type: "tool", id, name, input, status: "running" | "done" | "error", output?}` (MCP tool calls and the provider's own tools: shell commands, file reads)
+  - `{type: "file_change", id, path, diff, status}`
+  - `{type: "approval_request", requestId, kind: "robot" | "command" | "file", summary, detail}` and `{type: "approval_resolved", requestId, decision}`
+  - `{type: "turn_end", reason: "done" | "interrupted" | "error", error?}`
+  - `{type: "status", provider, ready: boolean, message?}`
 - `output` and `diff` are cut to 16 KB in events.
+- `interface ProviderInfo { id: "codex" | "claude"; label: string; installed: boolean; signedIn: boolean; account: string | null; message: string | null }` (the `GET /providers` items).
+- `interface Chat { id: string; robotId: string; provider: "codex" | "claude"; title: string; created: number; providerSession: string | null; policy: "ask" | "allow_robot_actions"; allowedTools: string[] }`.
 
-### app/xrpcode_app/agent/providers/base.py
+### app/src/agent/providers/base.ts
 
-- `class AgentProvider(Protocol)`:
-  - `id: Literal["codex", "claude"]`, `label: str`.
-  - `async status() -> ProviderStatus(installed: bool, signed_in: bool, account: str | None, message: str | None)`.
-  - `async start_chat(chat: Chat, cwd: Path, instructions: str, mcp_url: str) -> str` (provider thread/session id).
-  - `async send(chat: Chat, text: str, emit: Callable[[AgentEvent], None]) -> None` (returns when the turn ends; emits events meanwhile).
-  - `async interrupt(chat: Chat) -> None`.
-  - `async resolve_approval(request_id: str, decision: str) -> None` (for the provider's own command/file approvals).
-  - `async close() -> None`.
+- `interface AgentProvider`:
+  - `id: "codex" | "claude"`, `label: string`.
+  - `status(): Promise<{installed: boolean; signedIn: boolean; account: string | null; message: string | null}>`.
+  - `startChat(chat, cwd: string, instructions: string, mcpUrl: string): Promise<string>` (provider thread/session id).
+  - `send(chat, text, emit: (e: AgentEvent) => void): Promise<void>` (resolves when the turn ends; emits events meanwhile).
+  - `interrupt(chat): Promise<void>`.
+  - `resolveApproval(requestId, decision): Promise<void>` (for the provider's own command/file approvals).
+  - `close(): Promise<void>`.
+- `class ProviderNotReady extends HttpError` (`412 provider_not_ready`).
 
-### app/xrpcode_app/agent/providers/codex.py
+### app/src/agent/spawn-cli.ts
 
-- `class CodexRpc`: JSON-RPC 2.0 over the stdio of `codex app-server` (one JSON object per line).
-  - `start(codex_path)`: spawns the process (`codex` found with `shutil.which`, or `Settings.codex_path`), sends `initialize {clientInfo: {name: "xrpcode", title: "XRPCode", version}}`, then the `initialized` notification.
-  - `request(method, params) -> result` (id counter, futures, 60 s default timeout), `on_notification(cb)`, `on_server_request(cb)` (cb returns the response result), restarts the process once if it exits unexpectedly.
-- `class CodexProvider(AgentProvider)`:
-  - `status()`: not installed → `installed=False` with the message "Install Codex: npm install -g @openai/codex" (and a docs link). Else `account/read` → `signed_in` and the account label.
-  - `login()`: `account/login/start {type: "chatgpt"}` → open the returned auth URL in the default browser; completion arrives as `account/login/completed` → emit `status`. (API-key sign-in: `account/login/start {type: "apiKey", apiKey}` from the setup form.)
-  - `start_chat`: `thread/start {cwd, approvalPolicy: "on-request", sandbox: "workspace-write", developerInstructions: instructions, config: {"mcp_servers.xrpcode.url": mcp_url}}` → thread id.
+- `findCli(name: "codex" | "claude", override?: string | null): Promise<string | null>`: `override` if it exists; else a search of `PATH` (with `PATHEXT` on Windows: `.cmd`, `.exe`). Electron apps started from the Dock on macOS get a minimal `PATH`, so on macOS the login shell's `PATH` is read once (`$SHELL -ilc 'echo $PATH'`, 5 s timeout) and used for every search and spawn.
+- `spawnCli(path, args, opts)`: `cross-spawn` (handles Windows `.cmd` shims without `shell: true` and with correct quoting), with that `PATH`.
+
+### app/src/agent/providers/codex.ts
+
+- `class CodexRpc`: JSON-RPC 2.0 over the stdio of `codex app-server` (one JSON object per line, `readline`).
+  - `start(codexPath)`: spawns the process with `spawnCli` (path from `findCli("codex", settings.codexPath)`), sends `initialize {clientInfo: {name: "xrpcode", title: "XRPCode", version}}`, then the `initialized` notification.
+  - `request(method, params): Promise<result>` (id counter, pending map, 60 s default timeout), `onNotification(cb)`, `onServerRequest(cb)` (cb returns the response result); restarts the process once if it exits unexpectedly.
+- `class CodexProvider implements AgentProvider`:
+  - `status()`: not installed → `installed: false` with the message "Install Codex: npm install -g @openai/codex" (and a docs link). Else `account/read` → `signedIn` and the account label.
+  - `login({apiKey?})`: `account/login/start {type: "chatgpt"}` → open the returned auth URL with Electron `shell.openExternal`; completion arrives as `account/login/completed` → emit `status`. API-key sign-in: `account/login/start {type: "apiKey", apiKey}` from the setup form.
+  - `startChat`: `thread/start {cwd, approvalPolicy: "on-request", sandbox: "workspace-write", developerInstructions: instructions, config: {"mcp_servers.xrpcode.url": mcpUrl}}` → thread id.
   - `send`: `turn/start {threadId, input: [{type: "text", text}]}`, then maps notifications until `turn/completed`:
     - `item/agentMessage/delta` → `delta`; `item/completed` of an agent message → `assistant`.
     - `item/started` / `item/completed` of `commandExecution` → `tool` (name `shell`, input = command, output), of `fileChange` → `file_change`, of `mcpToolCall` → `tool`.
@@ -182,63 +201,66 @@ Appended to the provider's system/developer instructions for chat-panel agents (
     - `error` notifications → `turn_end` with `error`.
   - Server requests: `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` → emit `approval_request` (`kind` `command` / `file`) and answer `{decision: "accept" | "acceptForSession" | "decline"}` when the user decides (`accept_for_chat` → `acceptForSession`). Approval requests for calls to the `xrpcode` MCP server are answered `accept` automatically (`ApprovalBroker` asks the user itself). Other server requests → JSON-RPC error "not supported".
   - `interrupt`: `turn/interrupt {threadId, turnId}`.
-  - Exact field names follow the protocol schema of the pinned Codex version; `tests/app/agent/test_codex_schema.py` checks the methods and fields used here against `codex app-server generate-json-schema` output when `codex` is installed.
+  - Exact field names follow the protocol schema of the pinned Codex version; `tests/app/agent/codex-schema.test.ts` checks the methods and fields used here against `codex app-server generate-json-schema` output when `codex` is installed.
 
-### app/xrpcode_app/agent/providers/claude.py
+### app/src/agent/providers/claude.ts
 
-- `class ClaudeProvider(AgentProvider)` using `claude_agent_sdk.ClaudeSDKClient`, one client per chat.
-  - `status()`: `installed=True` (the SDK wheel bundles the CLI); `signed_in` = an API key is stored (`secrets.get_api_key()`).
-  - `start_chat` builds `ClaudeAgentOptions(cwd=cwd, system_prompt={"type": "preset", "preset": "claude_code", "append": instructions}, mcp_servers={"xrpcode": {"type": "http", "url": mcp_url}}, allowed_tools=["mcp__xrpcode"], permission_mode="default", can_use_tool=self._can_use_tool, include_partial_messages=True, env={"ANTHROPIC_API_KEY": key, "CLAUDE_CONFIG_DIR": str(data_dir() / "agent" / "claude-config")})`, then `connect()`. Returns the SDK session id.
+- `class ClaudeProvider implements AgentProvider` using `query()` from `@anthropic-ai/claude-agent-sdk`, one `query` per turn:
+  - `status()`: `installed: true` (the SDK bundles the CLI); `signedIn` = an API key is stored (`secrets.getApiKey()`).
+  - `startChat`: no process yet; returns `""` (the SDK session id is learned from the first turn's init message and stored as `chat.providerSession`).
+  - `send(chat, text, emit)`: `query({prompt: text, options})` with `options = {cwd, resume: chat.providerSession || undefined, abortController, systemPrompt: {type: "preset", preset: "claude_code", append: instructions}, mcpServers: {xrpcode: {type: "http", url: mcpUrl}}, allowedTools: ["mcp__xrpcode"], permissionMode: "default", canUseTool, includePartialMessages: true, env: {PATH, ANTHROPIC_API_KEY: key, CLAUDE_CONFIG_DIR: dataDir() + "/agent/claude-config"}}`; iterates the messages:
+    - `system` init → store `session_id` as `chat.providerSession`; `stream_event` text deltas → `delta`; `assistant` text blocks → `assistant`, `tool_use` blocks → `tool` running; `tool_result` blocks (in the following `user` message) → `tool` done/error; `result` → `turn_end` (`error` when `is_error`).
     - `CLAUDE_CONFIG_DIR` points to an app-private folder so the bundled CLI never picks up the user's own Claude.ai login; only the API key is used.
-    - `allowed_tools=["mcp__xrpcode"]` pre-allows the XRP tools in Claude (the `ApprovalBroker` asks for `act` tools instead, so the user sees one prompt, not two).
-  - `_can_use_tool(name, input, ctx)`: for Claude's own tools that need permission (Bash, Write, Edit, …): emit `approval_request` (`kind` `command` for Bash, `file` for edits, with the command or path and a diff preview) and return `PermissionResultAllow()` / `PermissionResultDeny(message="The user declined.")` on the user's decision. `accept_for_chat` adds the tool name to the chat's allowed set.
-  - `send`: `client.query(text)`, then iterates `client.receive_response()`: stream events with text deltas → `delta`; `AssistantMessage` `TextBlock` → `assistant`; `ToolUseBlock` → `tool` running; `ToolResultBlock` (in the following user message) → `tool` done/error; `ResultMessage` → `turn_end` (`error` when `is_error`).
-  - `interrupt`: `client.interrupt()`. `close`: `client.disconnect()`.
-  - Missing API key → `start_chat` raises `ProviderNotReady("Add your Anthropic API key")`.
+    - `allowedTools: ["mcp__xrpcode"]` pre-allows the XRP tools in Claude (the `ApprovalBroker` asks for `act` tools instead, so the user sees one prompt, not two).
+    - The SDK runs its bundled CLI with a JavaScript runtime. In the packaged app there may be no system Node, so the runtime is Electron itself in Node mode (`process.execPath` with `ELECTRON_RUN_AS_NODE=1` in `env`), and the CLI files are unpacked from the asar (App shell's `asarUnpack` adds the SDK folder). The first implementation step verifies this in a packaged build; if the SDK's options cannot select that runtime, record a `Bug` issue.
+  - `canUseTool(toolName, input)`: for Claude's own tools that need permission (Bash, Write, Edit, …): if `toolName` is in `chat.allowedTools` → allow; else emit `approval_request` (`kind` `command` for Bash, `file` for edits, with the command or path and a diff preview) and return `{behavior: "allow", updatedInput: input}` or `{behavior: "deny", message: "The user declined."}` on the user's decision. `accept_for_chat` adds the tool name to `chat.allowedTools`.
+  - `interrupt`: `abortController.abort()` of the running turn (emits `turn_end` `interrupted`). `close`: aborts running turns.
+  - Missing API key → `send` throws `ProviderNotReady("Add your Anthropic API key")`.
+  - A `resume` that fails (session files gone) starts a new session with the short note "Earlier messages are shown above but the agent no longer remembers them" (see `chats.ts`).
 
-### app/xrpcode_app/agent/secrets.py
+### app/src/agent/secrets.ts
 
-- `get_api_key() -> str | None`, `set_api_key(key: str)`, `delete_api_key()`: `keyring` service `"XRPCode"`, username `"anthropic_api_key"`. The key is never logged, never sent to the browser (status shows only `sk-ant-…` + last 4 characters), never written to settings files.
-- `async validate_api_key(key) -> bool`: `GET https://api.anthropic.com/v1/models` with `x-api-key` and `anthropic-version: 2023-06-01`; `200` → valid.
+- `getApiKey(): Promise<string | null>`, `setApiKey(key)`, `deleteApiKey()`: the key is encrypted with Electron `safeStorage.encryptString` (macOS Keychain, Windows DPAPI) and stored in `dataDir()/agent/anthropic-key.bin` (`writeFileAtomic`). If `safeStorage.isEncryptionAvailable()` is false, `setApiKey` throws `HttpError(412, "secure_storage_unavailable")`. The key is never logged, never sent to the browser (status shows only `sk-ant-…` + last 4 characters), never written to settings files.
+- `validateApiKey(key): Promise<boolean>`: `GET https://api.anthropic.com/v1/models` with `x-api-key` and `anthropic-version: 2023-06-01`; `200` → valid.
 
-### app/xrpcode_app/agent/chats.py
+### app/src/agent/chats.ts
 
-- `@dataclass Chat(id: str, robot_id: str, provider: str, title: str, created: float, provider_session: str | None, policy: Literal["ask", "allow_robot_actions"] = "ask", allowed_tools: set[str] = set())`.
-- `class ChatStore(root = data_dir() / "agent" / "chats")`: `create(robot_id, provider) -> Chat`, `list(robot_id) -> list[Chat]` (newest first), `get(id)`, `append(id, event)` (JSONL `<id>.jsonl`, events except `delta`), `history(id) -> list[AgentEvent]`, `delete(id)`, `rename(id, title)`. The title defaults to the first 60 characters of the first user message.
-- Restarting the app keeps chat history; a provider session that cannot be resumed starts a new provider thread with a short summary line "Earlier messages are shown above but the agent no longer remembers them".
+- `class ChatStore(root = dataDir() + "/agent/chats")`: chat metadata in `root/chats.json` (`readJsonFile` / `writeJsonFile`), events in `root/<id>.jsonl` (`fs.appendFile`, one event per line, events except `delta`).
+  - `create(robotId, provider) -> Chat`, `list(robotId) -> Chat[]` (newest first), `get(id)`, `update(id, patch)`, `append(id, event)`, `history(id) -> AgentEvent[]`, `delete(id)`. The title defaults to the first 60 characters of the first user message. Unknown chat → `HttpError(404, "unknown_chat")`.
+- Restarting the app keeps chat history; a provider session that cannot be resumed starts a new provider thread and shows the note above.
 
-### app/xrpcode_app/agent/bridge.py
+### app/src/agent/bridge.ts
 
-- `class AgentBridge(store: ChatStore, providers: dict[str, AgentProvider], tools: XrpTools, approvals: ApprovalBroker, workspaces: WorkspaceManager, manager: ConnectionManager)`:
-  - `async send(chat_id, text)`: rejects if a turn is running in that chat (`409`). Starts the provider chat lazily: `cwd = workspaces.path(robot_id)` (created if missing), `instructions` = `instructions.md` filled with the robot's name/slug/model, `mcp_url = "http://127.0.0.1:47823/mcp?chat=" + chat_id`. Emits the `user` event, then runs `provider.send` in a task. Every event is stored and broadcast to the chat's WebSocket subscribers.
-  - `interrupt(chat_id)`, `resolve(request_id, decision)` (routes to `ApprovalBroker` or the provider that issued it), `subscribe(chat_id, ws)`.
+- `class AgentBridge(store, providers: Record<string, AgentProvider>, tools, approvals, workspaces, manager)`:
+  - `send(chatId, text)`: rejects if a turn is running in that chat (`HttpError(409, "turn_running")`). Starts the provider chat lazily: `cwd = await workspaces.path(robotId)` (created if missing), `instructions` = `instructions.md` filled with the robot's name/slug/model and `SYSTEM_PATHS`, `mcpUrl = "http://127.0.0.1:47823/mcp?chat=" + chatId`. Emits the `user` event, then runs `provider.send` without awaiting. Every event is stored and broadcast to the chat's WebSocket subscribers.
+  - `interrupt(chatId)`, `resolve(requestId, decision)` (routes to `ApprovalBroker` or the provider that issued it), `subscribe(chatId, socket)`.
   - One running turn per chat; several chats may run at once (e.g. one per robot).
   - `close()`: interrupts running turns and closes providers (App shell shutdown).
 
-### app/xrpcode_app/agent/integrations.py
+### app/src/agent/integrations.ts
 
 "Use your own Codex / Claude Code" (terminal or IDE) with the MCP server.
 
 - `MCP_URL = "http://127.0.0.1:47823/mcp"`.
-- `async status() -> {codex: {installed, registered}, claude: {installed, registered}}`: `codex mcp list` / `claude mcp list` output contains `xrpcode` and `MCP_URL`.
-- `async register(cli: "codex" | "claude") -> None`: runs `codex mcp add xrpcode --url <MCP_URL>` or `claude mcp add --transport http --scope user xrpcode <MCP_URL>` (`asyncio.create_subprocess_exec`, no shell, 30 s timeout). `unregister(cli)`: `codex mcp remove xrpcode` / `claude mcp remove --scope user xrpcode`.
-- `commands() -> {codex: str, claude: str}`: the same commands as text, shown for users who prefer to run them themselves.
+- `status(): Promise<{codex: {installed, registered}, claude: {installed, registered}}>`: `codex mcp list` / `claude mcp list` output contains `xrpcode` and `MCP_URL`.
+- `register(cli: "codex" | "claude")`: runs `codex mcp add xrpcode --url <MCP_URL>` or `claude mcp add --transport http --scope user xrpcode <MCP_URL>` (`spawnCli`, no shell, 30 s timeout). `unregister(cli)`: `codex mcp remove xrpcode` / `claude mcp remove --scope user xrpcode`.
+- `commands() -> {codex: string, claude: string}`: the same commands as text, shown for users who prefer to run them themselves.
 
-### app/xrpcode_app/agent/api.py
+### app/src/agent/api.ts
 
-- `build_router(bridge, providers, integrations) -> APIRouter`, mounted at `/api/agent`. Errors as `{code, message}` (`409` turn running, `404` unknown chat, `412` provider not ready).
+- `agentRoutes(bridge, providers, integrations): FastifyPluginAsync`, registered at `/api/agent`. Errors go through App shell's error handler as `{code, message}` (`409 turn_running`, `404 unknown_chat`, `412 provider_not_ready`).
   - `GET /providers` → `[{id, label, installed, signedIn, account, message}]`.
   - `POST /providers/codex/login` → `{authUrl}` (also opened by the app); body `{apiKey}` for API-key sign-in.
-  - `POST /providers/claude/api-key` `{apiKey}` → validates and stores (`400` invalid); `DELETE /providers/claude/api-key`.
-  - `GET /chats?robotId=` → `Chat[]`; `POST /chats` `{robotId, provider}` → `Chat`; `GET /chats/{id}` → `{chat, events}`; `PATCH /chats/{id}` `{title?, policy?}`; `DELETE /chats/{id}`.
-  - `POST /chats/{id}/messages` `{text}` → `202`; `POST /chats/{id}/interrupt` → `204`.
-  - `POST /approvals/{requestId}` `{decision}` → `204`.
-  - `WS /chats/{id}/events` → `AgentEvent` JSON (first message: the events of a turn still in progress, so a reloaded page catches up).
-  - `GET /integrations` → status + commands; `POST /integrations/{cli}/register`, `POST /integrations/{cli}/unregister`.
+  - `POST /providers/claude/api-key` `{apiKey}` → validates and stores (`400 invalid_api_key`); `DELETE /providers/claude/api-key`.
+  - `GET /chats?robotId=` → `Chat[]`; `POST /chats` `{robotId, provider}` → `Chat`; `GET /chats/:id` → `{chat, events}`; `PATCH /chats/:id` `{title?, policy?}`; `DELETE /chats/:id`.
+  - `POST /chats/:id/messages` `{text}` → `202`; `POST /chats/:id/interrupt` → `204`.
+  - `POST /approvals/:requestId` `{decision}` → `204`.
+  - `GET /chats/:id/events` (WebSocket) → `AgentEvent` JSON (first messages: the events of a turn still in progress, so a reloaded page catches up).
+  - `GET /integrations` → status + commands; `POST /integrations/:cli/register`, `POST /integrations/:cli/unregister`.
 
 ### web/src/agent/agent-client.ts
 
-- `class AgentClient(base = APP_BASE_URL)`: typed wrappers for every route above; `subscribe(chatId, cb) -> () => void` with reconnect every 2 s.
+- `class AgentClient`: typed wrappers for every route above through Connection's `appRequest` (errors arrive as `RobotError` with the route's `code`); `subscribe(chatId, cb) -> () => void` with `appSocket("/api/agent/chats/{id}/events")` (reconnects every 2 s). Event and chat types come from `core/src/agent/types.ts`.
 
 ### web/src/agent/AgentChat.tsx
 
@@ -267,52 +289,56 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 
 ## Tests
 
-### tests/app/agent/test_robots.py
+All app tests run in the Vitest `app` project with `electron` mocked (`safeStorage`, `shell`).
 
-- `resolve_robot` with one connected robot and `None`; with two → error listing both; by id, slug, bare name; ambiguous name → error.
+### tests/app/agent/robots.test.ts
 
-### tests/app/agent/test_docs_client.py (`httpx.MockTransport`)
+- `resolveRobot` with one connected robot and no argument; with two → error listing both; by id, slug, bare name; ambiguous name → error.
+
+### tests/app/agent/docs-client.test.ts (mocked `fetch`)
 
 - `search` on a fixture `docs-index.json`: a title hit outranks a body-only hit; score-0 pages are dropped; `limit` is respected; the snippet contains the hit and is ≤ 200 characters; the index is fetched once within the cache window. `read("connection/index")`, `read("/docs/connection")` and a full URL all fetch `/docs/connection.md`.
 
-### tests/app/agent/test_tools.py (Connection's FakeRobot, a `tmp_path` workspace, mocked `DocsClient`)
+### tests/app/agent/tools.test.ts (Connection's FakeRobot behind a `ManagedSession`, a temp workspace, mocked `DocsClient`)
 
-- `list_robots` and `robot_status` cause no robot traffic (FakeRobot records no commands) unless `refresh=true`.
+- `list_robots` and `robot_status` cause no robot traffic (`fake.commands` stays empty) unless `refresh=true`.
 - `run_program` uploads changed workspace files first, returns the output of a 3-line program with `finished: true`; a `while True` program returns `finished: false` after `wait_s`, and `stop_program` then stops it.
 - `read_robot_file` while a program runs → `ToolError` mentioning `stop_program`.
 - `exec_python` over 4 KB → `ToolError`.
 - `robot_wiring` reads `twin.json` once and caches it.
+- There is no `write_robot_file` tool.
 
-### tests/app/agent/test_approvals.py
+### tests/app/agent/approvals.test.ts
 
-- With no chat context, `act` tools run without a request. In a chat with policy `ask`, an `approval_request` event is emitted and the tool waits; `accept` runs it, `decline` raises `ToolError`; `accept_for_chat` sets the policy so the next call needs no approval. `stop_program` never asks. Timeout → declined (fake clock).
+- With no chat id, `act` tools run without a request. In a chat with policy `ask`, an `approval_request` event is emitted and the tool waits; `accept` runs it, `decline` throws `ToolError`; `accept_for_chat` sets the policy so the next call needs no approval. `stop_program` never asks. Timeout → declined (fake timers).
 
-### tests/app/agent/test_mcp_server.py
+### tests/app/agent/mcp-server.test.ts
 
-- Using the `mcp` client over the streamable HTTP app (in-process ASGI transport): `tools/list` returns every tool of the table with `readOnlyHint` on read tools; calling `list_robots` works; calling `run_program` with `?chat=<id>` emits an approval request.
+- With the MCP SDK `Client` and `StreamableHTTPClientTransport` against the handler mounted on a real Fastify instance on a random port: `tools/list` returns every tool of the table with `readOnlyHint` on read tools; calling `list_robots` works; calling `run_program` with `?chat=<id>` emits an approval request; a `ToolError` comes back as `isError: true`.
 
-### tests/app/agent/test_codex_provider.py (fake app-server: a Python script speaking JSON-RPC over stdio)
+### tests/app/agent/codex-provider.test.ts (fake app-server: a Node script speaking JSON-RPC over stdio)
 
 - `initialize` is sent first; `thread/start` carries `cwd`, `developerInstructions` and the `mcp_servers.xrpcode.url` config; deltas, command items, file changes and `turn/completed` map to the documented events; a command approval request produces an `approval_request` and the response `{decision: "accept"}` after resolution; `acceptForSession` for `accept_for_chat`; an `xrpcode` MCP approval is auto-accepted; `interrupt` sends `turn/interrupt`.
 
-### tests/app/agent/test_codex_schema.py (skipped when `codex` is not installed)
+### tests/app/agent/codex-schema.test.ts (skipped when `codex` is not installed)
 
 - Every method name and request field used by `CodexProvider` exists in the generated schema.
 
-### tests/app/agent/test_claude_provider.py (`ClaudeSDKClient` mocked)
+### tests/app/agent/claude-provider.test.ts (`query` mocked with a scripted message stream)
 
-- Options contain the API key and an app-private `CLAUDE_CONFIG_DIR`, the MCP server URL with the chat id, and `allowed_tools=["mcp__xrpcode"]`; no key → `ProviderNotReady`; SDK messages map to the documented events; `_can_use_tool` waits for the user's decision.
+- Options contain the API key and an app-private `CLAUDE_CONFIG_DIR`, the MCP server URL with the chat id, `allowedTools: ["mcp__xrpcode"]`, and `resume` with the stored session id on the second turn; no key → `ProviderNotReady`; SDK messages map to the documented events; `canUseTool` waits for the user's decision; `interrupt` aborts the controller.
 
-### tests/app/agent/test_secrets.py and test_chats.py
+### tests/app/agent/secrets.test.ts and chats.test.ts
 
-- `keyring` mocked: set/get/delete; the key never appears in logs or in `GET /providers`.
-- Chat history round trip (deltas not stored), list order, default title.
+- `safeStorage` mocked: set/get/delete; unavailable encryption → `412`; the key never appears in logs or in `GET /providers`.
+- Chat history round trip (deltas not stored), list order, default title, `update` of `policy`.
 
-### tests/app/agent/test_integrations.py
+### tests/app/agent/spawn-cli.test.ts and integrations.test.ts
 
-- With `create_subprocess_exec` mocked: the exact register/unregister argument lists for both CLIs; `status` parses `mcp list` output.
+- `findCli` finds a `.cmd` on a Windows-style `PATH` with `PATHEXT` (mocked fs and platform) and uses the override first.
+- With `spawnCli` mocked: the exact register/unregister argument lists for both CLIs; `status` parses `mcp list` output.
 
-### tests/app/agent/test_api.py
+### tests/app/agent/api.test.ts (`fastify.inject`)
 
 - Every route's shape; a second message while a turn runs → `409`; the events WebSocket replays the current turn to a late subscriber.
 

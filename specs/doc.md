@@ -44,7 +44,7 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`.
 
 ### web/scripts/prepare-docs.mjs
 
-- Runs before `dev`, `build` and `test` (Site's package scripts); `pnpm dev` also runs it with `--watch` (re-runs on any change under `docs/`, using `fs.watch` with `recursive: true`).
+- Run by Site's `web/scripts/prepare.mjs` before `dev`, `build` and `test`; `pnpm dev` also starts it with `--watch` as a second process next to the dev server (re-runs on any change under `docs/`, using `fs.watch` with `recursive: true`).
 - Deletes and recreates `web/.docs-build/` (gitignored), then for every file under `docs/`:
   - `.md`: parses existing frontmatter (`gray-matter`). If `title` is missing and the body's first non-empty line is `# X`, sets `title: X` and removes that line from the body (fumadocs renders the title itself, so it would show twice); otherwise uses the file-name title. Keeps any `description`. Writes the file with the completed frontmatter. The body is otherwise byte-for-byte unchanged.
   - Images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`): copied to `.docs-build/` (fumadocs-mdx bundles relative images in rendered pages) and to `web/public/docs-assets/<same path>` (gitignored; used by raw markdown).
@@ -103,7 +103,7 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`.
 - Errors: an `.mdx` file; a `meta.json` that is not valid JSON or lists a missing page; a relative link or image to a missing file; a link to a missing heading anchor in a `.md` file (anchors computed with GitHub's slug rules: lowercase, spaces → `-`, punctuation other than `-` and `_` removed, duplicates get `-1`, `-2`).
 - Warnings (never fail): a page not listed in an existing `meta.json` that has no `"..."` entry (fumadocs hides it from navigation); a page titled from its file name (no frontmatter title, no `# H1`).
 - An empty or missing `docs/` folder passes.
-- Run in CI and by `pnpm test`.
+- Run in CI and by the root script `pnpm test:py` (stays Python: it is a small standalone script with no shared code).
 
 ## Tests
 

@@ -30,8 +30,8 @@ Tests: `tests/web/control/*.test.ts(x)`.
 
 ## Imports
 
-- `RobotSession` from Connection: `readFile`, `listDir`, `run`, `stop`, `running`, `xppActive`, `onXpp`, `onXppActive`, `sendXpp`; `XppMessage`, `XPP_STANDARD_IDS` from `xpp.ts` (see `specs/connection.md` → "XPP data channel").
-- `checkUpdates`, `<UpdatePrompt>` from Connection (Robot setup), to ask for an XRPLib update when the robot's library has no XPP.
+- `RobotSession` from Connection (`@xrpcode/core`): `readFile`, `listDir`, `run`, `stop`, `running`, `xppActive`, `onXpp`, `onXppActive`, `sendXpp`; `XppMessage`, `XPP_STANDARD_IDS` from `xpp.ts` (see `specs/connection.md` → "XPP data channel").
+- `openUpdatePrompt(robotId, reason)` and `isVersionNewer` from Robot setup (`web/src/robot-setup/`), to ask for an XRPLib update when the robot's library has no XPP (Site mounts `<UpdatePrompt>`).
 - `CurrentRobot` from Site (`robot` prop), `useTheme()` from Site.
 - "Edit layout" opens a file through the Coding Panel route: navigates to `/(slug)/code?open=/control_panel.json` (Coding Panel opens the `open` query parameter as a tab).
 
@@ -123,7 +123,7 @@ The file format of `/control_panel.json`.
   - While listening, every 50 ms: `buildUpdate(state.values(), lastSent)`; if not `null`, `await session.sendXpp(msg)` and update `lastSent` (only after the send resolves; a send in progress skips the tick).
   - When listening starts: `lastSent` is filled with a value that forces a full update (every index is sent once, so the robot starts from the panel's real state).
   - **Safety**: on `visibilitychange` to hidden, window `blur`, `pagehide`, or `dispose()`: `state.resetAll()` and send one all-neutral update immediately (if listening), so a robot never keeps driving after the user leaves the panel.
-  - **Old library**: if a program started by the panel or the Coding Panel runs for 3 s without PROGRAM_START while the robot's `info().xrplib` is below `2.2.1`, the panel shows "This robot's XRPLib is too old for the Control Panel" with **Update library** (opens Connection's `<UpdatePrompt>`).
+  - **Old library**: if a program runs (`session.running`) for 3 s without PROGRAM_START while the robot's `info().xrplib` is missing or below `2.2.1` (`isVersionNewer("2.2.1", xrplib)`), calls `onOldLibrary` listeners once per run (`onOldLibrary(cb): () => void`). The sender has no UI.
   - `dispose()`.
 - The panel shows the listening state: "Robot is listening" (green) while active; otherwise "Run a program that uses the gamepad".
 
@@ -131,7 +131,7 @@ The file format of `/control_panel.json`.
 
 Official parity: in XRPWeb, a running gamepad program can be driven with the keyboard or a physical gamepad from anywhere in the IDE (e.g. right after pressing Run in the editor). Here the same works on every robot subpage.
 
-- `<ControlBridge robot: CurrentRobot>{children}</ControlBridge>`: mounted by Site around the robot subpages (`routes/robot.tsx`) and by the robot-page bundle. For the current session it owns one `InputState`, attaches the keyboard (default keys; the layout's `keys` once the Control Panel has loaded a layout) and physical gamepads, and one `ControlSender`. Disposes them when the session changes.
+- `<ControlBridge robot: CurrentRobot>{children}</ControlBridge>`: mounted by Site around the robot subpages (`routes/robot.tsx`) and by the robot-page bundle. For the current session it owns one `InputState`, attaches the keyboard (default keys; the layout's `keys` once the Control Panel has loaded a layout) and physical gamepads, and one `ControlSender`. Disposes them when the session changes. On the sender's `onOldLibrary`, calls Robot setup's `openUpdatePrompt(robotId, "xpp")` (the prompt then says "This robot's XRPLib is too old for the Control Panel" above its **Update now** / **Later** buttons); at most once per robot per browser session.
 - `useControl(): {state: InputState; listening: boolean; gamepadName: string | null; setLayoutKeys(keys)}`: used by `<ControlPanel>` (adds the touch source to the same `InputState`) and by Site's top bar (a gamepad icon while listening, as XRPWeb shows).
 - Keys typed into an editor, input or contenteditable are never used for driving (`keyboard.ts` rule), so the Code subpage stays usable while a program listens.
 

@@ -48,25 +48,28 @@ Website (`web/src/coding/`):
 - `web/src/coding/xrpweb-url.ts` (`xrpwebAssetUrl`)
 - `web/scripts/vendor-xrpweb.mjs`
 
-Local app (`app/xrpcode_app/workspace/`):
+Shared (`core/src/workspace/`, part of `@xrpcode/core`):
 
-- `app/xrpcode_app/workspace/types.py` (`FileStatus`, `SyncState`, `SyncResult`)
-- `app/xrpcode_app/workspace/snippets.py` (robot walk and hash snippets)
-- `app/xrpcode_app/workspace/syncdb.py` (`.xrpcode/sync.json`)
-- `app/xrpcode_app/workspace/workspace.py` (`Workspace`: one robot's mirror)
-- `app/xrpcode_app/workspace/manager.py` (`WorkspaceManager`)
-- `app/xrpcode_app/workspace/api.py` (`build_router`)
+- `core/src/workspace/types.ts` (`SyncState`, `FileStatus`, `SyncResult`, `WorkspaceEvent`, `syncState()`: the types and the state rule used by both the app and the website)
 
-Tests: `tests/web/coding/*.test.ts(x)`, `tests/e2e/coding-editor.spec.ts`, `tests/app/workspace/test_*.py`.
+Local app (`app/src/workspace/`, TypeScript):
+
+- `app/src/workspace/snippets.ts` (robot walk and hash snippets)
+- `app/src/workspace/syncdb.ts` (`SyncDb`: `.xrpcode/sync.json`)
+- `app/src/workspace/workspace.ts` (`Workspace`: one robot's mirror)
+- `app/src/workspace/manager.ts` (`WorkspaceManager`)
+- `app/src/workspace/api.ts` (`workspaceRoutes`)
+
+Tests: `tests/core/workspace/*.test.ts`, `tests/web/coding/*.test.ts(x)`, `tests/e2e/coding-editor.spec.ts`, `tests/app/workspace/*.test.ts`.
 
 ## Imports
 
-- `RobotSession` (both languages), `RobotSummary`, `RobotInfo`, `DirEntry`, `RobotBusyError`, `ConnectionError`, `formatSlug` / `format_slug` from Connection.
-- `useConnection()` from Connection (`mode`, `AppClient` base URL `APP_BASE_URL`).
-- `boardIdFor(info)`, `checkPower(session)`, `<PowerDialogs>`, `firmwareLoaderUrl(path)` from Connection (Robot setup sub-module).
-- `ConnectionManager.session(robot_id)`, `ConnectionManager.add_listener` and `ConnectionManager.summaries()` from Connection (app side).
+- `RobotSession`, `RobotSummary`, `RobotInfo`, `DirEntry`, `RobotError`, `RobotBusyError`, `formatSlug`, `SYSTEM_PATHS`, `isSystemPath` from Connection (`@xrpcode/core`).
+- `useConnection()` (`mode`), `appRequest`, `appSocket` from Connection (website).
+- `boardIdFor(info)`, `checkPower(session)`, `<PowerDialogs>`, `firmwareLoaderUrl(path)` from Robot setup (`web/src/robot-setup/`).
+- `ConnectionManager.session(robotId)`, `ConnectionManager.addListener`, `ConnectionManager.onSession` and `ConnectionManager.summaries()` from Connection (app side, `app/src/connection/manager.ts`).
 - `CurrentRobot` from Site (`robot` prop), `useTheme()`, `i18n` (the i18next instance) and `useTranslation()` from Site (`web/src/site/i18n.ts`).
-- `paths.workspaces_dir()` from App shell.
+- `workspacesDir()` (`app/src/paths.ts`), `readJsonFile`, `writeJsonFile`, `writeFileAtomic` (`app/src/json-file.ts`) and `HttpError` (`app/src/errors.ts`) from App shell.
 - External (versions pinned to XRPWeb's lockfile): `monaco-editor` = `npm:@codingame/monaco-vscode-editor-api@11.1.2` and the `@codingame/monaco-vscode-*` 11.1.2 packages XRPWeb uses, `monaco-languageclient@9.1.0`, `@typefox/pyright-browser@1.1.299`, `blockly@12.3.0`, `@blockly/field-colour@6.0.4`, `jszip@3.10.1`, `@xterm/xterm`.
 
 ## Implementations
@@ -74,7 +77,7 @@ Tests: `tests/web/coding/*.test.ts(x)`, `tests/e2e/coding-editor.spec.ts`, `test
 ### Shared rules
 
 - Robot paths are absolute POSIX paths (`/main.py`, `/lib/foo.py`). Workspace paths are the same paths relative to the workspace root (`main.py`, `lib/foo.py`).
-- **System paths** (`SYSTEM_PATHS`): `/lib/XRPLib/**`, `/lib/ble/**`, `/lib/phew/**`, `/lib/xrpcode/**`, `/boot.py` (owned by the official library update and XRP local). They are not synced, shown read-only, and excluded from backups unless asked. Other files under `/lib/` (drivers, `/lib/plugins/plugins.json`) are normal files. Local files and folders whose name starts with `.` are never uploaded.
+- **System paths**: Connection's `SYSTEM_PATHS` / `isSystemPath` (`/lib/XRPLib`, `/lib/ble`, `/lib/phew`, `/lib/AgXRPLib`, `/lib/xrpcode` and everything below them, `/boot.py`; owned by the official library update and XRP local). They are not synced, shown read-only, and excluded from backups unless asked. Other files under `/lib/` (drivers, `/lib/plugins/plugins.json`) are normal files. Local files and folders whose name starts with `.` are never uploaded.
 - Text files are UTF-8. Files that are not valid UTF-8 open read-only with "Binary file (N bytes)" and can be exported, not edited.
 - Max editable file size: 256 KB (larger files: export only).
 - File types: `.py` → Python editor; `.blocks` → Blockly editor; `.json`, `.txt`, `.md`, `.csv` → Python editor component in plain-text / JSON mode (no LSP); others → binary view.
@@ -82,7 +85,7 @@ Tests: `tests/web/coding/*.test.ts(x)`, `tests/e2e/coding-editor.spec.ts`, `test
 
 ### web/scripts/vendor-xrpweb.mjs and web/src/coding/xrpweb-url.ts
 
-- Runs before `dev`, `build` and `test` (package scripts `predev`, `prebuild`, `pretest`). Reads `web/xrpweb.json`, downloads `https://codeload.github.com/<repo>/tar.gz/<commit>` once into `web/.cache/xrpweb-<commit>.tar.gz` (reused when present; `--offline` fails if missing), and extracts only the files listed in "Relevant code" (plus Site's locale files, see Site). `web/.cache/`, `web/src/vendor/xrpweb/` and `web/public/xrpweb/` are gitignored.
+- Run by Site's `web/scripts/prepare.mjs` (package scripts `predev`, `prebuild`, `pretest`). Reads `web/xrpweb.json`, downloads `https://codeload.github.com/<repo>/tar.gz/<commit>` once into `web/.cache/xrpweb-<commit>.tar.gz` (reused when present; `--offline` fails if missing), and extracts only the files listed in "Relevant code" (plus Site's locale files, see Site). `web/.cache/`, `web/src/vendor/xrpweb/` and `web/public/xrpweb/` are gitignored.
 - Import rewrites, applied to the vendored `.ts`/`.js` files only and failing the script if an expected pattern is missing (so an XRPWeb update that changes them is noticed):
   - `'@components/blockly/<x>'` → `'./<x>'`.
   - `'@/utils/i18n'` → `'@/site/i18n'`.
@@ -164,10 +167,10 @@ All operations work on a `FileSource`, so they behave the same on the robot and 
 
 ### web/src/coding/workspace-client.ts
 
-- `class WorkspaceClient(base = APP_BASE_URL)`, all calls under `/api/workspace/{robotId}`:
+- `class WorkspaceClient`, all calls under `/api/workspace/{robotId}` through Connection's `appRequest` (so errors arrive as `RobotError` / `RobotBusyError`):
   - `info(robotId) -> {path: string, robotConnected: boolean}`, `list/read/write/rename/remove/mkdir` (local files), `status(robotId, refresh = false) -> FileStatus[]`, `pull(robotId, paths?: string[]) -> SyncResult`, `upload(robotId, paths?: string[], force = false) -> SyncResult`, `openFolder(robotId)`.
-  - `subscribe(robotId, cb: (e: WorkspaceEvent) => void): () => void` over `WS /api/workspace/{robotId}/events`; reconnects every 2 s. `WorkspaceEvent = {type: "changed", paths: string[]} | {type: "status", files: FileStatus[]}`.
-  - Types mirror the Python types (camelCase).
+  - `subscribe(robotId, cb: (e: WorkspaceEvent) => void): () => void`: `appSocket("/api/workspace/{robotId}/events")` (reconnects every 2 s), JSON-parsed.
+  - `FileStatus`, `SyncResult`, `WorkspaceEvent` come from `core/src/workspace/types.ts`.
 
 ### web/src/coding/drafts.ts
 
@@ -202,7 +205,7 @@ All operations work on a `FileSource`, so they behave the same on the robot and 
 - Lists `/` on mount and each folder when first expanded (no recursive listing). **Refresh** re-lists the expanded folders; the tree also re-lists the affected folder after every operation, and after a run ends (programs may write files).
 - Context menu: New File, New Folder, Rename, Copy… (`CopyFileDialog`), Delete (`ConfirmDialog`), Export to PC, Upload Files here (file picker or drag-and-drop onto a folder), and in app mode "Upload to robot" / "Get robot version" for one file.
 - System paths are shown greyed and read-only, collapsed.
-- App mode: each file shows its `FileStatus.state` as a badge (see `types.py`).
+- App mode: each file shows its `FileStatus.state` as a badge (see `core/src/workspace/types.ts`).
 - **Storage bar** (XRPWeb `calculateAvailableSpace`): a footer bar "used / total" from one `session.exec("import os;s=os.statvfs('/');print(s[0]*s[2],s[0]*s[3])")` (total, free), read on connect and after writes that came from this panel. Red above 90% used.
 
 ### web/src/coding/drivers.ts and dialogs/DriversDialog.tsx
@@ -221,7 +224,7 @@ Replaces XRPWeb's Google Drive backup (user decision: no Drive).
 
 - `backupToZip(source, slug, {includeSystem = false}, onProgress): Promise<Blob>`: `walk(source, "/")`, read each file, zip with paths relative to `/`, plus `xrpcode-backup.json` = `{slug, createdAt, files: n, includeSystem}`. Downloaded as `<slug>-backup-<YYYYMMDD-HHmmss>.zip`. In app mode the source is the workspace (no robot traffic); if the sync summary shows robot changes, the dialog first offers **Pull first**.
 - `restoreFromZip(source, zip: File, onProgress)`: lists the entries (ignoring `xrpcode-backup.json` and system paths unless the backup has `includeSystem`), shows them with "N files will be overwritten" in `RestoreDialog`, then writes each one (parents created). App mode: written locally, then **Upload all**.
-- Connection's firmware wizard offers "Back up files first" before flashing (XRPWeb `firmware-backup-promptdlg`), calling `backupToZip` with a `RobotFileSource`.
+- Robot setup's firmware wizard offers "Back up files first" before flashing (XRPWeb `firmware-backup-promptdlg`), calling `backupToZip` with a `RobotFileSource`.
 
 ### web/src/coding/Console.tsx
 
@@ -250,57 +253,59 @@ Replaces XRPWeb's Google Drive backup (user decision: no Drive).
 
 - Shows local vs robot side by side with a Monaco diff editor (`monaco.editor.createDiffEditor`, read-only; robot content fetched with `session.readFile` only when the dialog opens). Actions: **Keep mine** (`upload(robotId, [path], force=true)`), **Use robot version** (`pull(robotId, [path])` and reload the tab), **Cancel**.
 
-### app/xrpcode_app/workspace/types.py
+### core/src/workspace/types.ts
 
-- `SyncState = Literal["synced", "local_changed", "robot_changed", "conflict", "local_only", "robot_only", "unknown"]`.
-  - Computed from three hashes: `local` (current local file), `robot` (last robot scan), `base` (content at the last successful pull/upload).
-  - `synced`: local == robot. `local_changed`: robot == base ≠ local. `robot_changed`: local == base ≠ robot. `conflict`: all three differ (or base missing and local ≠ robot). `local_only` / `robot_only`: missing on one side (and not deleted on the other since base; deletions are not synced in v1, see below). `unknown`: no robot scan yet.
-- `@dataclass FileStatus(path: str, state: SyncState, local_size: int | None, robot_size: int | None)`.
-- `@dataclass SyncResult(done: list[str], conflicts: list[str], errors: dict[str, str])`.
-- `to_json()` methods with camelCase keys.
+- `type SyncState = "synced" | "local_changed" | "robot_changed" | "conflict" | "local_only" | "robot_only" | "unknown"`.
+- `syncState(local: string | null, robot: string | null | undefined, base: string | null): SyncState` (hashes; `null` = file missing on that side, `undefined` = no robot scan yet):
+  - `unknown`: `robot === undefined`. `synced`: local == robot (both present). `local_changed`: robot == base ≠ local. `robot_changed`: local == base ≠ robot. `conflict`: all three differ (or base missing and local ≠ robot). `local_only` / `robot_only`: missing on one side (deletions are not synced in v1, see below).
+- `interface FileStatus { path: string; state: SyncState; localSize: number | null; robotSize: number | null }`.
+- `interface SyncResult { done: string[]; conflicts: string[]; errors: Record<string, string> }`.
+- `type WorkspaceEvent = {type: "changed"; paths: string[]} | {type: "status"; files: FileStatus[]}`.
 
-### app/xrpcode_app/workspace/snippets.py
+### app/src/workspace/snippets.ts
 
-MicroPython strings for the robot (output rules of Connection's snippets: one compact line per item, < 160 characters, for Bluetooth).
+MicroPython strings for the robot (output rules of Connection's snippets: one compact line per item, < 160 characters, for Bluetooth; strings embedded with `JSON.stringify`).
 
-- `snippet_walk(root="/", skip=SYSTEM_PATHS)`: prints `path\tsize` for every file under `root`, recursively with `os.ilistdir`, skipping the system paths.
-- `snippet_hash(paths: list[str])`: for each path prints `path\t<sha256 hex>` (reads in 512-byte chunks with `hashlib.sha256`; prints `path\t-` if missing). Called only for files whose size equals the base size (a size difference already proves a change), so the robot hashes as little as possible.
+- `snippetWalk(root = "/", skip = SYSTEM_PATHS)`: prints `path\tsize` for every file under `root`, recursively with `os.ilistdir`, skipping the system paths.
+- `snippetHash(paths: string[])`: for each path prints `path\t<sha256 hex>` (reads in 512-byte chunks with `hashlib.sha256`; prints `path\t-` if missing). Called only for files whose size equals the base size (a size difference already proves a change), so the robot hashes as little as possible.
+- `parseLines(stdout) -> [string, string][]`: splits the tab-separated lines.
 
-### app/xrpcode_app/workspace/syncdb.py
+### app/src/workspace/syncdb.ts
 
-- `.xrpcode/sync.json` inside the workspace: `{"version": 1, "robot_id": "<id>", "files": {"<path>": {"base": "<sha256>", "size": n, "robot_hash": "<sha256>|null", "robot_size": n|null}}, "robot_scanned_at": <unix s>|null}`.
-- `SyncDb(path)`: `load()`, `save()` (atomic), `set_base(path, sha, size)`, `set_robot(path, sha|None, size|None)`, `forget(path)`.
+- `.xrpcode/sync.json` inside the workspace: `{"version": 1, "robotId": "<id>", "files": {"<path>": {"base": "<sha256>", "size": n, "robotHash": "<sha256>|null", "robotSize": n|null}}, "robotScannedAt": <unix ms>|null}`.
+- `class SyncDb(path)`: `load()` (App shell's `readJsonFile`, fallback empty), `save()` (`writeJsonFile`), `setBase(path, sha, size)`, `setRobot(path, sha | null, size | null)`, `forget(path)`, `get(path)`.
 
-### app/xrpcode_app/workspace/workspace.py
+### app/src/workspace/workspace.ts
 
 - `class Workspace`
-  - `__init__(self, root: Path, robot_id: str, session_getter: Callable[[], RobotSession | None])`.
-  - Local file ops on `root`: `list(path)`, `read(path)`, `write(path, data)` (atomic), `rename`, `remove`, `mkdir`. Paths are validated: no `..`, no absolute paths, not under `.xrpcode/`.
-  - `async scan_robot() -> None`: one `snippet_walk` on the robot, then `snippet_hash` for the files whose robot size equals the base size, then stores the results in `SyncDb`. Raises `RobotBusyError` while a program runs.
-  - `status(refresh: bool = False) -> list[FileStatus]`: local hashes (cached by `(mtime, size)`), robot data from the last scan; `refresh=True` calls `scan_robot()` first.
-  - `async pull(paths: list[str] | None = None) -> SyncResult`: `None` = every file whose state is `robot_changed` or `robot_only` (never overwrites `local_changed` or `conflict` files; those are listed in `conflicts`). Reads with `session.read_file`, writes locally, sets base.
-  - `async upload(paths: list[str] | None = None, force: bool = False) -> SyncResult`: `None` = every `local_changed` / `local_only` file. Before writing a file, re-hashes that one robot file (one `snippet_hash`) unless the scan is < 5 s old; if it differs from base and `force` is false → `conflicts`. Writes with `session.write_file` (atomic on the robot), creates parent folders with `mkdir`, sets base and robot hash.
+  - `constructor(root: string, robotId: string, getSession: () => RobotSession | null)`.
+  - Local file ops on `root` (`node:fs/promises`): `list(path) -> DirEntry[]`, `read(path) -> Uint8Array`, `write(path, data)` (App shell's `writeFileAtomic`), `rename`, `remove`, `mkdir`. Paths are validated with `resolveInside(root, path)`: no `..` segments, no absolute or drive paths, not under `.xrpcode/`; otherwise `HttpError(400, "invalid_path")`.
+  - `scanRobot(): Promise<void>`: one `snippetWalk` via `session.exec`, then `snippetHash` for the files whose robot size equals the base size, then stores the results in `SyncDb`. Throws `RobotBusyError` while a program runs (from the session). No session → `HttpError(409, "robot_not_connected")`.
+  - `status(refresh = false): Promise<FileStatus[]>`: local SHA-256 hashes (`node:crypto`, cached by `(mtimeMs, size)`), robot data from the last scan, state from `syncState`; `refresh` calls `scanRobot()` first.
+  - `pull(paths?: string[]): Promise<SyncResult>`: no `paths` = every file whose state is `robot_changed` or `robot_only` (never overwrites `local_changed` or `conflict` files; those are listed in `conflicts`). Reads with `session.readFile`, writes locally, sets base.
+  - `upload(paths?: string[], force = false): Promise<SyncResult>`: no `paths` = every `local_changed` / `local_only` file. Before writing a file, re-hashes that one robot file (one `snippetHash`) unless the scan is < 5 s old; if it differs from base and `force` is false → `conflicts`. Writes with `session.writeFile` (atomic on the robot), creates parent folders with `mkdir`, sets base and robot hash.
   - Deletions are not propagated in v1: deleting locally or on the robot makes the file `robot_only` / `local_only`; the UI offers "Delete on robot too" / "Delete locally too" explicitly from the file menu.
-  - `watch()`: `watchfiles.awatch(root)` task; emits `changed` events (ignoring `.xrpcode/`), so files written by an agent appear in the browser at once.
+  - `watch(onEvent: (e: WorkspaceEvent) => void): () => void`: `fs.watch(root, {recursive: true})` (native on Windows and macOS), changes batched for 200 ms into one `changed` event (paths relative to `root`, ignoring `.xrpcode/` and `*.tmp`), so files written by an agent appear in the browser at once.
 - First creation: when a workspace folder is created for a robot that has files, the app does an initial `pull()` the first time the robot is connected (all files are `robot_only`, so nothing local is overwritten).
 
-### app/xrpcode_app/workspace/manager.py
+### app/src/workspace/manager.ts
 
 - `class WorkspaceManager`
-  - `__init__(self, connections: ConnectionManager, root: Path)`.
-  - `workspace(robot_id: str) -> Workspace`: folder `root / format_slug(name, short_id)`, found through `.xrpcode/sync.json`'s `robot_id` (so a renamed robot keeps its folder; the folder is renamed to the new slug when no other folder has that name).
-  - Listens to connection events: on the first connect of a robot with no workspace, creates the folder and schedules the initial pull.
-  - `path(robot_id) -> Path`.
+  - `constructor(connections: ConnectionManager, root: string)`.
+  - `workspace(robotId: string): Promise<Workspace>`: folder `root/<formatSlug(name, shortId)>`, found through `.xrpcode/sync.json`'s `robotId` (so a renamed robot keeps its folder; the folder is renamed to the new slug when no other folder has that name). Unknown robot → `HttpError(404, "unknown_robot")`.
+  - `connections.onSession(...)`: on the first connect of a robot with no workspace, creates the folder and schedules the initial pull.
+  - `path(robotId): Promise<string>`.
+  - `close()`: stops every watcher (called by App shell's `stop()`).
 
-### app/xrpcode_app/workspace/api.py
+### app/src/workspace/api.ts
 
-- `build_router(manager: WorkspaceManager) -> APIRouter`, mounted at `/api/workspace`. Errors as in Connection's API (`409` busy, `404` unknown robot, `400` invalid path).
-  - `GET /{robot_id}` → `{path, robotConnected}`.
-  - `GET /{robot_id}/files?path=` → `DirEntry[]`; `GET|PUT|DELETE /{robot_id}/file?path=`; `POST /{robot_id}/rename` `{src, dst}`; `POST /{robot_id}/mkdir` `{path}`.
-  - `GET /{robot_id}/status?refresh=0|1` → `FileStatus[]`.
-  - `POST /{robot_id}/pull` `{paths?}` → `SyncResult`; `POST /{robot_id}/upload` `{paths?, force?}` → `SyncResult`.
-  - `POST /{robot_id}/open-folder` → opens the folder in the OS file manager.
-  - `WS /{robot_id}/events` → `WorkspaceEvent` JSON.
+- `workspaceRoutes(manager: WorkspaceManager): FastifyPluginAsync`, registered at `/api/workspace`. Errors go through App shell's error handler (`409` busy, `404` unknown robot, `400` invalid path).
+  - `GET /:robotId` → `{path, robotConnected}`.
+  - `GET /:robotId/files?path=` → `DirEntry[]`; `GET /:robotId/file?path=` → `application/octet-stream`; `PUT /:robotId/file?path=` (raw body) → `204`; `DELETE /:robotId/file?path=` → `204`; `POST /:robotId/rename` `{src, dst}`; `POST /:robotId/mkdir` `{path}`.
+  - `GET /:robotId/status?refresh=0|1` → `FileStatus[]`.
+  - `POST /:robotId/pull` `{paths?}` → `SyncResult`; `POST /:robotId/upload` `{paths?, force?}` → `SyncResult`.
+  - `POST /:robotId/open-folder` → Electron `shell.openPath` (injected, so tests need no Electron).
+  - `GET /:robotId/events` (WebSocket) → `WorkspaceEvent` JSON; the watcher runs only while at least one socket is open.
 
 ## Tests
 
@@ -358,23 +363,24 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 
 - Opening `/test-00000/code` in app-less browser mode with a mocked connection: creating a Python tab and typing `from XRPLib.differential_drive import DifferentialDrive` then `DifferentialDrive.` shows a Pyright completion list containing `get_default_differential_drive`; typing `x: int = "a"` shows a diagnostic. A Blockly tab renders the toolbox with the Drive Train category. (Proves the Monaco/Pyright and Blockly integration in our Vite build.)
 
-### tests/app/workspace/test_state.py
+### tests/core/workspace/state.test.ts
 
-- Table test of the state rules for every combination of local/robot/base presence and equality.
+- Table test of `syncState` for every combination of local/robot/base presence and equality, including `undefined` robot → `unknown`.
 
-### tests/app/workspace/test_workspace.py (FakeRobot, `tmp_path`)
+### tests/app/workspace/workspace.test.ts (FakeRobot from Connection, temp folder)
 
 - Initial pull copies all non-system robot files and none of the system paths (`/lib/XRPLib`, `/lib/ble`, `/lib/phew`, `/lib/xrpcode`, `/boot.py`).
-- `scan_robot` hashes only files whose size equals the base size (asserted by counting `snippet_hash` paths).
-- Local edit → `local_changed` → `upload()` writes it and the state becomes `synced`. Robot edit → `robot_changed` → `pull()`. Both edited → `conflict`; `upload()` refuses; `upload(force=True)` overwrites.
-- Path validation rejects `../x`, `/etc/passwd`, `.xrpcode/sync.json`.
-- `scan_robot` while a program runs raises `RobotBusyError`.
+- `scanRobot` hashes only files whose size equals the base size (asserted from the paths in `fake.commands` for the hash snippet).
+- Local edit → `local_changed` → `upload()` writes it and the state becomes `synced`. Robot edit → `robot_changed` → `pull()`. Both edited → `conflict`; `upload()` refuses; `upload(undefined, true)` overwrites.
+- Path validation rejects `../x`, `/etc/passwd`, `C:\\x`, `.xrpcode/sync.json`.
+- `scanRobot` while a program runs throws `RobotBusyError`.
 - Snippet output lines stay < 160 characters for paths up to 90 characters.
+- A file written directly to disk produces one `changed` event within 2 s; writes under `.xrpcode/` produce none.
 
-### tests/app/workspace/test_manager.py
+### tests/app/workspace/manager.test.ts
 
-- The folder name is the slug; after a rename the same workspace is found by `robot_id` and the folder is renamed.
+- The folder name is the slug; after a rename the same workspace is found by `robotId` and the folder is renamed.
 
-### tests/app/workspace/test_api.py
+### tests/app/workspace/api.test.ts (`fastify.inject`)
 
-- Every route returns the documented shape; a local file written directly to disk produces a `changed` event on the WebSocket within 2 s.
+- Every route returns the documented shape; a busy robot gives `409`, an unknown robot `404`, `../x` `400`; a WebSocket client receives a `changed` event after a file is written to disk.

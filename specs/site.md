@@ -1,6 +1,6 @@
 # Site
 
-The website frame at `xrpcode.cornellcuprobotics.com` (static site on Vercel, built with **Vite + React Router**): the project skeleton under `web/`, the root layout, the home page, and the robot page `/(name)-(short id)`, whose **top bar** links to one **subpage per module** (decision 2026-11-20). It also builds the robot-page bundle that robots serve to phones over Wi-Fi.
+The website frame at `xrpcode.cornellcuprobotics.com` (static site on Vercel, built with **Vite + React Router**): the repository's pnpm workspace skeleton, the project skeleton under `web/`, the root layout, the home page, and the robot page `/(name)-(short id)`, whose **top bar** links to one **subpage per module** (decision 2026-11-20). It also builds the robot-page bundle that robots serve to phones over Wi-Fi.
 
 The Site contains no feature logic: every subpage renders one component exported by its module. It also owns the cross-cutting UI that XRPWeb has in its navbar: languages (i18n), the Settings dialog, the Help menu and the changelog popup (official parity, issue #20).
 
@@ -9,7 +9,9 @@ Decision (2026-11-20, issue #25): **Vite instead of Next.js**, like XRPWeb, so X
 ## Relevant code
 
 - `LICENSE` (GPL-3.0, repo root; decision 2026-11-20: the site reuses GPL-3.0 code from the official XRPCode / XRPWeb)
-- `web/package.json`, `web/vite.config.ts`, `web/react-router.config.ts`, `web/tsconfig.json`, `web/vitest.config.ts`, `web/src/app.css` (Tailwind 4 entry)
+- Workspace skeleton (repo root): `package.json` (private, scripts below), `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `tsconfig.base.json`, `vitest.config.ts`, `eslint.config.js`; `core/package.json` and `core/tsconfig.json` (package `@xrpcode/core`; its source files belong to Connection, Coding Panel and Agent). `.npmrc` belongs to App shell, `app/package.json` to App shell.
+- `web/package.json`, `web/vite.config.ts`, `web/react-router.config.ts`, `web/tsconfig.json`, `web/src/app.css` (Tailwind 4 entry)
+- `web/scripts/prepare.mjs` (runs every generator before `dev`, `build` and `test`)
 - `web/vercel.json` (redirects, rewrites, headers; the only hosting config)
 - `web/vite-plugins/vercel-dev.ts` (applies `vercel.json` rules in `vite dev` / `vite preview`)
 - `web/src/app/root.tsx` (root layout and providers)
@@ -38,7 +40,9 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 ## Imports
 
-- `ConnectionProvider`, `useConnection()`, `useRobot(slug)` from Connection (`web/src/connection/react.tsx`); `formatSlug` from Connection (`identity.ts`); `RobotSummary`, `RobotSession`, `ConnectionState` types.
+- `ConnectionProvider`, `useConnection()`, `useRobot(slug)` from Connection (`web/src/connection/react.tsx`); `formatSlug`, `RobotSummary`, `RobotSession`, `ConnectionState` from Connection (`@xrpcode/core`).
+- `<UpdatePrompt>` from Robot setup (`web/src/robot-setup/UpdatePrompt.tsx`).
+- Generator scripts run by `prepare.mjs`: `vendor-xrpweb.mjs` (Coding Panel), `prepare-docs.mjs` (Doc), `fetch-xrp-firmware.mjs` and `gen-firmware-manifests.mjs` (Robot setup), `gen-service-files.mjs` (XRP local).
 - `<AppGate>`, `<ConnectionPanel>`, `<ConnectionTab>`, `<ConnectPrompt>`, `<RobotCard>` from Connection.
 - `<CodingPanel robot>` from Coding Panel (`web/src/coding/CodingPanel.tsx`).
 - `<ControlPanel robot>` from Control Panel (`web/src/control/ControlPanel.tsx`).
@@ -51,6 +55,19 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 ## Implementations
 
+### Workspace skeleton (repo root)
+
+- pnpm workspace: `pnpm-workspace.yaml` lists `core`, `web`, `app`. Node ≥ 22 (`engines`; also the WHATWG `WebSocket` global that `@xrpcode/core` uses in the app and in tests). `web` and `app` depend on `"@xrpcode/core": "workspace:*"`.
+- `core/package.json`: `"type": "module"`, `"exports": {".": "./src/index.ts"}` (source TypeScript consumed directly by Vite, Vitest and the app's esbuild bundle; no separate build step). `tsconfig.json` has `lib: ["ES2023"]` and **no** DOM or Node types, so a browser-only or Node-only API in core fails `typecheck`.
+- `tsconfig.base.json`: `strict`, `module: "ESNext"`, `moduleResolution: "Bundler"`, `target: "ES2022"`; each package extends it.
+- Root `vitest.config.ts` with `test.projects`:
+  - `core`: `tests/core/**/*.test.ts`, environment `node`.
+  - `web`: `tests/web/**/*.test.ts(x)`, environment `jsdom`, `web/vite.config.ts` aliases (`@` → `web/src`), setup file `tests/web/setup.ts` (`fake-indexeddb/auto`, `@testing-library/jest-dom`).
+  - `app`: `tests/app/**/*.test.ts`, environment `node`, `electron` aliased to `tests/app/electron-mock.ts`.
+  - `hardware`: `tests/hardware/**/*.test.ts`, environment `node`, only run by `test:hardware` (needs a real XRP).
+- Root scripts: `test` (`pnpm --filter ./web prepare-assets && vitest run --project core --project web --project app`), `test:hardware` (`vitest run --project hardware`), `test:py` (`pytest tests/robot tests/docs && python3 scripts/check_docs.py`: XRP local's pure robot modules on CPython and Doc's link checker, the only Python in the repo), `test:e2e` (Playwright, `tests/e2e/`), `lint` (ESLint over all packages), `typecheck` (`tsc --noEmit -p` for each package, plus `react-router typegen` in `web`).
+- CI (`.github/workflows/ci.yml`, on push and pull request): `pnpm install --frozen-lockfile`, `typecheck`, `lint`, `test`, `test:py`. App releases have their own workflow (App shell).
+
 ### web/ project
 
 - Vite 7 + React Router 8 framework mode, React 19, TypeScript `strict`, Tailwind CSS 4 (`@tailwindcss/vite`). Package manager `pnpm`.
@@ -62,8 +79,8 @@ Tests: `tests/web/site/*.test.ts(x)`.
   - `build.rollupOptions.output.manualChunks`: XRPWeb's `@monaco` chunk rule (ids containing `@codingame`, `monaco-languageclient`, `@typefox/pyright-browser`, `monaco-editor`, `vscode`), plus `blockly`, `three` (Digital Twin) and `fumadocs` chunks, so pages only load what they use.
   - `resolve.alias`: `@` → `web/src`.
   - Not copied: XRPWeb's Google proxy, `rollup-plugin-visualizer`, `vite-plugin-static-copy` for flexlayout/gridstack (unused), `devPublicPrefixPlugin` (only needed for XRPWeb's `/public/` URL quirk).
-- Scripts: `dev` (`react-router dev`), `build` (runs, in order: `vendor-xrpweb.mjs` (Coding Panel), `prepare-docs.mjs` (Doc), `fetch-xrp-firmware.mjs` and `gen-firmware-manifests.mjs` (Connection), `gen-service-files.mjs` (XRP local), `vite build -c vite.robot-page.config.ts`, then `react-router build`), `preview` (`vite preview` of `build/client`), `test` (Vitest, jsdom), `lint` (ESLint with `eslint-plugin-react-hooks` and `typescript-eslint`), `typecheck` (`react-router typegen && tsc --noEmit`). `predev` / `pretest` run the first two scripts.
-- Vitest projects: `unit` (default) and `hardware` (Connection's hardware tests).
+- Scripts: `prepare-assets` (`node scripts/prepare.mjs`), `predev` / `prebuild` / `pretest` (all `pnpm prepare-assets`), `dev` (`react-router dev`), `build` (`vite build -c vite.robot-page.config.ts && react-router build`), `preview` (`vite preview` of `build/client`), `test` (`vitest run --project web`, from the root config), `typecheck` (`react-router typegen && tsc --noEmit`). Lint uses the root ESLint config (`eslint-plugin-react-hooks`, `typescript-eslint`).
+- `web/scripts/prepare.mjs`: runs, in order, `vendor-xrpweb.mjs`, `prepare-docs.mjs`, `fetch-xrp-firmware.mjs`, `gen-firmware-manifests.mjs`, `gen-service-files.mjs` (each as a child `node` process; stops at the first failure with that script's name). Passes `--offline` through to every script (`pnpm prepare-assets -- --offline`: use only cached downloads). Each script skips its work when its output is already current (its own rule), so `predev` and `pretest` stay fast.
 - Vercel: project root `web/`, framework preset "Vite" (or "React Router"), output directory `build/client`. No serverless functions.
 - No server-side state, accounts or databases: everything robot-related runs in the browser or the local app.
 
@@ -120,7 +137,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 - `const { slug } = useParams()`; `const {robots, robot, session, state} = useRobot(slug)`.
 - **Several matches** (`robots.length > 1`): render `<RobotPicker robots>` instead of the `<Outlet/>`. Picking one navigates to the same subpage under that robot's full slug (`navigate(..., { replace: true })`).
 - **No match and not connected**: the subpage still renders (Code can work on the local workspace, Twin and Agent need only the robot id when known), and a banner under the top bar shows `<ConnectPrompt slug>` collapsed to one line ("Not connected — Connect"), expandable.
-- Provides `RobotContext` with `{slug, summary: robot, session, state, robotId: robot?.id ?? null}` and renders `<ControlBridge robot>` (Control Panel) around `<TopBar>` + `<Outlet/>`, so keyboard/gamepad driving works on every subpage.
+- Provides `RobotContext` with `{slug, summary: robot, session, state, robotId: robot?.id ?? null}` and renders `<ControlBridge robot>` (Control Panel) around `<TopBar>` + `<Outlet/>`, so keyboard/gamepad driving works on every subpage, plus Robot setup's `<UpdatePrompt>` once (it checks versions after each connect).
 - When the robot's name changes (rename in the Connection tab), the URL is updated with `navigate(newPath, { replace: true })`, keeping the subpage.
 
 ### web/src/app/routes/robot-index.tsx
@@ -180,13 +197,18 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 The robot serves a bootstrap page that loads this bundle from `https://xrpcode.cornellcuprobotics.com/robot-page/v1/robot-page.js` (see XRP local, `page.py`). Phones use it over Wi-Fi without the app.
 
-- `web/src/robot-page/main.tsx`: mounts into `#root` a reduced shell: `<I18nextProvider><ThemeProvider><ConnectionProvider>` (Connection detects `window.__XRP_ROBOT__` and runs in `robotPage` mode), connects to the robot automatically (`useConnection().connect` for the single robot), then a `createHashRouter` (React Router library mode) with the routes `#/control` (default) and `#/connection`, rendering the same `<TopBar>`, `<ControlBridge>` and subpage components.
+- `web/src/robot-page/main.tsx`: mounts into `#root` a reduced shell: `<I18nextProvider><ThemeProvider><ConnectionProvider>` (Connection detects `window.__XRP_ROBOT__` and runs in `robotPage` mode), connects to the robot automatically (`useConnection().connect` for the single robot), mounts `<UpdatePrompt>`, then a `createHashRouter` (React Router library mode) with the routes `#/control` (default) and `#/connection`, rendering the same `<TopBar>`, `<ControlBridge>` and subpage components.
 - Included subpages: **Control** (default) and **Connection** only. Code is not included: people are not expected to code on a phone (decision 2026-11-20, issue #23); the Control Panel's file dropdown runs existing programs. Twin and Agent are not included (Agent needs the app; Twin's 3D libraries are large).
 - i18n, Settings and Help are included (same components).
 - `web/vite.robot-page.config.ts`: Vite library build (`build.lib = { entry: "src/robot-page/main.tsx", formats: ["es"], fileName: () => "robot-page.js" }`, `cssFileName: "robot-page"`), `minify: true`, target `es2020`, everything bundled into one file (`inlineDynamicImports`), output `web/public/robot-page/v1/` (`robot-page.js`, `robot-page.css`), run before `react-router build` so the files are copied into `build/client`. The `v1` path segment changes only when `robotPageVersion` changes in XRP local, so robots with an older service keep loading a compatible bundle.
 - `/robot-page/**` is served with `Access-Control-Allow-Origin: *` and `Cache-Control: public, max-age=300` (`vercel.json` headers, above).
 
 ## Tests
+
+### tests/web/site/prepare.test.ts
+
+- `prepare.mjs` with the five generator scripts replaced by stubs (an env variable points it at a fixture folder) runs them in order, passes `--offline`, and stops at the first failing one, naming it.
+- The root `vitest.config.ts` defines the projects `core`, `web`, `app`, `hardware`; `core/tsconfig.json` has no `dom` lib and no `@types/node`.
 
 ### tests/web/site/routes.test.ts
 

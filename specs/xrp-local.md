@@ -1,13 +1,13 @@
 # XRP local
 
-Code that runs **on the robot** (MicroPython) and is uploaded by XRPCode, plus the small installer API the website and the local app use to upload it.
+Code that runs **on the robot** (MicroPython) and is uploaded by XRPCode, plus the TypeScript helpers (shared by the website and, through its app-backed sessions, the local app) that install it and configure it: service install, the robot config file, Wi-Fi scan / setup and rename.
 
 The module provides:
 
 - **Robot Wi-Fi service**: joins the configured Wi-Fi network at boot and serves the "Robot Wi-Fi service protocol" defined in `specs/connection.md` (status, identify, console WebSocket with a controller lease, bootstrap page).
 - **Bluetooth import shim** (Wi-Fi mode only): keeps the official XRPLib from starting the Bluetooth console on top of the Wi-Fi console. Control Panel data uses the official XPP protocol (`XRPLib/puppet.py`, XRPLib ≥ 2.2.1) in its `USB_STDIO` mode, which works over the Wi-Fi console unchanged (verified on the robot, see `specs/connection.md` → "XPP data channel"). This module adds no gamepad or data code.
 - **Run state**: tells the service whether user code is running, so the Wi-Fi interrupt message stops it.
-- **Installer**: `install_service` / `installServiceFiles` copy the robot files over any `RobotSession`, with version checks.
+- **Installer and config helpers** (`web/src/xrp-local/`): `installServiceFiles`, `readConfig` / `writeConfig` / `setName`, `scanWifi` / `setupWifi`. All run over any `RobotSession` (USB, Bluetooth or Wi-Fi, browser or app-backed), so there is one implementation and no installer in the app (decision 2026-11-20, issue #26).
 
 Out of scope: the client side of the protocol (Connection), the UI bundle served to phones (issue #5), the Control Panel layout file format (Control Panel), the Digital Twin file format (Digital Twin; its only robot file is `/lib/xrpcode/twin.json`).
 
@@ -33,26 +33,28 @@ Robot (MicroPython, under `robot/`; the tree mirrors the robot filesystem):
 - `robot/lib/xrpcode/identify.py` (LED blink)
 - `robot/lib/xrpcode/page.py` (bootstrap HTML for `GET /`)
 
-Installer:
+Website helpers (TypeScript):
 
-- `web/src/xrp-local/service-files.ts` (generated: robot file contents as strings)
-- `web/src/xrp-local/install.ts` (`installServiceFiles`, `SERVICE_VERSION`)
-- `web/scripts/gen-service-files.mjs` (generates `service-files.ts` from `robot/`)
-- `app/xrpcode_app/xrp_local/__init__.py` (`install_service`, `uninstall_service`, `SERVICE_VERSION`)
-- `app/xrpcode_app/xrp_local/service/` (package data: copy of `robot/`, made by `scripts/sync_service_files.py`)
-- `scripts/sync_service_files.py`
+- `web/src/xrp-local/service-files.ts` (generated, not committed: robot file contents as strings)
+- `web/src/xrp-local/install.ts` (`installServiceFiles`, `uninstallServiceFiles`, `SERVICE_VERSION`)
+- `web/src/xrp-local/robot-config.ts` (`RobotConfig`, `readConfig`, `writeConfig`, `setName`)
+- `web/src/xrp-local/wifi.ts` (`WifiNetwork`, `SNIPPET_SCAN_WIFI`, `snippetTestWifi`, `scanWifi`, `setupWifi`)
+- `web/src/xrp-local/index.ts` (re-exports)
+- `web/scripts/gen-service-files.mjs` (generates `service-files.ts` from `robot/`; run by Site's `prepare.mjs`)
+- `web/scripts/bump-service-version.mjs` (updates `robot/lib/xrpcode/VERSION` and `robot/SERVICE_HASH`)
 
 Tests:
 
-- `tests/robot/*.py` (pytest on CPython for the pure modules, with stubs in `tests/robot/stubs/`)
-- `tests/app/xrp_local/test_install.py`, `tests/web/xrp-local/install.test.ts`
-- `tests/robot/test_hardware_service.py` (marked `hardware`)
+- `tests/robot/*.py` (pytest on CPython for the pure robot modules, with stubs in `tests/robot/stubs/`; the only Python tests in the repo)
+- `tests/web/xrp-local/*.test.ts`
+- `tests/hardware/xrp-local.test.ts` (Vitest `hardware` project)
 
 ## Imports
 
-- `RobotSession` (TypeScript interface and Python class) from Connection: `info`, `exec`, `listDir`/`list_dir`, `readFile`/`read_file`, `writeFile`/`write_file`, `mkdir`, `remove`, `rename`.
-- `TRANSPORT_PRIORITY`, the robot Wi-Fi service protocol, the config file format and the interrupt text frame (`specs/connection.md` → "Robot Wi-Fi service protocol") from Connection. This module implements the robot side of them.
-- The Control Panel and Digital Twin only read/write files on the robot; they import nothing from here.
+- `RobotSession` (`info`, `refreshInfo`, `exec`, `listDir`, `readFile`, `writeFile`, `mkdir`, `remove`, `rename`), `RobotError`, `isValidName` from Connection (`@xrpcode/core`).
+- The robot Wi-Fi service protocol and the interrupt text frame (`specs/connection.md` → "Robot Wi-Fi service protocol") from Connection. This module implements the robot side of them.
+- Hardware tests: `SerialTransport`, `listXrpPorts` from Connection (`app/src/connection/transports/serial.ts`) and `ReplRobotSession` from Connection (`@xrpcode/core`).
+- Used by: Connection's `WifiSetupDialog` and `ConnectionTab` (`setupWifi`, `scanWifi`, `setName`). The Control Panel and Digital Twin only read/write files on the robot; they import nothing from here.
 
 ## Implementations
 
@@ -62,7 +64,7 @@ Tests:
   - The robot only serves raw bytes and tiny JSON; all parsing, rendering, diffing, merging and formatting happens in the browser or the local app.
   - No periodic pushes from the robot. Clients poll `GET /xrp/status` (≤ 512 bytes) at most every 5 s; nothing else is polled.
   - Large or derived data (3D models, thumbnails, docs, file caches) never lives on the robot; it stays in the app or browser storage keyed by robot id.
-  - Timers run only while needed (e.g. the USB control reader only while a gamepad callback is registered and a program runs).
+  - Timers run only while needed (e.g. `httpd`'s flush timer only while some output is queued, `identify`'s blink timer only for 3 s).
 - MicroPython 1.25+ on RP2350 (SparkFun XRP) and RP2040 (beta XRP, Pico W). Only `network`, `socket`, `select`, `machine`, `micropython`, `os`, `sys`, `json`, `time`, `binascii`, `hashlib`, `struct` are used. No `asyncio`, no `_thread` (W1: sockets on the second core hang the board).
 - Everything network-related runs on core 0 through **socket callbacks**: `sock.setsockopt(socket.SOL_SOCKET, 20, handler)` (the `SO_REGISTER_HANDLER` option used by MicroPython's WebREPL). MicroPython runs these handlers as scheduled callbacks between bytecodes of the running program, so the service answers while user code runs (including `time.sleep` and busy loops). Handlers must be short and never block: all sockets are non-blocking (`setblocking(False)`), and every handler catches all exceptions (an uncaught exception in a scheduled callback would be raised inside the user's program).
 - Writes always loop on partial `write()` results (W3). Outgoing data is queued and sent from the handlers; see `httpd.py`.
@@ -99,7 +101,7 @@ except Exception as e:
 
 ### robot/lib/xrpcode/config.py
 
-- `load() -> dict`: reads `/lib/xrpcode/config.json` (format in `specs/connection.md`). Missing or invalid file → `{"version": 1, "name": None, "wifi": None, "bluetooth_when_wifi": False}`. Unknown keys are kept.
+- `load() -> dict`: reads `/lib/xrpcode/config.json` (format in "Config file" below). Missing or invalid file → `{"version": 1, "name": None, "wifi": None, "bluetooth_when_wifi": False}`. Unknown keys are kept.
 - `robot_id() -> str`: `binascii.hexlify(machine.unique_id()).decode()`. `short_id() -> str`: `robot_id()[11:16]`.
 - `name(cfg) -> str`: `cfg["name"]` or `"xrp-" + short_id()`.
 
@@ -118,7 +120,7 @@ except Exception as e:
 - `routes`: `GET /` → `page.html()`, `GET /xrp/status` → `status()`, `POST /xrp/identify` → `identify.blink(3000)` then `204`, `GET /xrp/console` with `Upgrade: websocket` → `console.accept(conn, query)`. Anything else → `404`. `OPTIONS` on any `/xrp/*` path → `204` with the CORS headers below.
 - All `/xrp/*` responses carry `Access-Control-Allow-Origin: *` and `Cache-Control: no-store`, so the website and the local app can read them.
 - `status() -> dict`: exactly the JSON of `GET /xrp/status` in `specs/connection.md`:
-  - `model`: `sys.implementation._machine`; `firmware`: same rule as Connection's `SNIPPET_INFO`; `xrplib`: `XRPLib.version.__version__` if importable without side effects, else `null` (read once at start, cached).
+  - `model`: `sys.implementation._machine`; `firmware`: same rule as Connection's `SNIPPET_INFO`; `xrplib`: the text between the first pair of quotes in `/lib/XRPLib/version.py`, read as a file (never imported, so the library is not loaded), or `null` if missing (read once at start, cached).
   - `wifi.rssi`: `wlan.status("rssi")`; `controller`: `lease.current()`; `running`: `runstate.running()`; `uptime_ms`: `time.ticks_ms()` at the time of the reply (wraps after ~12 days; acceptable).
   - Serialized with `json.dumps`, ≤ 512 bytes.
 
@@ -214,10 +216,23 @@ Decides whether user code is running, without hooks in user programs.
 ### robot/lib/xrpcode/page.py
 
 - `html() -> bytes`: a ≤ 2 KB page that:
-  - Sets `window.__XRP_ROBOT__ = {"statusPath": "/xrp/status", "consolePath": "/xrp/console", "robotPageVersion": 1}`.
+  - Sets `window.__XRP_ROBOT__ = {"robotPageVersion": 1}` (exactly the shape in `specs/connection.md`; the bundle uses the fixed paths `/xrp/status` and `/xrp/console` on `location.host`).
   - Loads `https://xrpcode.cornellcuprobotics.com/robot-page/v1/robot-page.css` (`<link rel="stylesheet">`) and `robot-page.js` as `<script type="module" crossorigin src=...>` (the bundle is an ES module; the site sends `Access-Control-Allow-Origin: *` for it; an http page may load https resources).
   - If the script fails to load within 8 s, shows: robot name, IP, and "This page needs internet access to load XRPCode. Connect your phone to a network with internet, or use a laptop with the XRPCode app." (offline bundle: issue #5).
   - Name and short id are inserted server-side, HTML-escaped.
+
+### Config file (`/lib/xrpcode/config.json`)
+
+Defined here; written only by `robot-config.ts`, read by `config.py` at boot. The official library update does not touch `/lib/xrpcode/`.
+
+```json
+{"version": 1, "name": "xrp-0c85e", "wifi": {"ssid": "RedRover", "password": ""}, "bluetooth_when_wifi": false}
+```
+
+- `name`: the robot name (rules in `specs/connection.md` → "Name"), or `null` for the default `xrp-<short id>`.
+- `wifi`: `null` (Wi-Fi off) or `{ssid, password}` (`""` for open networks).
+- `bluetooth_when_wifi: false` means: when the robot joins Wi-Fi at boot, the Bluetooth console is not started, so the robot is not listed under Bluetooth. If Wi-Fi does not connect at boot, Bluetooth starts as usual.
+- Unknown keys are kept by every reader and writer.
 
 ### Robot filesystem layout
 
@@ -225,19 +240,18 @@ Decides whether user code is running, without hooks in user programs.
 |---|---|---|
 | `/boot.py` | XRP local | hook, see above |
 | `/lib/xrpcode/*.py`, `VERSION` | XRP local | replaced on install/update |
-| `/lib/xrpcode/config.json` | Connection writes, XRP local reads | kept on update |
+| `/lib/xrpcode/config.json` | XRP local (`robot-config.ts` writes, `config.py` reads) | kept on update |
 | `/lib/xrpcode/user_boot.py` | user's former `/boot.py` | kept on update |
 | `/lib/xrpcode/boot_error.txt`, `last_wifi_error.txt` | XRP local | diagnostics |
 | `/lib/xrpcode/twin.json` | Digital Twin | small (≤ 8 KB) wiring notes only; models and thumbnails are not stored on the robot; kept on update |
 | `/control_panel.json` | user / Control Panel | kept on update |
 
-The official library update (and ours, Connection → "Robot setup") deletes and rewrites only `/lib/XRPLib`, `/lib/ble`, `/lib/phew` (and `/lib/AgXRPLib`) and writes the official `/main.py` project files, so everything here survives it. A UF2 reflash that wipes the filesystem removes it (not tested).
+The official library update (and ours, Robot setup's `installLibrary`) deletes and rewrites only `/lib/XRPLib`, `/lib/ble`, `/lib/phew` (and `/lib/AgXRPLib`) and writes the official `/main.py` project files, so everything here survives it. A UF2 reflash that wipes the filesystem removes it (not tested).
 
-### web/scripts/gen-service-files.mjs and scripts/sync_service_files.py
+### web/scripts/gen-service-files.mjs and bump-service-version.mjs
 
-- `gen-service-files.mjs`: reads every file under `robot/` and writes `web/src/xrp-local/service-files.ts`: `export const SERVICE_FILES: {path: string; content: string}[]` (robot paths, e.g. `"/lib/xrpcode/console.py"`, sorted) and `export const SERVICE_VERSION: string` (from `robot/lib/xrpcode/VERSION`, trimmed). Runs in `prebuild` and `pretest`.
-- `sync_service_files.py`: copies `robot/` into `app/xrpcode_app/xrp_local/service/` (deleting stale files). Runs before packaging and in the Python test session fixture.
-- `SERVICE_VERSION` follows semver; bump it whenever any file under `robot/` changes (a test compares a hash of `robot/` against `robot/SERVICE_HASH`, which the bump script `scripts/bump_service_version.py` updates together with `VERSION`).
+- `gen-service-files.mjs`: reads every file under `robot/` and writes `web/src/xrp-local/service-files.ts`: `export const SERVICE_FILES: {path: string; content: string}[]` (robot paths, e.g. `"/lib/xrpcode/console.py"`, sorted) and `export const SERVICE_VERSION: string` (from `robot/lib/xrpcode/VERSION`, trimmed). Run by Site's `prepare.mjs` (`predev`, `prebuild`, `pretest`). The app needs no copy: it never installs the service itself (the website does, over the app-backed session).
+- `SERVICE_VERSION` follows semver; bump it whenever any file under `robot/` changes (a test compares a SHA-256 of `robot/` (sorted paths and contents, excluding `SERVICE_HASH`) against `robot/SERVICE_HASH`; `node web/scripts/bump-service-version.mjs <major|minor|patch>` updates both).
 
 ### web/src/xrp-local/install.ts
 
@@ -250,10 +264,27 @@ The official library update (and ours, Connection → "Robot setup") deletes and
   - Progress counts bytes. Over Bluetooth the ~25 KB of files take about a minute; the caller shows progress.
 - `uninstallServiceFiles(session)`: removes `/boot.py` if it contains `xrpcode-boot`, renames `user_boot.py` back to `/boot.py`, removes `/lib/xrpcode/*.py` and `VERSION`. Keeps `config.json`, `twin.json`.
 
-### app/xrpcode_app/xrp_local/__init__.py
+### web/src/xrp-local/robot-config.ts
 
-- `SERVICE_VERSION: str` (read from `service/lib/xrpcode/VERSION`).
-- `async install_service(session: RobotSession, on_progress=None) -> None` and `async uninstall_service(session) -> None`: same steps as `install.ts`, reading the files from the package data.
+- `interface RobotConfig { version: 1; name: string | null; wifi: {ssid: string; password: string} | null; bluetooth_when_wifi: boolean; [key: string]: unknown }`.
+- `DEFAULT_CONFIG: RobotConfig = {version: 1, name: null, wifi: null, bluetooth_when_wifi: false}`.
+- `readConfig(session) -> Promise<RobotConfig>`: `session.readFile("/lib/xrpcode/config.json")`, parsed and merged over `DEFAULT_CONFIG`. A missing file (`RobotError` code `not_found`) or invalid JSON → `DEFAULT_CONFIG`.
+- `writeConfig(session, cfg)`: `session.mkdir("/lib")`, `session.mkdir("/lib/xrpcode")` (both no-ops when present), then `session.writeFile` of the JSON (atomic per Connection's `writeFile`).
+- `setName(session, name)`: throws `RobotError("invalid_name")` unless `isValidName(name)`; `readConfig`, sets `name`, `writeConfig`, then `session.refreshInfo()`. The new name is used for the hostname and status after the next restart; Connection's lists show it at once from `info()`.
+
+### web/src/xrp-local/wifi.ts
+
+- `interface WifiNetwork { ssid: string; rssi: number; open: boolean }`.
+- `SNIPPET_SCAN_WIFI`: activates the STA interface, scans, prints a JSON list of `[ssid, rssi, open]`, keeping the strongest entry per SSID. At most 12 entries, sorted by RSSI, one entry per line (Bluetooth lines stay under 160 characters).
+- `snippetTestWifi(ssid, password, timeoutS = 15)`: connects and waits up to `timeoutS`. Prints `{"ok":true,"ip":"..."}` or `{"ok":false,"status":<wlan.status()>}`. Disconnects afterwards only if `ok` is false. Strings are embedded with `JSON.stringify` (Connection's snippet rule).
+- `scanWifi(session) -> Promise<WifiNetwork[]>`: `session.exec(SNIPPET_SCAN_WIFI, 15000)`, parsed.
+- `setupWifi(session, {ssid, password, name}) -> Promise<{ip: string}>`:
+  1. `isValidName(name)` or throw `RobotError("invalid_name")`.
+  2. `session.info()`. If `svc` is missing or differs from `SERVICE_VERSION`, `installServiceFiles(session)`.
+  3. `session.exec(snippetTestWifi(ssid, password), 25000)`. On `ok: false`, throw `RobotError("wifi_failed", {status})` and write nothing. (The UI explains: wrong password, network not found or 5 GHz only, or an enterprise network such as eduroam.)
+  4. `readConfig`, then `writeConfig` with `name`, `wifi: {ssid, password}`, `bluetooth_when_wifi: false`.
+  5. Return `{ip}`. The caller decides whether to restart the robot (Robot setup's `restart`); the service starts only after a reset.
+  - Over a Wi-Fi session, step 3 can drop the current link when the robot joins a different network; the call then fails with `transport_closed` and the config is not written (the user sets up the new network over USB or Bluetooth).
 
 ## Tests
 
@@ -282,15 +313,23 @@ The official library update (and ours, Connection → "Robot setup") deletes and
 
 - With a fake clock: idle reads keep `running()` false; 61 ms without an idle read → true; `interrupt()` while running stops a fake `XRPLib.puppet` default instance and schedules one `KeyboardInterrupt` (stub `micropython.schedule`), a second `interrupt()` within 100 ms does nothing; while idle it puts `0x03` into the console buffer.
 
-### tests/app/xrp_local/test_install.py and tests/web/xrp-local/install.test.ts
+### tests/web/xrp-local/install.test.ts
 
-- Against Connection's `FakeRobot`: a fresh install writes every file, `VERSION` last. An existing foreign `/boot.py` is moved to `user_boot.py`; a second install does not move our own `/boot.py`. Uninstall restores the user's `/boot.py` and keeps `config.json`.
-- Python and TypeScript embed identical file lists and contents (the Python test runs a Node script that prints `SERVICE_FILES` as JSON).
+- Against Connection's `FakeRobot` (`tests/core/connection/fake-robot.ts`): a fresh install writes every file, `VERSION` last. An existing foreign `/boot.py` is moved to `user_boot.py`; a second install does not move our own `/boot.py`. Uninstall restores the user's `/boot.py` and keeps `config.json`.
+- `SERVICE_FILES` equals the files under `robot/` (paths and contents).
 - The hash of `robot/` equals `robot/SERVICE_HASH` (forces a version bump).
 
-### tests/robot/test_hardware_service.py (marked `hardware`)
+### tests/web/xrp-local/config-wifi.test.ts (FakeRobot)
 
-Needs a robot over USB with Wi-Fi credentials in `XRP_WIFI_SSID` / `XRP_WIFI_PASSWORD`. Uses Connection's Python session to install and configure, then resets the robot.
+- `readConfig`: missing file and invalid JSON give `DEFAULT_CONFIG`; unknown keys survive a `setName`.
+- `setName` rejects `"Bad Name"` with `invalid_name` and writes nothing.
+- `setupWifi`: installs the service only when `svc` is missing or outdated; a failed test (`fake.handle` answering `{"ok":false,"status":-2}`) throws `wifi_failed` with the status and leaves `config.json` unchanged; success writes `name`, `wifi` and `bluetooth_when_wifi: false` and returns the IP.
+- `snippetTestWifi` embeds an SSID containing quotes and backslashes as `JSON.stringify(ssid)`.
+- `scanWifi` parses 12 entries; each line of the snippet's output for 32-character SSIDs is under 160 characters.
+
+### tests/hardware/xrp-local.test.ts (Vitest `hardware` project)
+
+Needs a robot over USB with Wi-Fi credentials in `XRP_WIFI_SSID` / `XRP_WIFI_PASSWORD`. Uses a `ReplRobotSession` over the app's `SerialTransport` with `setupWifi` to install and configure, then resets the robot; Wi-Fi checks use `fetch` and Connection's `WebSocketTransport` from Node.
 
 - `test_boot_with_broken_service`: a syntax error in `/lib/xrpcode/start.py` still boots to the REPL and writes `boot_error.txt`.
 - `test_status_and_identify`: `GET /xrp/status` matches the schema; `POST /xrp/identify` → `204`.

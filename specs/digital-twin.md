@@ -9,7 +9,7 @@ The `/(slug)/twin` subpage (top-bar label "Robot"): a 3D model of the robot, cen
 
 A rendered snapshot of the twin is the robot's picture on the home-page robot cards.
 
-Decisions: the standard XRP model is built from open-source CAD (2026-11-20, issue #27): the SparkFun XRP Controller board (`sparkfun/SparkFun_XRP_Controller`, CC BY-SA 4.0) and the Open-STEM printed parts (`Open-STEM/V1.0-XRP-3D-Printing-Files`, no license file yet), both git submodules under `assets-src/`. A build script turns them into the files in `web/public/models/`, which are committed, so normal development and Vercel builds never need the submodules. No open motor model exists, so motors are simple generated shapes. Minimal robot rule (`specs/xrp-local.md`): the robot only stores a small `/lib/xrpcode/twin.json` (notes and motors, ≤ 8 KB); custom models and thumbnails stay in the local app or the browser, keyed by robot id. Status comes from data Connection already has; the twin never polls the robot.
+Decisions: the standard XRP model is built from open-source CAD (2026-11-20, issue #27): the SparkFun XRP Controller board (`sparkfun/SparkFun_XRP_Controller`, CC BY-SA 4.0) and the Open-STEM printed parts (`Open-STEM/V1.0-XRP-3D-Printing-Files`, no license file yet), both git submodules under `assets-src/`. A build script turns them into the files in `web/public/models/`, which are committed, so normal development and Vercel builds never need the submodules. No open motor model exists, so motors are simple generated shapes. Minimal robot rule (`specs/xrp-local.md`): the robot only stores a small `/lib/xrpcode/twin.json` (notes and motors, ≤ 8 KB); custom models and thumbnails stay in the browser's IndexedDB, keyed by robot id (decision 2026-11-20, issue #26: also in app mode, so there is one store and no app API; a model imported in one browser must be imported again in another). Status comes from data Connection already has; the twin never polls the robot.
 
 ## Relevant code
 
@@ -27,7 +27,7 @@ Website (`web/src/twin/`):
 - `web/src/twin/AddMotorDialog.tsx`
 - `web/src/twin/ImportModelDialog.tsx`
 - `web/src/twin/model-import.worker.ts` (convert and optimize in a Web Worker)
-- `web/src/twin/model-store.ts` (custom model and thumbnail storage: app or IndexedDB)
+- `web/src/twin/model-store.ts` (custom model and thumbnail storage in IndexedDB)
 - `web/src/twin/thumbnail.ts` (render the thumbnail)
 - `web/src/twin/StatusPanel.tsx` (robot status overlay)
 - `web/src/twin/ThumbnailProvider.tsx` (supplies thumbnails to Connection's robot cards)
@@ -40,19 +40,17 @@ Website (`web/src/twin/`):
 - `web/scripts/twin-assets/proxies.mjs` (generated shapes: motors, and stand-ins for parts whose license is unknown)
 - Sources (git submodules, `update = none`; the SparkFun one is shallow): `assets-src/SparkFun_XRP_Controller`, `assets-src/XRP-3D-Printing-Files`
 
-Local app (`app/xrpcode_app/twin/`):
+No local app code.
 
-- `app/xrpcode_app/twin/store.py` (`TwinStore`: models and thumbnails on disk)
-- `app/xrpcode_app/twin/api.py` (`build_router`)
-
-Tests: `tests/web/twin/*.test.ts(x)`, `tests/app/twin/test_*.py`.
+Tests: `tests/web/twin/*.test.ts(x)`.
 
 ## Imports
 
-- `RobotSession` (`readFile`, `writeFile`, `running`, `info`), `RobotSummary`, `RobotInfo`, `useConnection()` (`mode`), `fetchRobotStatus` from Connection.
+- `RobotSession` (`readFile`, `writeFile`, `running`, `info`), `RobotSummary`, `RobotInfo`, `fetchRobotStatus` from Connection (`@xrpcode/core`).
+- `boardIdFor(info)`, `BoardId` from Robot setup (`web/src/robot-setup/board.ts`).
+- `SERVICE_VERSION` from XRP local (`web/src/xrp-local/install.ts`).
 - `ThumbnailContext` from Connection (`web/src/connection/react.tsx`): the context Connection's `RobotCard` reads to show a picture (see "Changes requested in other modules").
 - `CurrentRobot`, `useTheme()` from Site.
-- `paths.data_dir()` from App shell.
 - External: `three`, `@react-three/fiber`, `@react-three/drei` (`OrbitControls`, `TransformControls`, `Html`, `useGLTF`), three's `GLTFLoader`, `GLTFExporter`, `ThreeMFLoader`, `STLLoader`, `OBJLoader`, `@gltf-transform/core` + `functions` + `extensions`, `meshoptimizer`. Build script only (dev dependencies): `fflate` (unzip 3MF), `fast-xml-parser`, `@gltf-transform/core` `NodeIO`, `playwright` (for `--preview`).
 
 ## Implementations
@@ -63,17 +61,17 @@ Tests: `tests/web/twin/*.test.ts(x)`, `tests/app/twin/test_*.py`.
 - `board-map.json`: connector positions on the board, in the `board` node's local coordinates (that is, the coordinates of SparkFun's board GLB):
   ```json
   {"version": 1, "source": "SparkFun_XRP_Controller.kicad_pcb v20", "boards": {
-    "nonbeta": {"connectors": [
+    "xrp-2350": {"connectors": [
       {"id": "motor_l", "ref": "J16", "label": "Motor L", "kind": "motor", "motorIndex": 1,
        "pins": ["GPIO30/ENCODER_LA", "GPIO31/ENCODER_LB", "MOTOR_L_OUT+", "MOTOR_L_OUT-"],
        "position": [-0.0292, 0.0062, -0.0143], "normal": [0, 1, 0]}
     ]},
-    "beta": {"connectors": []}
+    "xrp-beta": {"connectors": []}
   }}
   ```
   - `kind`: `"motor" | "servo" | "rangefinder" | "line" | "qwiic" | "io" | "power" | "button" | "led"`. Motor connectors carry `motorIndex` (1 = left, 2 = right, 3, 4, as `EncodedMotor.get_default_encoded_motor(index)`); servo connectors carry `servoIndex` (1–4, as `Servo.get_default_servo(index)`).
   - `pins`: display only, taken from the PCB nets of the connector's pads (see step 4 below).
-  - Only the current controller (`nonbeta`) has a model. The beta board is shown with the same model and the subset of connectors it has (an approximation; noted in `CREDITS.md`).
+  - Keys are Robot setup's board ids. Only the current controller (`xrp-2350`) has a model. The beta board (`xrp-beta`) is shown with the same model and the subset of connectors it has (an approximation; noted in `CREDITS.md`). `xrp-nano` has no entry.
 - `xrp-motor.glb`, `n20.glb`: one motor each, origin at the shaft base, shaft along +X, with an empty node `connector` where the wire starts. Generated shapes (no open motor model exists).
 - `CREDITS.md`: attribution for every source file used (see step 7).
 
@@ -97,7 +95,7 @@ Tests: `tests/web/twin/*.test.ts(x)`, `tests/app/twin/test_*.py`.
 
 ### web/scripts/twin-assets/connectors.json
 
-- An array of `{"ref", "id", "label", "kind", "motorIndex"?, "servoIndex"?, "boards": ["nonbeta", "beta"?]}`. The table, read from `SparkFun_XRP_Controller.kicad_pcb` (v20) pad nets:
+- An array of `{"ref", "id", "label", "kind", "motorIndex"?, "servoIndex"?, "boards": ["xrp-2350", "xrp-beta"?]}` (board ids). The table, read from `SparkFun_XRP_Controller.kicad_pcb` (v20) pad nets:
 
   | ref | id | label | kind | index | beta |
   |---|---|---|---|---|---|
@@ -164,7 +162,7 @@ Tests: `tests/web/twin/*.test.ts(x)`, `tests/app/twin/test_*.py`.
 ### web/src/twin/board-map.ts
 
 - `loadBoardMap(): Promise<BoardMap>` (fetches `/models/xrp/board-map.json` once, cached).
-- `connectorsFor(map, kind: "beta" | "nonbeta"): Connector[]`; the board kind comes from Coding Panel's rule (`boardKind(info)`, duplicated here as a one-line check of `info.model` to avoid importing Coding Panel).
+- `connectorsFor(map, boardId: BoardId | null): Connector[]`, with `boardId = boardIdFor(info)` (Robot setup's single board rule). No session info yet → `xrp-2350`. A board without an entry (`xrp-nano`, unknown) → `[]`, and the page shows "No connector map for this board yet" (notes and motors are then unavailable).
 
 ### web/src/twin/DigitalTwin.tsx
 
@@ -213,10 +211,10 @@ Tests: `tests/web/twin/*.test.ts(x)`, `tests/app/twin/test_*.py`.
 
 ### web/src/twin/model-store.ts
 
-- `interface ModelStore { getModel(robotId): Promise<{sha256: string; bytes: Uint8Array} | null>; putModel(robotId, sha256, bytes): Promise<void>; deleteModel(robotId): Promise<void>; getThumbnail(robotId): Promise<Blob | null>; putThumbnail(robotId, blob): Promise<void>; listThumbnails(): Promise<Record<string, string>> }` (`listThumbnails` returns object URLs, or app URLs).
-- `AppModelStore`: uses the app's `/api/twin` (app mode; models are then shared by all browsers on this computer).
-- `IdbModelStore`: IndexedDB database `xrpcode`, stores `twinModels` and `twinThumbnails` (browser mode). Calls `navigator.storage.persist()` once on first save.
-- `modelStoreFor(mode)`.
+- `modelStore` (module singleton) on IndexedDB database `xrpcode`, stores `twinModels` (key robot id → `{sha256, bytes}`) and `twinThumbnails` (key robot id → `Blob`), in every mode:
+  - `getModel(robotId): Promise<{sha256: string; bytes: Uint8Array} | null>`, `putModel(robotId, sha256, bytes): Promise<void>` (verifies the SHA-256, ≤ 20 MB), `deleteModel(robotId): Promise<void>`.
+  - `getThumbnail(robotId): Promise<Blob | null>`, `putThumbnail(robotId, blob): Promise<void>` (≤ 200 KB), `listThumbnails(): Promise<Record<string, string>>` (object URLs; the previous URL of a replaced thumbnail is revoked).
+  - Calls `navigator.storage.persist()` once on first save.
 
 ### web/src/twin/thumbnail.ts
 
@@ -235,19 +233,6 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 - Wi-Fi: configured (yes/no), SSID, connected, IP from `info().wifi`; if connected over Wi-Fi, RSSI from the last `/xrp/status` reply Connection received (`summary.transports.wifi.detail` is the IP; the panel calls `fetchRobotStatus(ip)` **once** when it opens, and on a **Refresh** click).
 - Robot: name, short id, model, firmware, XRPLib version, XRP local service version (with "update available" when it differs from `SERVICE_VERSION`), running.
 - Collapsible; on phones collapsed by default.
-
-### app/xrpcode_app/twin/store.py
-
-- `class TwinStore(root: Path)`: per robot id a folder `root/<robot_id>/` with `model.glb`, `model.sha256`, `thumbnail.webp` (or `.png`).
-  - `get_model(robot_id) -> tuple[str, bytes] | None`, `put_model(robot_id, sha256, data)` (verifies the SHA-256, ≤ 20 MB, atomic), `delete_model(robot_id)`, `get_thumbnail(robot_id) -> tuple[bytes, str] | None` (bytes, media type), `put_thumbnail(robot_id, data, media_type)` (≤ 200 KB), `list_thumbnails() -> list[str]` (robot ids).
-  - Robot ids are validated as 16 hex characters (no path traversal).
-
-### app/xrpcode_app/twin/api.py
-
-- `build_router(store: TwinStore) -> APIRouter`, mounted at `/api/twin`:
-  - `GET /{robot_id}/model` → GLB bytes with header `X-Model-Sha256`, or `404`; `PUT /{robot_id}/model?sha256=` (raw body) → `204`; `DELETE /{robot_id}/model` → `204`.
-  - `GET /{robot_id}/thumbnail` → image (`Cache-Control: no-cache`, `ETag`); `PUT /{robot_id}/thumbnail` (raw body, `Content-Type` image/webp or image/png) → `204`.
-  - `GET /thumbnails` → `{"<robot_id>": "/api/twin/<robot_id>/thumbnail?v=<etag>"}`.
 
 ### Interfaces this module relies on in other modules (already in their specs)
 
@@ -271,7 +256,7 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 
 ### tests/web/twin/model-store.test.ts (fake-indexeddb, mocked fetch)
 
-- `IdbModelStore` put/get/delete for models and thumbnails; `AppModelStore` sends the SHA-256 and maps `404` to `null`.
+- `modelStore` put/get/delete for models and thumbnails; a wrong SHA-256 or a model over 20 MB is refused; `listThumbnails` returns one URL per stored thumbnail and revokes a replaced one.
 
 ### tests/web/twin/digital-twin.test.tsx (React Three Fiber test renderer)
 
@@ -282,8 +267,4 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 - `threemf.mjs`: a two-object 3MF fixture with one component transform gives the right vertex count and a bounding box that includes the transform; `unit="inch"` is scaled to meters.
 - `kicad.mjs`: a fixture `.kicad_pcb` with two footprints returns their references and net names with `{slash}` → `/`.
 - The full script on a fixture tree (tiny board GLB with nodes `J16` and `J8`, a tiny frame and wheel 3MF, a matching `connectors.json`): with `allowUnknownLicense: false` the frame and wheels are proxies; with `true` they come from the 3MF; either way the nodes `board`, `frame`, `wheel_l`, `wheel_r` exist; `board-map.json` positions equal the fixture nodes' bounding-box tops; a `connectors.json` reference missing from the GLB fails the build; the triangle budget is met; two runs give byte-identical output.
-- Against the committed assets (skipped when `web/public/models/xrp/xrp.glb` is absent): node `board` exists, every `nonbeta` connector lies within the board's bounding box, the file is ≤ 3 MB.
-
-### tests/app/twin/test_store.py and test_api.py
-
-- Put/get round trip; a wrong SHA-256 → error; > 20 MB → error; a robot id like `../x` → `400`; `/thumbnails` lists stored thumbnails with versioned URLs.
+- Against the committed assets (skipped when `web/public/models/xrp/xrp.glb` is absent): node `board` exists, every `xrp-2350` connector lies within the board's bounding box, the file is ≤ 3 MB.
