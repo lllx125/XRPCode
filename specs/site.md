@@ -1,19 +1,25 @@
 # Site
 
-The website frame at `xrpcode.cornellcuprobotics.com` (Next.js on Vercel): the project skeleton under `web/`, the root layout, the home page, and the robot page `/(name)-(short id)`, whose **top bar** links to one **subpage per module** (decision 2026-11-20). It also builds the robot-page bundle that robots serve to phones over Wi-Fi.
+The website frame at `xrpcode.cornellcuprobotics.com` (static site on Vercel, built with **Vite + React Router**): the project skeleton under `web/`, the root layout, the home page, and the robot page `/(name)-(short id)`, whose **top bar** links to one **subpage per module** (decision 2026-11-20). It also builds the robot-page bundle that robots serve to phones over Wi-Fi.
 
 The Site contains no feature logic: every subpage renders one component exported by its module. It also owns the cross-cutting UI that XRPWeb has in its navbar: languages (i18n), the Settings dialog, the Help menu and the changelog popup (official parity, issue #20).
 
+Decision (2026-11-20, issue #25): **Vite instead of Next.js**, like XRPWeb, so XRPWeb's Monaco / Pyright / Blockly code and its Vite settings are reused as they are. The site needs no server: robot work runs in the browser or the local app, docs are prerendered to static files, and download links are Vercel redirects.
+
 ## Relevant code
 
-- `LICENSE` (GPL-3.0, repo root; decision 2026-11-20: the site reuses GPL-3.0 code from the official XRPCode)
-- `web/package.json`, `web/next.config.mjs`, `web/tsconfig.json`, `web/vitest.config.ts`, `web/tailwind.config.ts`, `web/postcss.config.mjs`
-- `web/src/app/layout.tsx` (root layout)
-- `web/src/app/page.tsx` (home page `/`)
-- `web/src/app/[slug]/layout.tsx` (robot shell: resolves the robot, top bar)
-- `web/src/app/[slug]/page.tsx` (redirect to the default subpage)
-- `web/src/app/[slug]/code/page.tsx`, `control/page.tsx`, `twin/page.tsx`, `agent/page.tsx`, `connection/page.tsx` (subpages)
-- `web/src/app/not-found.tsx`
+- `LICENSE` (GPL-3.0, repo root; decision 2026-11-20: the site reuses GPL-3.0 code from the official XRPCode / XRPWeb)
+- `web/package.json`, `web/vite.config.ts`, `web/react-router.config.ts`, `web/tsconfig.json`, `web/vitest.config.ts`, `web/src/app.css` (Tailwind 4 entry)
+- `web/vercel.json` (redirects, rewrites, headers; the only hosting config)
+- `web/vite-plugins/vercel-dev.ts` (applies `vercel.json` rules in `vite dev` / `vite preview`)
+- `web/src/app/root.tsx` (root layout and providers)
+- `web/src/app/routes.ts` (route table)
+- `web/src/app/routes/app-providers.tsx` (pathless layout route: robot providers for `/` and `/:slug/*`)
+- `web/src/app/routes/home.tsx` (home page `/`)
+- `web/src/app/routes/robot.tsx` (robot shell `/:slug`: resolves the robot, top bar)
+- `web/src/app/routes/robot-index.tsx` (redirect to the default subpage)
+- `web/src/app/routes/code.tsx`, `control.tsx`, `twin.tsx`, `agent.tsx`, `connection.tsx` (subpages)
+- `web/src/app/routes/not-found.tsx`
 - `web/src/site/RobotContext.tsx` (`RobotContext`, `useCurrentRobot()`)
 - `web/src/site/TopBar.tsx` (robot top bar / phone bottom bar)
 - `web/src/site/RobotPicker.tsx` (several robots match the URL)
@@ -26,9 +32,9 @@ The Site contains no feature logic: every subpage renders one component exported
 - `web/src/site/HelpMenu.tsx` and `web/src/site/ChangelogDialog.tsx` (port of XRPWeb `dialogs/changelog.tsx`)
 - `web/CHANGELOG.md` (release notes shown by the changelog dialog; content is written with releases, not by this spec)
 - `web/src/robot-page/main.tsx` (entry of the robot-page bundle)
-- `web/scripts/build-robot-page.mjs` (esbuild build of the robot-page bundle)
+- `web/vite.robot-page.config.ts` (second Vite build: the robot-page bundle)
 
-Tests: `tests/web/site/*.test.tsx`.
+Tests: `tests/web/site/*.test.ts(x)`.
 
 ## Imports
 
@@ -39,19 +45,34 @@ Tests: `tests/web/site/*.test.tsx`.
 - `<DigitalTwin robot>` and `<TwinThumbnailProvider>` from Digital Twin (`web/src/twin/`).
 - `<AgentChat robot>` from Agent (`web/src/agent/AgentChat.tsx`).
 - `<ControlBridge robot>` and `useControl()` from Control Panel (`web/src/control/ControlBridge.tsx`).
-- `source` from Doc (`web/src/docs/source.ts`, to know whether a docs page exists).
-- External: `i18next@24`, `react-i18next@15`, `i18next-browser-languagedetector@8` (XRPWeb's versions), `react-markdown` (changelog).
-- `/docs` routes are owned by Doc; `/download/[os]` by App shell.
+- `docsPageExists(slug)` from Doc (`web/src/docs/pages.ts`).
+- Doc's route modules (`docs.tsx`, `llms*.ts`, `search.ts`) and prerender list (`docsPrerenderPaths()`); App shell's `/download/*` redirect entries in `vercel.json`.
+- External: `vite@7` (latest 7.x: fumadocs-mdx needs Vite ≥ 7; XRPWeb's Monaco setup relies on esbuild-based `optimizeDeps`, which Vite 8 replaced), `react-router@8` + `@react-router/dev@8` (framework mode), `react@19`, `@tailwindcss/vite@4`, `i18next@24`, `react-i18next@15`, `i18next-browser-languagedetector@8` (XRPWeb's versions), `react-markdown` (changelog), `path-to-regexp` (dev plugin).
 
 ## Implementations
 
 ### web/ project
 
-- Next.js (App Router, latest 15.x), React 19, TypeScript `strict`, Tailwind CSS 4. Package manager `pnpm`.
-- Scripts: `dev`, `build` (runs, in order: `vendor-xrpweb.mjs` (Coding Panel), `prepare-docs.mjs` (Doc), `fetch-xrp-firmware.mjs` and `gen-firmware-manifests.mjs` (Connection), `gen-service-files.mjs` (XRP local), `build-robot-page.mjs`, then `next build`; `predev` / `pretest` run the first two), `test` (Vitest, jsdom), `lint` (ESLint `next/core-web-vitals`), `typecheck`.
+- Vite 7 + React Router 8 framework mode, React 19, TypeScript `strict`, Tailwind CSS 4 (`@tailwindcss/vite`). Package manager `pnpm`.
+- `react-router.config.ts`: `appDirectory: "src/app"`, `ssr: false` (SPA mode: every route renders in the browser), `prerender: ["/", ...docsPrerenderPaths()]` (Doc: docs pages, `llms*.txt`, raw markdown, the search index). The build writes static files to `web/build/client/`, including `__spa-fallback.html` for all other routes.
+- `vite.config.ts`, merging XRPWeb's `vite.config.ts` settings that the reused code needs (copied, with a comment naming the source):
+  - `plugins: [fumadocsMdx(), tailwindcss(), reactRouter(), vercelDev()]`.
+  - `worker: { format: "es" }`; `optimizeDeps: { include: ["vscode-textmate", "vscode-oniguruma"], esbuildOptions: { plugins: [importMetaUrlPlugin] } }` (`@codingame/esbuild-import-meta-url-plugin`); `esbuild.supported["top-level-await"] = true`; `define: { global: "globalThis", "import.meta.env.VITE_SITE_VERSION": <package.json version> }`.
+  - `build.rollupOptions.output.manualChunks`: XRPWeb's `@monaco` chunk rule (ids containing `@codingame`, `monaco-languageclient`, `@typefox/pyright-browser`, `monaco-editor`, `vscode`), plus `blockly`, `three` (Digital Twin) and `fumadocs` chunks, so pages only load what they use.
+  - `resolve.alias`: `@` → `web/src`.
+  - Not copied: XRPWeb's Google proxy, `rollup-plugin-visualizer`, `vite-plugin-static-copy` for flexlayout/gridstack (unused), `devPublicPrefixPlugin` (only needed for XRPWeb's `/public/` URL quirk).
+- Scripts: `dev` (`react-router dev`), `build` (runs, in order: `vendor-xrpweb.mjs` (Coding Panel), `prepare-docs.mjs` (Doc), `fetch-xrp-firmware.mjs` and `gen-firmware-manifests.mjs` (Connection), `gen-service-files.mjs` (XRP local), `vite build -c vite.robot-page.config.ts`, then `react-router build`), `preview` (`vite preview` of `build/client`), `test` (Vitest, jsdom), `lint` (ESLint with `eslint-plugin-react-hooks` and `typescript-eslint`), `typecheck` (`react-router typegen && tsc --noEmit`). `predev` / `pretest` run the first two scripts.
 - Vitest projects: `unit` (default) and `hardware` (Connection's hardware tests).
-- Vercel project root: `web/`. `next.config.mjs`: `output` default (server), `reactStrictMode: true`, and `outputFileTracingIncludes` for `.docs-build/**` (Doc). Its `rewrites()` contain the raw-markdown rule specified by Doc (`specs/doc.md`, "Raw markdown"); its `headers()` contain the robot-page rule below and the `/xrpweb/**` CORS rule from Coding Panel. Bundler: webpack for both `next dev` and `next build` (no `--turbopack`), because the Monaco/VS Code packages reused from XRPWeb rely on `new URL(..., import.meta.url)` workers and assets (see Coding Panel).
+- Vercel: project root `web/`, framework preset "Vite" (or "React Router"), output directory `build/client`. No serverless functions.
 - No server-side state, accounts or databases: everything robot-related runs in the browser or the local app.
+
+### web/vercel.json and web/vite-plugins/vercel-dev.ts
+
+- `vercel.json` holds every hosting rule; each module specifies its own entries and this file collects them:
+  - `redirects`: App shell's `/download/windows` and `/download/macos` (see `specs/app-shell.md`).
+  - `rewrites` (Vercel applies them only when no static file matches): Doc's raw-markdown rule (`specs/doc.md`), then the SPA fallback `{ "source": "/(.*)", "destination": "/__spa-fallback.html" }` last.
+  - `headers`: `/robot-page/(.*)` and `/xrpweb/(.*)` (Coding Panel) → `Access-Control-Allow-Origin: *`, `Cache-Control: public, max-age=300`; Doc's markdown headers; `/assets/(.*)` → `Cache-Control: public, max-age=31536000, immutable` (Vite's hashed files).
+- `vercelDev()`: a Vite plugin (`configureServer` and `configurePreviewServer`) that reads `vercel.json` and applies `redirects`, `rewrites` (except the SPA fallback, which Vite already does) and `headers` with `path-to-regexp`, so `pnpm dev` and `pnpm preview` behave like Vercel. Exports `matchVercelRule(rules, path)` for tests.
 
 ### web/src/site/routes.ts
 
@@ -63,50 +84,63 @@ Tests: `tests/web/site/*.test.tsx`.
   4. `agent` "Agent" (`needsApp: true`)
   5. `connection` "Connection"
 - `DEFAULT_SUBPAGE: SubpageId = "code"`.
-- `RESERVED_PATHS = ["docs", "docs-md", "docs-assets", "download", "robot-page", "xrpweb", "firmware-loader", "api", "_next"]`. A robot whose bare name equals one of these is still reachable by its full slug (static routes win over `[slug]` in Next.js). `ConnectionPanel` always links to the full slug.
+- `RESERVED_PATHS = ["docs", "download", "robot-page", "xrpweb", "firmware-loader", "assets", "llms.mdx", "llms.txt", "llms-full.txt", "docs-index.json", "api"]`. A robot whose bare name equals one of these is still reachable by its full slug (React Router ranks static routes above `:slug`, and static files win on Vercel). `ConnectionPanel` always links to the full slug.
 - `subpageHref(slug, id) -> string`: `"/" + slug + "/" + id`.
 
-### web/src/app/layout.tsx
+### web/src/app/routes.ts
 
-- `<html lang={i18n.language}>` (updated on language change) with `<I18nextProvider i18n>` → `<ThemeProvider>` → `<ConnectionProvider>` → `<TwinThumbnailProvider>` (Digital Twin) → `children`. Connection's provider sits here so connections survive client-side navigation between subpages.
-- Metadata: title "XRPCode", description, icons.
+- React Router route config:
+  - Doc's routes (`docs/*`, `llms.txt`, `llms-full.txt`, `llms.mdx/*`, `docs-index.json`, `api/search`; see `specs/doc.md`), outside the robot providers.
+  - `layout("routes/app-providers.tsx", [index("routes/home.tsx"), route(":slug", "routes/robot.tsx", [index("routes/robot-index.tsx"), route("code", "routes/code.tsx"), route("control", …), route("twin", …), route("agent", …), route("connection", …), route("*", "routes/not-found.tsx")])])`
+  - `route("*", "routes/not-found.tsx")`
 
-### web/src/app/page.tsx
+### web/src/app/root.tsx
 
-- `"use client"`. Renders the site header (logo, **Docs** link to `/docs`, `<HelpMenu>`, Settings gear, theme toggle) and `<AppGate><ConnectionPanel /></AppGate>`.
+- `Layout`: `<html lang={i18n.language} suppressHydrationWarning>` (updated on language change), `<Meta/>`, `<Links/>`, `<Scripts/>`, `<ScrollRestoration/>`; title "XRPCode", description, icons.
+- Providers: `<I18nextProvider i18n>` → `<ThemeProvider>` → fumadocs `<RootProvider>` (`fumadocs-ui/provider/react-router`, `theme={{enabled: false}}`, search dialog from Doc) → `<Outlet/>`.
+- `ErrorBoundary`: 404 → `not-found.tsx`; other errors → message (stack in dev).
+- Prerendered docs pages hydrate with the same root; they never mount the robot providers, so reading the docs makes no local-app probe (no browser local-network prompt).
+
+### web/src/app/routes/app-providers.tsx
+
+- Pathless layout route: `<ConnectionProvider>` → `<TwinThumbnailProvider>` (Digital Twin) → `<Outlet/>`. It stays mounted while navigating between `/` and any robot subpage, so connections survive client-side navigation.
+
+### web/src/app/routes/home.tsx
+
+- Renders the site header (logo, **Docs** link to `/docs`, `<HelpMenu>`, Settings gear, theme toggle) and `<AppGate><ConnectionPanel /></AppGate>`.
 
 ### web/src/site/RobotContext.tsx
 
 - `interface CurrentRobot { slug: string; summary: RobotSummary | null; session: RobotSession | null; state: ConnectionState; robotId: string | null }`.
 - `RobotContext` + `useCurrentRobot(): CurrentRobot` (throws outside the robot shell). Modules' page components receive the same object as their `robot` prop, so they can also be used outside the Site (robot-page bundle, tests).
 
-### web/src/app/[slug]/layout.tsx
+### web/src/app/routes/robot.tsx
 
-- `"use client"`. `const {robots, robot, session, state} = useRobot(params.slug)`.
-- **Several matches** (`robots.length > 1`): render `<RobotPicker robots>` instead of the subpage. Picking one navigates to the same subpage under that robot's full slug (`router.replace`).
+- `const { slug } = useParams()`; `const {robots, robot, session, state} = useRobot(slug)`.
+- **Several matches** (`robots.length > 1`): render `<RobotPicker robots>` instead of the `<Outlet/>`. Picking one navigates to the same subpage under that robot's full slug (`navigate(..., { replace: true })`).
 - **No match and not connected**: the subpage still renders (Code can work on the local workspace, Twin and Agent need only the robot id when known), and a banner under the top bar shows `<ConnectPrompt slug>` collapsed to one line ("Not connected — Connect"), expandable.
-- Provides `RobotContext` with `{slug, summary: robot, session, state, robotId: robot?.id ?? null}` and renders `<ControlBridge robot>` (Control Panel) around `<TopBar>` + `children`, so keyboard/gamepad driving works on every subpage.
-- When the robot's name changes (rename in the Connection tab), the URL is updated with `router.replace` to the new slug, keeping the subpage.
+- Provides `RobotContext` with `{slug, summary: robot, session, state, robotId: robot?.id ?? null}` and renders `<ControlBridge robot>` (Control Panel) around `<TopBar>` + `<Outlet/>`, so keyboard/gamepad driving works on every subpage.
+- When the robot's name changes (rename in the Connection tab), the URL is updated with `navigate(newPath, { replace: true })`, keeping the subpage.
 
-### web/src/app/[slug]/page.tsx
+### web/src/app/routes/robot-index.tsx
 
-- Server component: `redirect(subpageHref(params.slug, DEFAULT_SUBPAGE))`.
+- `<Navigate to={subpageHref(slug, DEFAULT_SUBPAGE)} replace />`.
 
-### Subpage files
+### Subpage route modules
 
-- Each is a client component of one line, e.g. `code/page.tsx`: `export default function Page() { return <CodingPanel robot={useCurrentRobot()} /> }`.
-- `agent/page.tsx`: when `useConnection().mode !== "app"`, shows "The agent needs the XRPCode app" with the AppGate actions instead of `<AgentChat>`.
-- `connection/page.tsx`: `<ConnectionTab robotId>` when `robotId` is known, else `<ConnectPrompt slug>`.
-- Unknown subpages (`/[slug]/foo`) → `not-found.tsx`.
+- Each default-exports a one-line component, e.g. `code.tsx`: `export default function Code() { return <CodingPanel robot={useCurrentRobot()} /> }`. Heavy modules are code-split by route (React Router lazy-loads each route module), so Monaco only loads on `/code` and three.js only on `/twin`.
+- `agent.tsx`: when `useConnection().mode !== "app"`, shows "The agent needs the XRPCode app" with the AppGate actions instead of `<AgentChat>`.
+- `connection.tsx`: `<ConnectionTab robotId>` when `robotId` is known, else `<ConnectPrompt slug>`.
+- Unknown subpages (`/:slug/foo`) → `not-found.tsx`.
 
 ### web/src/site/TopBar.tsx
 
 - `<TopBar robot: CurrentRobot>`:
   - Left: XRPCode logo (link to `/`), robot name and short id, a status chip: transport badge (USB / Wi-Fi / Bluetooth) and state (`connected`, `running`, `switching`, `disconnected`).
-  - Center: one link per entry of `SUBPAGES`, the current one highlighted (`usePathname`). Entries with `needsApp` show a small lock icon outside app mode but stay clickable.
+  - Center: one `<NavLink>` per entry of `SUBPAGES`, the current one highlighted (`isActive`). Entries with `needsApp` show a small lock icon outside app mode but stay clickable.
   - Right: a **gamepad icon** while `useControl().listening` (XRPWeb shows the same indicator while a program reads the gamepad; tooltip = gamepad name or "Keyboard"); **Stop** button, visible while `session.running`; calls `session.stop()` (always reachable, whatever subpage is open); **Help** menu (`<HelpMenu>`); **Settings** (gear, `<SettingsDialog>`); theme toggle.
 - Below 640 px width the subpage links move to a fixed bottom tab bar (icons + labels); the robot name and Stop stay in the top bar.
-- Subpages are switched with `<Link>` (client navigation), so module state that lives in providers above the page (connections, Coding Panel's open editors, see Coding Panel) is kept.
+- Subpages are switched with client navigation, so module state that lives in providers above the page (connections, Coding Panel's open editors, see Coding Panel) is kept.
 
 ### web/src/site/RobotPicker.tsx
 
@@ -133,9 +167,9 @@ Tests: `tests/web/site/*.test.tsx`.
   5. **XRPCode docs** → `/docs` (ours)
   6. `bugs-submission` → `https://github.com/lllx125/XRPCode/issues` (bugs in this IDE are ours, not the official forum's)
   7. `changeLog` → opens `<ChangelogDialog>` (same tab)
-  8. `privacyPolicy` → `/docs/privacy` if that docs page exists (checked at build time via `source.getPage(["privacy"])`), otherwise the entry is hidden (XRPWeb's link is the official site's policy, which does not describe this site).
-- `<ChangelogDialog>`: fetches `/CHANGELOG.md` (`web/CHANGELOG.md` copied to `public/` at build) and renders it with `react-markdown`; links open in a new tab.
-- **Popup on a new version** (XRPWeb shows the changelog on first visit after an update): on the first page load where `process.env.NEXT_PUBLIC_SITE_VERSION` (from `web/package.json` `version`) differs from `localStorage["xrpcode.seenVersion"]`, open the dialog once and store the version. Not shown when the changelog is empty, and not on the very first visit (no stored version → just store it).
+  8. `privacyPolicy` → `/docs/privacy` if that docs page exists (`docsPageExists("privacy")`, a build-time list from Doc), otherwise the entry is hidden (XRPWeb's link is the official site's policy, which does not describe this site).
+- `<ChangelogDialog>`: imports `web/CHANGELOG.md` as text (`?raw`) and renders it with `react-markdown`; links open in a new tab.
+- **Popup on a new version** (XRPWeb shows the changelog on first visit after an update): on the first page load where `import.meta.env.VITE_SITE_VERSION` (from `web/package.json` `version`) differs from `localStorage["xrpcode.seenVersion"]`, open the dialog once and store the version. Not shown when the changelog is empty, and not on the very first visit (no stored version → just store it).
 
 ### web/src/site/theme.tsx
 
@@ -145,24 +179,29 @@ Tests: `tests/web/site/*.test.tsx`.
 
 The robot serves a bootstrap page that loads this bundle from `https://xrpcode.cornellcuprobotics.com/robot-page/v1/robot-page.js` (see XRP local, `page.py`). Phones use it over Wi-Fi without the app.
 
-- `web/src/robot-page/main.tsx`: mounts into `#root` a reduced shell: `<ThemeProvider><ConnectionProvider>` (Connection detects `window.__XRP_ROBOT__` and runs in `robotPage` mode), connects to the robot automatically (`useConnection().connect` for the single robot), then shows the same `<TopBar>` with hash routing (`#/control`, `#/connection`) instead of Next.js routes.
+- `web/src/robot-page/main.tsx`: mounts into `#root` a reduced shell: `<I18nextProvider><ThemeProvider><ConnectionProvider>` (Connection detects `window.__XRP_ROBOT__` and runs in `robotPage` mode), connects to the robot automatically (`useConnection().connect` for the single robot), then a `createHashRouter` (React Router library mode) with the routes `#/control` (default) and `#/connection`, rendering the same `<TopBar>`, `<ControlBridge>` and subpage components.
 - Included subpages: **Control** (default) and **Connection** only. Code is not included: people are not expected to code on a phone (decision 2026-11-20, issue #23); the Control Panel's file dropdown runs existing programs. Twin and Agent are not included (Agent needs the app; Twin's 3D libraries are large).
 - i18n, Settings and Help are included (same components).
-- `web/scripts/build-robot-page.mjs`: esbuild, `bundle`, `minify`, target `es2020`, output `web/public/robot-page/v1/robot-page.js` and `.css` (Tailwind build). The `v1` path segment changes only when `robotPageVersion` changes in XRP local, so robots with an older service keep loading a compatible bundle.
-- `public/robot-page/**` is served with `Access-Control-Allow-Origin: *` and `Cache-Control: public, max-age=300` (set in `next.config.mjs` `headers()`).
+- `web/vite.robot-page.config.ts`: Vite library build (`build.lib = { entry: "src/robot-page/main.tsx", formats: ["es"], fileName: () => "robot-page.js" }`, `cssFileName: "robot-page"`), `minify: true`, target `es2020`, everything bundled into one file (`inlineDynamicImports`), output `web/public/robot-page/v1/` (`robot-page.js`, `robot-page.css`), run before `react-router build` so the files are copied into `build/client`. The `v1` path segment changes only when `robotPageVersion` changes in XRP local, so robots with an older service keep loading a compatible bundle.
+- `/robot-page/**` is served with `Access-Control-Allow-Origin: *` and `Cache-Control: public, max-age=300` (`vercel.json` headers, above).
 
 ## Tests
 
 ### tests/web/site/routes.test.ts
 
 - `subpageHref("alice-0c85e", "code") === "/alice-0c85e/code"`; `SUBPAGES` order and `DEFAULT_SUBPAGE`.
+- With `createRoutesStub` (React Router testing) and the real route table: `/docs/x` reaches Doc's route, not `:slug`; `/alice-0c85e` redirects to `/alice-0c85e/code`; `/alice-0c85e/foo` and `/a/b/c` render not-found.
 
-### tests/web/site/robot-layout.test.tsx (React Testing Library, mocked `useRobot` and `next/navigation`)
+### tests/web/site/vercel-config.test.ts
+
+- `vercel.json` is valid; with `matchVercelRule`: `/download/windows` redirects (302) to App shell's URL; Doc's raw-markdown rewrite maps `/docs/a/b.md` → Doc's target; the SPA fallback is the last rewrite; `/robot-page/v1/robot-page.js` and `/xrpweb/x` get the CORS header.
+
+### tests/web/site/robot-layout.test.tsx (React Testing Library, mocked `useRobot`, `createRoutesStub`)
 
 - One match: renders the top bar and the subpage; `useCurrentRobot()` inside it returns the robot.
-- Two matches: renders the picker, not the subpage; picking calls `router.replace` with the full slug and the same subpage.
+- Two matches: renders the picker, not the subpage; picking navigates (replace) to the full slug and the same subpage.
 - No match: renders the subpage and the "Not connected" banner.
-- A rename (summary name changes) calls `router.replace` with the new slug.
+- A rename (summary name changes) navigates (replace) to the new slug.
 
 ### tests/web/site/topbar.test.tsx
 
@@ -178,5 +217,5 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 
 ### tests/web/site/help-settings.test.tsx
 
-- The Help menu lists the entries in order with the URLs above; Privacy is hidden when the docs page does not exist (mocked `source`). Settings saves language and theme.
+- The Help menu lists the entries in order with the URLs above; Privacy is hidden when the docs page does not exist (mocked `docsPageExists`). Settings saves language and theme.
 - Changelog popup: stored version differs → opens once and stores the new version; no stored version → stores it without opening; empty changelog → never opens.

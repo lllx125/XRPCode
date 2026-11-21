@@ -54,7 +54,7 @@ Tests: `tests/app/agent/test_*.py`, `tests/web/agent/*.test.tsx`.
 - Connection (app side): `ConnectionManager.summaries()`, `.session(robot_id)`, `.add_listener()`; `RobotSession` (`info`, `refresh_info`, `exec`, `run`, `stop`, `list_dir`, `read_file`, `write_file`, `on_console`, `running`); `RobotBusyError`, `ConnectionError`; `parse_slug`, `is_valid_name` from `identity.py`; the `resolveSlug` rules (`specs/connection.md` → `identity.ts`).
 - Coding Panel (app side): `WorkspaceManager.workspace(robot_id)`, `Workspace.status`, `.pull`, `.upload`, `WorkspaceManager.path(robot_id)`.
 - Digital Twin: the `/lib/xrpcode/twin.json` format (`specs/digital-twin.md` → `twin-file.ts`), read as a file.
-- Doc: `/docs/<page>.md`, `/llms.txt`, `/api/search?query=` on the website (`specs/doc.md`).
+- Doc: `/docs/<page>.md`, `/llms.txt`, `/docs-index.json` on the website (`specs/doc.md`).
 - App shell: `paths.data_dir()`, `paths.config_dir()`, `Settings`, `create_app` mounts `build_router` at `/api/agent` and `build_mcp_app` at `/mcp`; the `/mcp` security rule (`specs/app-shell.md` → `security.py`).
 - Website: `useConnection()` (`mode`) from Connection, `CurrentRobot` from Site, `APP_BASE_URL`.
 - External: `mcp>=2.3,<3` (`mcp.server.mcpserver.MCPServer`), `claude-agent-sdk>=0.2.186` (bundles the Claude Code CLI), `keyring`, `httpx`; the user's installed `codex` CLI (≥ 0.150; the app-server protocol is checked against `codex app-server generate-json-schema`).
@@ -78,7 +78,7 @@ Tests: `tests/app/agent/test_*.py`, `tests/web/agent/*.test.tsx`.
 - `DocsClient(base="https://xrpcode.cornellcuprobotics.com", client: httpx.AsyncClient)`, in-memory cache 10 minutes per URL, timeout 10 s.
   - `index() -> str`: `GET /llms.txt`.
   - `read(path: str) -> str`: accepts `connection/index`, `/docs/connection`, `/docs/connection.md`, or a full URL on the site; fetches `/docs/<path>.md`; strips `#anchor`.
-  - `search(query: str, limit: int = 8) -> list[{title, url, snippet}]`: `GET /api/search?query=`; `url` converted to the `.md` form.
+  - `search(query: str, limit: int = 8) -> list[{title, url, snippet}]`: downloads `GET /docs-index.json` (cached like other URLs) and searches it locally (the site is static, there is no search endpoint). Query split into lowercase words; score per page = Σ over words of 5 × hits in `title` + 3 × hits in `headings` + 1 × hits in `text` (case-insensitive substring counts); pages with score 0 dropped; sorted by score, then title. `snippet` = up to 200 characters of `text` around the first hit of the first matching word (whitespace collapsed). `url` is the entry's `.md` URL.
 
 ### app/xrpcode_app/agent/tools.py
 
@@ -270,6 +270,10 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 ### tests/app/agent/test_robots.py
 
 - `resolve_robot` with one connected robot and `None`; with two → error listing both; by id, slug, bare name; ambiguous name → error.
+
+### tests/app/agent/test_docs_client.py (`httpx.MockTransport`)
+
+- `search` on a fixture `docs-index.json`: a title hit outranks a body-only hit; score-0 pages are dropped; `limit` is respected; the snippet contains the hit and is ≤ 200 characters; the index is fetched once within the cache window. `read("connection/index")`, `read("/docs/connection")` and a full URL all fetch `/docs/connection.md`.
 
 ### tests/app/agent/test_tools.py (Connection's FakeRobot, a `tmp_path` workspace, mocked `DocsClient`)
 

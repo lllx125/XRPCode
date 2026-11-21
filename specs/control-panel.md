@@ -131,7 +131,7 @@ The file format of `/control_panel.json`.
 
 Official parity: in XRPWeb, a running gamepad program can be driven with the keyboard or a physical gamepad from anywhere in the IDE (e.g. right after pressing Run in the editor). Here the same works on every robot subpage.
 
-- `<ControlBridge robot: CurrentRobot>{children}</ControlBridge>`: mounted by Site around the robot subpages (`[slug]/layout.tsx`) and by the robot-page bundle. For the current session it owns one `InputState`, attaches the keyboard (default keys; the layout's `keys` once the Control Panel has loaded a layout) and physical gamepads, and one `ControlSender`. Disposes them when the session changes.
+- `<ControlBridge robot: CurrentRobot>{children}</ControlBridge>`: mounted by Site around the robot subpages (`routes/robot.tsx`) and by the robot-page bundle. For the current session it owns one `InputState`, attaches the keyboard (default keys; the layout's `keys` once the Control Panel has loaded a layout) and physical gamepads, and one `ControlSender`. Disposes them when the session changes.
 - `useControl(): {state: InputState; listening: boolean; gamepadName: string | null; setLayoutKeys(keys)}`: used by `<ControlPanel>` (adds the touch source to the same `InputState`) and by Site's top bar (a gamepad icon while listening, as XRPWeb shows).
 - Keys typed into an editor, input or contenteditable are never used for driving (`keyboard.ts` rule), so the Code subpage stays usable while a program listens.
 

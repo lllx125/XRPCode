@@ -13,7 +13,7 @@ It runs in three places:
 
 | Host | Language | What it does |
 |---|---|---|
-| Website (`xrpcode.cornellcuprobotics.com`, Vercel) | TypeScript, Next.js + React | UI; talks to the local app if present, otherwise opens USB/Bluetooth directly with Web Serial / Web Bluetooth |
+| Website (`xrpcode.cornellcuprobotics.com`, Vercel) | TypeScript, React (Vite + React Router) | UI; talks to the local app if present, otherwise opens USB/Bluetooth directly with Web Serial / Web Bluetooth |
 | Robot-hosted page (`http://<robot>/`) | Same TypeScript code, loaded by the robot's bootstrap page | Wi-Fi console to the robot it was served from (phones, browsers without the app) |
 | Local app (Windows/macOS) | Python | Owns all connections when installed; serves the browser over `http://127.0.0.1:47823` |
 
@@ -440,7 +440,7 @@ Browser-only connection management, used when the app is not available.
 - Robot-page mode: shows only this robot (Wi-Fi row) and connects to it immediately on click.
 - Clicking a card:
   - Calls `connect(summary)` (app mode lets the app choose the best transport; browser mode uses the card's row).
-  - Then `router.push("/" + formatSlug(name, shortId))`.
+  - Then `navigate("/" + formatSlug(name, shortId))` (React Router).
   - If the connection is refused with `RobotBusyError`, shows "Controlled by another device" with **Take over**, which retries with takeover (Wi-Fi only).
 - After connecting, if `info().svc` is null or `info().wifi.configured` is false, and Wi-Fi setup was not dismissed for this robot id (`localStorage["xrpcode.wifiSetupDismissed"]` set), opens `<WifiSetupDialog>`.
 
@@ -467,7 +467,7 @@ Browser-only connection management, used when the app is not available.
 
 Official parity: XRPWeb's update prompt, library update, firmware install wizard, firmware loader, restart, BOOTSEL entry, and the power-switch / low-battery checks before Run. Code is ported from XRPWeb (files named above); behavior below is what we keep.
 
-- **Release content**: `web/scripts/fetch-xrp-firmware.mjs` (run by `pnpm build` before `next build`) downloads the source tarball of the latest release of `Open-STEM/XRP_Firmware` (GitHub API `releases/latest`; tag recorded in `web/public/firmware-loader/RELEASE`), extracts its `boards/` folder into `web/public/firmware-loader/boards/` (not committed), and copies XRPWeb's `public/firmware-loader/index.json`, `wizard-assets.json` and `images/` once into `web/public/firmware-loader/` (committed). Then `gen-firmware-manifests.mjs` writes each `boards/XRPLib/<version>/files.json`. The layout is the official `boards/spec.md`. The same pipeline as XRPWeb's `deploy.yml`, so we always ship the newest official XRPLib and MicroPython.
+- **Release content**: `web/scripts/fetch-xrp-firmware.mjs` (run by `pnpm build` before `react-router build`) downloads the source tarball of the latest release of `Open-STEM/XRP_Firmware` (GitHub API `releases/latest`; tag recorded in `web/public/firmware-loader/RELEASE`), extracts its `boards/` folder into `web/public/firmware-loader/boards/` (not committed), and copies XRPWeb's `public/firmware-loader/index.json`, `wizard-assets.json` and `images/` once into `web/public/firmware-loader/` (committed). Then `gen-firmware-manifests.mjs` writes each `boards/XRPLib/<version>/files.json`. The layout is the official `boards/spec.md`. The same pipeline as XRPWeb's `deploy.yml`, so we always ship the newest official XRPLib and MicroPython.
 - `board.ts` — `boardIdFor(info: RobotInfo): "xrp-2350" | "xrp-beta" | "xrp-nano" | null`: from `info.model` (`"RP2350"` → `xrp-2350`; `"Pico W"` / RP2040 XRP → `xrp-beta`; NanoXRP → `xrp-nano`), same rules as XRPWeb `getBoardId`.
 - `updates.ts`
   - `latestVersions(boardId) -> Promise<{micropython: string; xrplib: string; projectDir: string}>`: reads the board's `micropython/project.json` and resolves it with `resolveInstall` (firmware-loader.ts).

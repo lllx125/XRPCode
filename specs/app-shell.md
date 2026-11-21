@@ -20,7 +20,7 @@ v1 ships **unsigned** (decision 2026-11-20, issue #4). Windows SmartScreen and m
 - `app/packaging/xrpcode.spec` (PyInstaller spec; macOS `Info.plist` with the URL scheme)
 - `app/packaging/build_windows.ps1`, `app/packaging/build_macos.sh`, `app/packaging/installer.iss` (Inno Setup script for Windows)
 - `.github/workflows/app-release.yml` (builds and publishes releases)
-- `web/src/app/download/[os]/route.ts` (website route `/download/windows` and `/download/macos`)
+- `web/vercel.json` entries `/download/windows` and `/download/macos` (file owned by Site; entries specified here)
 
 Tests: `tests/app/shell/test_*.py`, `tests/web/download.test.ts`.
 
@@ -120,11 +120,12 @@ The local server accepts requests only from the XRPCode website (any local progr
 - `xrpcode.spec`: one-folder build (`onedir`, faster start than one-file), windowed (no console), name `XRPCode`, icon, `argv_emulation=True` on macOS, bundle id `edu.cornell.cuprobotics.xrpcode`, `NSBluetoothAlwaysUsageDescription` = "XRPCode uses Bluetooth to connect to your XRP robots.", `NSLocalNetworkUsageDescription` = "XRPCode connects to XRP robots on your local network." Includes package data of Connection, XRP local (`xrp_local/service/`) and Agent.
 - `build_windows.ps1`: runs `scripts/sync_service_files.py`, PyInstaller, then Inno Setup (`installer.iss`) → `XRPCode-Setup-<version>.exe`. The installer is per-user (no admin), creates a Start-menu entry, registers the URL scheme, and offers "Start XRPCode".
 - `build_macos.sh`: PyInstaller → `XRPCode.app`, then `hdiutil create` → `XRPCode-<version>.dmg` (universal2 Python build when available, else arm64 and x86_64 separately).
-- `.github/workflows/app-release.yml`: on a tag `app-v*`, builds on `windows-latest` and `macos-latest`, runs `pytest tests/app -m "not hardware"`, uploads the installer and dmg to the GitHub release for that tag.
+- `.github/workflows/app-release.yml`: on a tag `app-v*`, builds on `windows-latest` and `macos-latest`, runs `pytest tests/app -m "not hardware"`, uploads the installer and dmg to the GitHub release for that tag, plus copies under fixed names `XRPCode-Setup.exe` and `XRPCode.dmg` (so the website can link to the latest release without an API call). Only app releases are published as GitHub releases, so "latest" is always the newest app.
 
-### web/src/app/download/[os]/route.ts
+### Download links (`web/vercel.json` redirects)
 
-- `GET /download/windows` and `/download/macos`: fetches the latest release from the GitHub API (cached 10 minutes with `next: {revalidate: 600}`) and redirects (`302`) to the asset whose name ends with `.exe` / `.dmg`. If none is found, redirects to the releases page. Any other `os` → `404`.
+- `{ "source": "/download/windows", "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/XRPCode-Setup.exe", "permanent": false }` and `{ "source": "/download/macos", "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/XRPCode.dmg", "permanent": false }` (`302`; GitHub redirects to the newest release's asset). Before the first release, GitHub answers 404; the AppGate's download buttons also link to the releases page as a fallback ("All releases").
+- Any other `/download/<x>` reaches the SPA fallback → not-found.
 
 ## Tests
 
@@ -155,7 +156,8 @@ The local server accepts requests only from the XRPCode website (any local progr
 
 ### tests/web/download.test.ts
 
-- With mocked `fetch`: `/download/windows` redirects to the `.exe` asset, `/download/macos` to the `.dmg`; a release without assets redirects to the releases page; `/download/linux` → `404`.
+- With Site's `matchVercelRule`: `/download/windows` and `/download/macos` redirect (302) to the fixed-name latest-release URLs; `/download/linux` matches no redirect.
+- `app-release.yml` (parsed as YAML) uploads both versioned and fixed-name assets.
 
 ### Manual checks (before each release)
 

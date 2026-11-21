@@ -67,7 +67,7 @@ Tests: `tests/web/coding/*.test.ts(x)`, `tests/e2e/coding-editor.spec.ts`, `test
 - `ConnectionManager.session(robot_id)`, `ConnectionManager.add_listener` and `ConnectionManager.summaries()` from Connection (app side).
 - `CurrentRobot` from Site (`robot` prop), `useTheme()`, `i18n` (the i18next instance) and `useTranslation()` from Site (`web/src/site/i18n.ts`).
 - `paths.workspaces_dir()` from App shell.
-- External (versions pinned to XRPWeb's lockfile): `monaco-editor` = `npm:@codingame/monaco-vscode-editor-api@11.1.2` and the `@codingame/monaco-vscode-*` 11.1.2 packages XRPWeb uses, `monaco-languageclient@9.1.0`, `@typefox/pyright-browser@1.1.299`, `blockly@12.3.0`, `react-blockly@9.0.0`, `@blockly/field-colour@6.0.4`, `jszip@3.10.1`, `@xterm/xterm`.
+- External (versions pinned to XRPWeb's lockfile): `monaco-editor` = `npm:@codingame/monaco-vscode-editor-api@11.1.2` and the `@codingame/monaco-vscode-*` 11.1.2 packages XRPWeb uses, `monaco-languageclient@9.1.0`, `@typefox/pyright-browser@1.1.299`, `blockly@12.3.0`, `@blockly/field-colour@6.0.4`, `jszip@3.10.1`, `@xterm/xterm`.
 
 ## Implementations
 
@@ -88,7 +88,7 @@ Tests: `tests/web/coding/*.test.ts(x)`, `tests/e2e/coding-editor.spec.ts`, `test
   - `'@/utils/i18n'` → `'@/site/i18n'`.
   - Nothing else is changed. Each vendored file gets a first line `// Vendored from Open-STEM/XRPWeb <commit> <original path> (GPL-3.0). Do not edit; see web/scripts/vendor-xrpweb.mjs.`
 - Writes `web/src/vendor/xrpweb/SOURCE` (repo, commit, file list).
-- `xrpwebAssetUrl(path: string): string`: XRPWeb's public asset URLs are origin-relative (`/plugins/x/blocks.js`, `drivers/qwiic_i2c/package.json`). An `http(s)://` URL is returned unchanged; otherwise the leading `/` is removed and the path is resolved against `SITE_ORIGIN + "/xrpweb/"` (`SITE_ORIGIN` = `window.location.origin`). `next.config.mjs` serves `/xrpweb/**` with `Access-Control-Allow-Origin: *` (rule specified here, owned by Site).
+- `xrpwebAssetUrl(path: string): string`: XRPWeb's public asset URLs are origin-relative (`/plugins/x/blocks.js`, `drivers/qwiic_i2c/package.json`). An `http(s)://` URL is returned unchanged; otherwise the leading `/` is removed and the path is resolved against `SITE_ORIGIN + "/xrpweb/"` (`SITE_ORIGIN` = `window.location.origin`). `vercel.json` serves `/xrpweb/**` with `Access-Control-Allow-Origin: *` (header entry specified here, file owned by Site).
 
 ### web/src/coding/blocks-format.ts
 
@@ -116,14 +116,14 @@ Port of XRPWeb `PluginMgr` (logic unchanged, our glue).
     - Each step is skipped when already applied (XRPWeb checks whether the block is already in the category).
     3. Read `/lib/plugins/plugins.json` (`{plugins: [{friendly_name, blocks_url, script_url}]}`) with `session.readFile`; missing file → no plugins. For each plugin not applied yet: ensure the "3rd Party" category (after Gamepad), add a sub-category `friendly_name` with the blocks from `blocks_url`, load `script_url`.
   - Toolbox changes are applied to the vendored `BlocklyConfigs.ToolboxJson` as XRPWeb does, then every open Blockly editor calls `workspace.updateToolbox(getLocalizedToolboxJson())`.
-- `loadPluginScript(url)`: plugin scripts are ES modules importing `blockly/core` and `blockly/python` (XRPWeb resolves them with an import map in `index.html`). Next.js has no import map, so the script text is fetched and the two bare imports are rewritten: `import * as Blockly from 'blockly/core'` → `const Blockly = window.Blockly;`, `import { pythonGenerator } from 'blockly/python'` → `const pythonGenerator = window.BlocklyPython;` (regex on those two specifiers, any quote style; other code untouched); then `import(blobUrl)` of the result. Each URL is loaded once.
+- `loadPluginScript(url)`: plugin scripts are ES modules importing `blockly/core` and `blockly/python` (XRPWeb's `index.html` maps them with an import map to `./assets/blockly-core.js` / `blockly-python.js`, but its build never emits files with those names, so plugin loading only works in XRPWeb's dev server). Instead, the script text is fetched and the two bare imports are rewritten: `import * as Blockly from 'blockly/core'` → `const Blockly = window.Blockly;`, `import { pythonGenerator } from 'blockly/python'` → `const pythonGenerator = window.BlocklyPython;` (regex on those two specifiers, any quote style; other code untouched); then `import(blobUrl)` of the result. Each URL is loaded once.
 - Without a connected robot, Blockly files that use plugin blocks show those blocks as missing (XRPWeb has the same limitation; documented in its source).
 
 ### web/src/coding/BlocklyEditor.tsx
 
 Port of XRPWeb `blockly.tsx`.
 
-- `<BlocklyEditor path text onChange fontSize>`: `react-blockly` `BlocklyWorkspace` with the toolbox from `loadXrpBlockly()`, XRPWeb's workspace options (grid, zoom controls, trashcan, `move: {scrollbars, drag, wheel}`); loads `parseBlocks(text).workspaceJson` with `Blockly.serialization.workspaces.load`; on each workspace change (debounced 300 ms; UI-only events ignored as in XRPWeb) calls `onChange(blocklyToPython(ws))`.
+- `<BlocklyEditor path text onChange fontSize>`: `Blockly.inject(div, options)` in an effect (XRPWeb uses `react-blockly`, a thin wrapper around `inject` whose peer dependency stops at React 18; we call `inject` directly and dispose the workspace on unmount), with the toolbox from `loadXrpBlockly()`, XRPWeb's workspace options (grid, zoom controls, trashcan, `move: {scrollbars, drag, wheel}`); loads `parseBlocks(text).workspaceJson` with `Blockly.serialization.workspaces.load`; on each workspace change (debounced 300 ms; UI-only events ignored as in XRPWeb) calls `onChange(blocklyToPython(ws))`.
 - Keeps the viewport (scroll, scale) per tab when switching tabs (XRPWeb `captureViewport` / `restoreViewport`); first open → `centerAndFit`.
 - Font size: Blockly zoom follows the store's font size as XRPWeb does (`scale = fontSize / 14`).
 
@@ -134,7 +134,7 @@ Port of XRPWeb `blockly.tsx`.
   - Stub bundle URL: `xrpwebAssetUrl("stdlib-source-with-typeshed-pyi.zip")` (XRPWeb uses a URL relative to the page, which is wrong under `/<slug>/code`).
   - XRPLib stubs: `firmwareLoaderUrl("boards/XRPLib/<dir>/xrplib.zip")` for the newest version in `boards/XRPLib/index.json` (XRPWeb `resolveLatestXrplibZipUrl`, kept); missing zip → skipped.
   - The Pyright worker starts once per page load and is shared by all Python tabs.
-- Next.js integration: `PythonEditor` is loaded with `next/dynamic(() => import(...), { ssr: false })`; `next build` / `next dev` use webpack (no Turbopack), which bundles `new Worker(new URL(..., import.meta.url))` and the `.wasm` / CSS assets of the `@codingame` packages. The e2e test below proves the integration; if it cannot be made to work, open a `Bug` issue rather than switching editors silently.
+- Build integration: the site uses Vite with XRPWeb's Monaco-related Vite settings (Site, `vite.config.ts`: `worker.format: "es"`, `optimizeDeps` with `@codingame/esbuild-import-meta-url-plugin`, the `@monaco` chunk), so the `@codingame` packages, their workers and `.wasm` / CSS assets bundle as in XRPWeb. `PythonEditor` is imported only by the `/code` route (code-split). The e2e test below proves it; if it fails, open a `Bug` issue rather than switching editors silently.
 
 ### web/src/coding/PythonEditor.tsx
 
@@ -192,7 +192,7 @@ All operations work on a `FileSource`, so they behave the same on the robot and 
   - **File** (XRPWeb order): New File… (`NewFileDialog`: name, type Python / Blockly, folder), Upload Files… (`UploadFilesDialog`), Export to PC (active tab's file), Save, Save As… (`SaveAsDialog`: folder tree + name), then **Drivers…** (`DriversDialog`), **Back up to ZIP…**, **Restore from ZIP…**.
   - **View**: View Python (Blockly tab: `ViewPythonDialog` shows the generated Python read-only, with Copy), Convert to Python (Blockly tab: writes `<name>.py` with the generated Python next to the `.blocks` file and opens it; the `.blocks` file is kept), Increase Font, Decrease Font.
   - Menu items that need an active tab show XRPWeb's `no-activetab` alert without one.
-- URL query `?open=<robot path>` (used by Control Panel's "Edit layout"): opens that file as a tab on mount (creating an empty tab if the file does not exist yet), then removes the parameter with `router.replace`.
+- URL query `?open=<robot path>` (used by Control Panel's "Edit layout"): read with `useSearchParams()`; opens that file as a tab on mount (creating an empty tab if the file does not exist yet), then removes the parameter (`setSearchParams` with `{ replace: true }`).
 - While `robot.session` is `null` in app mode, files can still be edited and saved locally (Save then only writes locally; Run is disabled with "Connect the robot to run").
 - After connect: `PluginManager.check` once.
 
@@ -354,9 +354,9 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 - At 375 px width (mocked `matchMedia`) the editor is not rendered and the laptop message links to `/<slug>/control`.
 - File menu: New File creates `name.py` / `name.blocks` and opens it; Convert to Python writes the `.py` next to the `.blocks` file; Increase Font raises the store's font size by 1.
 
-### tests/e2e/coding-editor.spec.ts (Playwright against `next build && next start`, no robot)
+### tests/e2e/coding-editor.spec.ts (Playwright against `pnpm build && pnpm preview`, no robot)
 
-- Opening `/test-00000/code` in app-less browser mode with a mocked connection: creating a Python tab and typing `from XRPLib.differential_drive import DifferentialDrive` then `DifferentialDrive.` shows a Pyright completion list containing `get_default_differential_drive`; typing `x: int = "a"` shows a diagnostic. A Blockly tab renders the toolbox with the Drive Train category. (Proves the Monaco/Pyright and Blockly integration in Next.js.)
+- Opening `/test-00000/code` in app-less browser mode with a mocked connection: creating a Python tab and typing `from XRPLib.differential_drive import DifferentialDrive` then `DifferentialDrive.` shows a Pyright completion list containing `get_default_differential_drive`; typing `x: int = "a"` shows a diagnostic. A Blockly tab renders the toolbox with the Drive Train category. (Proves the Monaco/Pyright and Blockly integration in our Vite build.)
 
 ### tests/app/workspace/test_state.py
 

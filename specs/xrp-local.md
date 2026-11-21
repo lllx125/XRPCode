@@ -215,7 +215,7 @@ Decides whether user code is running, without hooks in user programs.
 
 - `html() -> bytes`: a ≤ 2 KB page that:
   - Sets `window.__XRP_ROBOT__ = {"statusPath": "/xrp/status", "consolePath": "/xrp/console", "robotPageVersion": 1}`.
-  - Loads `https://xrpcode.cornellcuprobotics.com/robot-page/v1/robot-page.js` and `.css` (an http page may load https resources).
+  - Loads `https://xrpcode.cornellcuprobotics.com/robot-page/v1/robot-page.css` (`<link rel="stylesheet">`) and `robot-page.js` as `<script type="module" crossorigin src=...>` (the bundle is an ES module; the site sends `Access-Control-Allow-Origin: *` for it; an http page may load https resources).
   - If the script fails to load within 8 s, shows: robot name, IP, and "This page needs internet access to load XRPCode. Connect your phone to a network with internet, or use a laptop with the XRPCode app." (offline bundle: issue #5).
   - Name and short id are inserted server-side, HTML-escaped.
 
