@@ -140,3 +140,16 @@ Basically separate each file with a header 3, and use bullet points for each fun
 ( ### file name - function full signature / class full fields, methods - desired behavior - docs
 )
 ```
+
+## Vercel (website hosting)
+
+The website (`specs/site.md`) is hosted on Vercel. Agent tooling setup follows https://vercel.com/get-started.md (CLI, `vercel` Claude Code plugin with its MCP server `https://mcp.vercel.com`).
+
+- Account / team: `cornellcupbusiness-projects` (Hobby). It also owns the `cornellcuprobotics.com` domain (Vercel DNS) and the unrelated projects `cup-website-2025` and `wali`; never touch those.
+- Project: `xrpcode` (`https://xrpcode.vercel.app`), production domain `xrpcode.cornellcuprobotics.com`.
+- Build settings (from `specs/site.md`): root directory `web/`, framework preset Vite, output directory `build/client`, no serverless functions. All redirects, rewrites and headers live in `web/vercel.json`; never configure them in the dashboard.
+- Until Site's `web/` skeleton exists, production serves a placeholder page deployed by hand from a temp folder (not in the repo). Once `web/` builds, connect the GitHub repo (`vercel git connect`) and set the root directory to `web/`, so pushes to `main` deploy production and other branches get preview URLs.
+- Use bare `vercel` CLI commands (always pass `--scope cornellcupbusiness-projects` if more than one team is listed). Run `vercel link --yes --project xrpcode` inside `web/` before project commands; `.vercel/` is git-ignored.
+- Look up Vercel behavior with `vercel docs search "<topic>"` / `vercel docs inspect <page>` or the plugin's skills instead of guessing.
+- Read-only commands (`vercel ls`, `inspect`, `logs`, `env ls`, `domains ls`, MCP read tools) are fine. Ask the user before anything that changes production or the account: `vercel deploy --prod`, `promote`, `rollback`, `remove`, domain/DNS changes, env var changes, project settings. Preview deploys (`vercel deploy` without `--prod`) are fine.
+- Never commit secrets; Vercel env vars are managed with `vercel env` and pulled to git-ignored `.env.local` files.
