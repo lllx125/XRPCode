@@ -287,6 +287,11 @@ export class BrowserConnectionManager {
    * `info()` matched; on a mismatch the old link stays.
    */
   async connect(summary: RobotSummary, transport: TransportKind, opts: { takeover?: boolean } = {}): Promise<RobotSession> {
+    // Already linked over this transport (e.g. the user went back to the selection page and
+    // clicked the same robot): reuse the session. Reopening a Web Serial port that is still
+    // open throws "port is already open" (bug #61). A closed session has left `links` already.
+    const live = this.links.get(summary.id);
+    if (live && live.kind === transport) return live.session;
     const t = await (this.deps.createTransport ?? this.defaultTransport.bind(this))(summary, transport, opts);
     return this.adopt(t, summary.id, transport, null, summary.transports[transport]?.detail ?? null);
   }

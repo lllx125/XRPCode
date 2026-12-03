@@ -398,6 +398,7 @@ Browser-only connection management, used when the app is not available.
   - `searchUsb(): Promise<RobotSession>` (chooser → open → `info()` → remember).
   - `searchBluetooth(): Promise<RobotSession>`.
   - `connect(summary: RobotSummary, transport: TransportKind, opts?: {takeover?: boolean}): Promise<RobotSession>`: opens the transport (`WebSocketTransport` with `location.host` and `getBrowserClientId()` on the robot page), creates a `ReplRobotSession`, and on USB/Bluetooth calls `info()`. Then remembers the robot.
+    - If this browser already has a live link to `summary.id` over the same `transport`, it returns that session without opening anything (going back to the selection page and clicking the connected robot again must not reopen the port: Web Serial throws "port is already open", bug #61).
   - A later `refreshInfo()` on an adopted session (e.g. after a rename) updates the link's info, re-remembers the robot and emits `changed`, so `list()` shows the new name and Site moves the URL to the new slug (bug #60, 2026-12-03). The manager wraps the session's `refreshInfo` for this when it adopts it.
     - If this browser already has a session to the same robot id, it closes the old one after the new `info()` matches (one active link).
     - On the robot page, polls `fetchRobotStatus` every 5 s while connected; 2 failures in a row → `transport.markLost()`.

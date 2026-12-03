@@ -98,6 +98,16 @@ describe("connect", () => {
     await mgr.closeAll();
   });
 
+  it("reuses the live session when the same robot is connected again over the same transport (#61)", async () => {
+    const create = vi.fn(opened(a));
+    mgr = new BrowserConnectionManager(env(), memoryStorage(), { createTransport: create });
+    const first = await mgr.connect(summaryOf({ id: a.id }), "usb");
+    const again = await mgr.connect(summaryOf({ id: a.id }), "usb");
+    expect(again).toBe(first);
+    expect(create).toHaveBeenCalledTimes(1);
+    await mgr.closeAll();
+  });
+
   it("closes the old session only after the new info() matches", async () => {
     const usb = a;
     const ble = new FakeRobot({ id: a.id, kind: "bluetooth" });
