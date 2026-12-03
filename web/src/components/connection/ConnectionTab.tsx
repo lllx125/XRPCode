@@ -18,7 +18,7 @@ const KIND_ICONS: Record<TransportKind, LucideIcon> = { usb: Usb, wifi: Wifi, bl
 
 export function ConnectionTab({ robotId }: { robotId: string }) {
   const { t } = useTranslation();
-  const { mode, env, robots, sessionFor, switchTransport, refresh, browser } = useConnection();
+  const { mode, env, robots, sessionFor, connect, switchTransport, refresh, browser } = useConnection();
   const robot = robots.find((r) => r.id === robotId) ?? null;
   const session = sessionFor(robotId);
   const [newName, setNewName] = useState("");
@@ -52,7 +52,24 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
     }
   };
 
-  /** Label, enabled flag and reason (tooltip) of one transport button. */
+  /** A Wi-Fi address is known from the robot's info or from its summary (app discovery). */
+  const wifiKnown = !!ip || !!robot?.transports.wifi?.detail;
+
+  /** Why a method cannot be used right now (the hover tooltip of a greyed-out button). */
+  const unavailableReason = (kind: TransportKind): string => {
+    if (kind === "wifi" && !wifiKnown) return t("xrpcode.connection.wifiNotSetUp", "Wi-Fi is not set up");
+    if (mode === "browser" && kind !== "wifi") {
+      return t("xrpcode.connection.notSupported", "{{kind}} isn't supported in this browser", { kind: kind === "usb" ? "USB" : "Bluetooth" });
+    }
+    if (kind === "usb") return t("xrpcode.connection.notWired", "Not connected by wire");
+    if (kind === "bluetooth") return t("xrpcode.connection.notInRange", "Not in Bluetooth range");
+    return t("xrpcode.connection.wifiUnreachable", "Not reachable over Wi-Fi right now");
+  };
+
+  /**
+   * Label, enabled flag, reason (tooltip) and click action of one transport button.
+   * Clicking a method connects or reconnects over it right away (bug #59).
+   */
   const button = (kind: TransportKind): { label: string; enabled: boolean; reason: string; action: () => void } => {
     const names = { usb: "USB", wifi: "Wi-Fi", bluetooth: "Bluetooth" };
     if (mode === "app") {
@@ -60,7 +77,7 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
       return {
         label: names[kind],
         enabled: available,
-        reason: available ? "" : t("xrpcode.connection.notAvailable", "{{kind}} is not available for this robot right now", { kind: names[kind] }),
+        reason: available ? "" : unavailableReason(kind),
         action: () => void run(() => switchTransport(robotId, kind)),
       };
     }
@@ -68,16 +85,25 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
       return {
         label: t("xrpcode.connection.openRobotPage", "Open robot page"),
         enabled: !!ip,
-        reason: ip ? "" : t("xrpcode.connection.noIp", "The robot has no Wi-Fi address yet. Set up Wi-Fi first."),
+        reason: ip ? "" : unavailableReason(kind),
         action: () => ip && browser?.openRobotPage(ip),
       };
     }
     const supported = kind === "usb" ? env.webSerial : env.webBluetooth;
+    // A granted port / device of this robot connects directly; otherwise the chooser opens.
+    const granted = robot?.transports[kind]?.available === true;
     return {
       label: names[kind],
       enabled: supported,
-      reason: supported ? "" : t("xrpcode.connection.notSupported", "{{kind}} isn't supported in this browser", { kind: names[kind] }),
-      action: () => void run(() => (kind === "usb" ? browser!.searchUsb() : browser!.searchBluetooth())),
+      reason: supported ? "" : unavailableReason(kind),
+      action: () =>
+        void run(() =>
+          robot && granted
+            ? connect(robot, { transport: kind })
+            : kind === "usb"
+              ? browser!.searchUsb()
+              : browser!.searchBluetooth(),
+        ),
     };
   };
 
@@ -100,16 +126,19 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
             const b = button(kind);
             const Icon = KIND_ICONS[kind];
             return (
-              <button
-                key={kind}
-                className={"btn " + (current === kind ? "btn-primary" : "btn-secondary")}
-                disabled={!b.enabled}
-                title={b.reason}
-                onClick={b.action}
-              >
-                <Icon aria-hidden className="size-4" />
-                {b.label}
-              </button>
+              // The tooltip sits on a wrapper: browsers show no tooltip for a disabled button,
+              // so the button ignores the pointer and the hover lands on the span.
+              <span key={kind} title={b.reason || undefined} className="inline-flex">
+                <button
+                  className={"btn " + (current === kind ? "btn-primary" : "btn-secondary") + (b.enabled ? "" : " pointer-events-none")}
+                  disabled={!b.enabled}
+                  aria-description={b.reason || undefined}
+                  onClick={b.action}
+                >
+                  <Icon aria-hidden className="size-4" />
+                  {b.label}
+                </button>
+              </span>
             );
           })}
           {mode === "app" && (

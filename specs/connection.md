@@ -455,12 +455,15 @@ Browser-only connection management, used when the app is not available.
 
 - `<ConnectionTab robotId>`: the content of Site's Connection subpage.
   - Shows the current transport, plus one button each for USB, Wi-Fi and Bluetooth.
-  - **App mode**: a button is enabled when that transport is `available` in the robot's summary. Clicking it calls `switchTransport(robotId, kind)`, which pins that transport. The **Automatic** button calls `switchTransport(robotId, null)`.
+  - Clicking a method connects (or reconnects) over it right away (bug #59):
+  - **App mode**: a button is enabled when that transport is `available` in the robot's summary. Clicking it calls `switchTransport(robotId, kind)`, which pins that transport (and reconnects over it). The **Automatic** button calls `switchTransport(robotId, null)`.
   - **Browser mode**:
-    - **USB**: opens the chooser and connects (the old link closes after `info()` matches).
-    - **Bluetooth**: the same, with the Bluetooth chooser.
+    - **USB** / **Bluetooth**: when the robot's summary has that transport `available` (a granted port / device), `connect(robot, {transport: kind})` without a chooser; otherwise the chooser (`searchUsb()` / `searchBluetooth()`) opens and connects (the old link closes after `info()` matches). Disabled only when the browser lacks the API.
     - **Wi-Fi**: enabled when the robot's `info().wifi.ip` is known; labelled "Open robot page" and calls `openRobotPage(ip)`.
-    - Unavailable transports are greyed out with a tooltip explaining why (e.g. "Bluetooth isn't supported in this browser").
+  - Unavailable methods are greyed out with a hover tooltip saying why. The tooltip is on a wrapper `<span title>` and the disabled button has `pointer-events-none` (browsers do not show a disabled button's own `title`). Reasons:
+    - USB: app mode "Not connected by wire"; browser "USB isn't supported in this browser".
+    - Wi-Fi: "Wi-Fi is not set up" when no IP is known (neither `info().wifi.ip` nor the summary's Wi-Fi detail), else (app mode) "Not reachable over Wi-Fi right now".
+    - Bluetooth: app mode "Not in Bluetooth range"; browser "Bluetooth isn't supported in this browser".
   - A pin lasts until the robot disconnects; after a reconnect, the automatic order applies again.
   - Also: **Rename** (a `<form>`: pressing Enter in the name field or clicking Rename submits; XRP local's `setName(session, name)`, then `session.refreshInfo()`; the robot list then has the new name and Site redirects to `/<new-name>-<shortId>/connection`), **Set up Wi-Fi** (opens `<WifiSetupDialog>`), and Robot setup's `<RobotSetupCard>` (versions, updates, restart, firmware loader).
 

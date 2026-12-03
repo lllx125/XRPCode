@@ -160,8 +160,33 @@ describe("ConnectionTab", () => {
     render(<ConnectionTab robotId="bd545c596a4d500a" />);
     const usb = screen.getByRole("button", { name: "USB" }) as HTMLButtonElement;
     expect(usb.disabled).toBe(true);
-    expect(usb.title).toContain("isn't supported");
+    // The tooltip is on the wrapper (browsers show none for a disabled button).
+    expect(usb.parentElement!.title).toContain("isn't supported");
+    expect(usb.className).toContain("pointer-events-none");
     expect((screen.getByRole("button", { name: "Bluetooth" }) as HTMLButtonElement).disabled).toBe(false);
+    // No Wi-Fi address known: "Wi-Fi is not set up".
+    expect(screen.getByRole("button", { name: "Open robot page" }).parentElement!.title).toBe("Wi-Fi is not set up");
+  });
+
+  it("browser mode: a granted transport connects without a chooser, otherwise the chooser opens (#59)", async () => {
+    const r = robot({ transports: { bluetooth: { available: true, detail: "XRP-d500a" } } });
+    conn = base({ env: env({ webSerial: true, webBluetooth: true }), robots: [r] });
+    render(<ConnectionTab robotId="bd545c596a4d500a" />);
+    fireEvent.click(screen.getByRole("button", { name: "Bluetooth" }));
+    await waitFor(() => expect(conn.connect).toHaveBeenCalledWith(r, { transport: "bluetooth" }));
+    expect(conn.browser.searchBluetooth).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "USB" }));
+    await waitFor(() => expect(conn.browser.searchUsb).toHaveBeenCalled());
+  });
+
+  it("app mode: per-method reasons and click switches the transport", async () => {
+    const r = robot({ transports: { usb: { available: true, detail: "COM3" }, wifi: { available: false, detail: "10.0.0.5" } } });
+    conn = base({ mode: "app", robots: [r] });
+    render(<ConnectionTab robotId="bd545c596a4d500a" />);
+    expect(screen.getByRole("button", { name: "Bluetooth" }).parentElement!.title).toBe("Not in Bluetooth range");
+    expect(screen.getByRole("button", { name: "Wi-Fi" }).parentElement!.title).toBe("Not reachable over Wi-Fi right now");
+    fireEvent.click(screen.getByRole("button", { name: "USB" }));
+    await waitFor(() => expect(conn.switchTransport).toHaveBeenCalledWith("bd545c596a4d500a", "usb"));
   });
 
   it("the browser-mode Wi-Fi button reads 'Open robot page'", () => {
