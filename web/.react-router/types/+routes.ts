@@ -36,6 +36,9 @@ type Pages = {
   "/api/search": {
     params: {};
   };
+  "/download": {
+    params: {};
+  };
   "/:slug": {
     params: {
       "slug": string;
@@ -82,7 +85,7 @@ type Pages = {
 type RouteFiles = {
   "root.tsx": | {
     id: "root";
-    page: "/" | "/docs/*" | "/llms.txt" | "/llms-full.txt" | "/llms.mdx/*" | "/docs-index.json" | "/api/search" | "/:slug" | "/:slug/code" | "/:slug/control" | "/:slug/twin" | "/:slug/agent" | "/:slug/connection" | "/:slug/*" | "/*";
+    page: "/" | "/docs/*" | "/llms.txt" | "/llms-full.txt" | "/llms.mdx/*" | "/docs-index.json" | "/api/search" | "/download" | "/:slug" | "/:slug/code" | "/:slug/control" | "/:slug/twin" | "/:slug/agent" | "/:slug/connection" | "/:slug/*" | "/*";
   };
   "routes/docs.tsx": | {
     id: "routes/docs";
@@ -110,11 +113,15 @@ type RouteFiles = {
   };
   "routes/app-providers.tsx": | {
     id: "routes/app-providers";
-    page: "/" | "/:slug" | "/:slug/code" | "/:slug/control" | "/:slug/twin" | "/:slug/agent" | "/:slug/connection" | "/:slug/*";
+    page: "/" | "/download" | "/:slug" | "/:slug/code" | "/:slug/control" | "/:slug/twin" | "/:slug/agent" | "/:slug/connection" | "/:slug/*";
   };
   "routes/home.tsx": | {
     id: "routes/home";
     page: | "/";
+  };
+  "routes/download.tsx": | {
+    id: "routes/download";
+    page: | "/download";
   };
   "routes/robot.tsx": | {
     id: "routes/robot";
@@ -163,6 +170,7 @@ type RouteModules = {
   "routes/search": typeof import("./src/app/routes/search.ts");
   "routes/app-providers": typeof import("./src/app/routes/app-providers.tsx");
   "routes/home": typeof import("./src/app/routes/home.tsx");
+  "routes/download": typeof import("./src/app/routes/download.tsx");
   "routes/robot": typeof import("./src/app/routes/robot.tsx");
   "routes/robot-index": typeof import("./src/app/routes/robot-index.tsx");
   "routes/code": typeof import("./src/app/routes/code.tsx");

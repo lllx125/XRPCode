@@ -2,12 +2,12 @@
   "redirects": [
     {
       "source": "/download/windows",
-      "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/XRPCode-Setup.exe",
+      "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/xrpVibe-Setup.exe",
       "permanent": false
     },
     {
       "source": "/download/macos",
-      "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/XRPCode.dmg",
+      "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/xrpVibe.dmg",
       "permanent": false
     }
   ],
