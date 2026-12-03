@@ -84,6 +84,22 @@ describe("setupWifi", () => {
     expect(fake.readText(CONFIG)).toBe(before);
   });
 
+  it("reports the steps through onStep in order", async () => {
+    // Service missing: installing, joining, saving.
+    const a = await setup();
+    answerWifiTest(a.fake, { ok: true, ip: "10.0.0.2" });
+    const stepsA: string[] = [];
+    await setupWifi(a.session, { ...args, onStep: (s) => stepsA.push(s) });
+    expect(stepsA).toEqual(["installing", "joining", "saving"]);
+
+    // Service installed and join fails: stops after joining.
+    const b = await setup({ files: installed() });
+    answerWifiTest(b.fake, { ok: false, status: -3 });
+    const stepsB: string[] = [];
+    await setupWifi(b.session, { ...args, onStep: (s) => stepsB.push(s) }).catch(() => undefined);
+    expect(stepsB).toEqual(["joining"]);
+  });
+
   it("writes name, wifi and bluetooth_when_wifi on success and returns the IP", async () => {
     const { fake, session } = await setup({ files: installed() });
     answerWifiTest(fake, { ok: true, ip: "192.168.1.7" });

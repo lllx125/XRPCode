@@ -469,6 +469,13 @@ Browser-only connection management, used when the app is not available.
   2. Takes the password (empty for open networks; the input has `autocomplete="new-password"` so the browser does not fill in a saved password; it is cleared when the user picks a network the scan reported as open) and the robot name (prefilled with the current or default name, validated with `isValidName`).
   3. Shows the note: "2.4 GHz networks with a password or open networks only. eduroam and networks with a login page are not supported."
   4. **Save** calls XRP local's `setupWifi(session, {ssid, password, name})`, then shows the IP and asks to restart the robot (Robot setup's `restart(session, () => reconnect(robotId))`).
+  - **Progress view** (issue #62): while Save or Restart runs, the form is replaced by `<WifiProgress>` so the dialog never looks stuck:
+    - An animated Wi-Fi icon: three arcs and a dot in the brand color, the arcs lighting up one after another in a loop (CSS keyframes `xc-wifi-wave`, 1.4 s; respects `prefers-reduced-motion` by showing a slow pulse instead), over a soft brand-colored glow that pulses.
+    - Title "Setting up Wi-Fi on the robot..." (Restart: "Restarting the robot...") and the network name below it.
+    - A step list for Save: "Installing the XRPCode service" (only shown once reported), "Joining <ssid>", "Saving settings". Done steps show a check, the current one a small spinner, later ones are dimmed. The current step comes from `setupWifi`'s `onStep`.
+    - An elapsed-seconds counter ("12 s") and, while joining, the hint "This can take up to 20 seconds."
+    - An indeterminate progress bar (a brand gradient segment sliding across, `xc-indeterminate`, 1.2 s).
+    - The Modal's close button stays available; closing does not cancel the robot call.
   - A `wifi_failed` error shows the reason from XRP local's `wifiFailureReason(err.status)`, followed by `(status <n>)`:
     - `wrong_password`: "Wrong password."
     - `not_found`: "Network not found. The robot only sees 2.4 GHz networks; check the name and move closer."
@@ -681,7 +688,7 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 - `AppGate`: renders children directly in app mode, robot-page mode, unsupported devices and when skipped. "Continue without the app" stores the skip flag.
 - `ConnectionPanel`: a robot available over USB and Bluetooth appears only in the USB row; an offline remembered robot appears greyed in its last row. In browser mode on iPhone, no Search buttons are shown, only the Wi-Fi field.
 - `ConnectionTab`: unavailable transports are disabled with a reason. In browser mode, the Wi-Fi button reads "Open robot page".
-- `WifiSetupDialog` (XRP local helpers mocked): an invalid name disables Save; a `wifi_failed` error with `status: -3` shows "Wrong password. (status -3)" (the real `wifiFailureReason` is kept in the mock).
+- `WifiSetupDialog` (XRP local helpers mocked): an invalid name disables Save; while `setupWifi` is pending the progress view shows "Setting up Wi-Fi on the robot..." and the step reported through `onStep` ("Joining home"); a `wifi_failed` error with `status: -3` shows "Wrong password. (status -3)" (the real `wifiFailureReason` is kept in the mock).
 
 ### tests/app/connection/store.test.ts
 

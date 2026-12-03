@@ -106,6 +106,60 @@
   }
 }
 
+/* Wi-Fi setup progress (specs/connection.md -> WifiSetupDialog "Progress view"). */
+@keyframes xc-wifi-wave {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+@keyframes xc-glow {
+  0%,
+  100% {
+    transform: scale(0.85);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes xc-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.xc-wifi-arc {
+  animation: xc-wifi-wave 1.4s ease-in-out infinite;
+}
+.xc-glow {
+  animation: xc-glow 2.4s ease-in-out infinite;
+}
+.xc-indeterminate {
+  animation: xc-indeterminate 1.2s ease-in-out infinite;
+}
+
+/* Reduced motion: a slow pulse instead of the wave and sliding bar. */
+@media (prefers-reduced-motion: reduce) {
+  .xc-wifi-arc,
+  .xc-indeterminate {
+    animation: xc-wifi-wave 3s ease-in-out infinite;
+    animation-delay: 0s !important;
+  }
+  .xc-glow {
+    animation: none;
+  }
+}
+
 @keyframes xc-pop-in {
   from {
     opacity: 0;

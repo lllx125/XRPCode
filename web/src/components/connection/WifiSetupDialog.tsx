@@ -3,13 +3,13 @@
  * (see `specs/connection.md` -> "WifiSetupDialog.tsx").
  */
 import { isValidName, type RobotSession } from "@xrpcode/core";
-import { Lock, Wifi } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, Loader2, Lock, Wifi } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useConnection } from "@/connection/react";
 import { restart } from "@/robot-setup/updates";
 import { Modal } from "@/site/Modal";
 import { useTranslation } from "@/site/i18n";
-import { scanWifi, setupWifi, wifiFailureReason, type WifiNetwork } from "@/xrp-local/wifi";
+import { scanWifi, setupWifi, wifiFailureReason, type WifiNetwork, type WifiSetupStep } from "@/xrp-local/wifi";
 
 const DISMISS_KEY = "xrpcode.wifiSetupDismissed";
 
@@ -33,6 +33,104 @@ export function dismissWifiSetup(robotId: string): void {
   }
 }
 
+/** Animated Wi-Fi mark: a dot and three arcs lighting up in turn over a pulsing glow. */
+function WifiAnimation() {
+  return (
+    <div className="relative grid size-24 place-items-center" aria-hidden>
+      <div className="xc-glow absolute inset-0 rounded-full bg-brand-soft" />
+      <svg viewBox="0 0 48 48" className="relative size-14 text-brand" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth={4}>
+        {/* Arcs light up from the dot outwards; the delays make the wave. */}
+        <path className="xc-wifi-arc" style={{ animationDelay: "0s" }} d="M17 30.5a10 10 0 0 1 14 0" />
+        <path className="xc-wifi-arc" style={{ animationDelay: "0.2s" }} d="M11 24.5a18 18 0 0 1 26 0" />
+        <path className="xc-wifi-arc" style={{ animationDelay: "0.4s" }} d="M5 18.5a26 26 0 0 1 38 0" />
+        <circle cx="24" cy="37" r="2.5" fill="currentColor" stroke="none" />
+      </svg>
+    </div>
+  );
+}
+
+/** One row of the step list: done (check), current (spinner) or later (dimmed). */
+function StepRow({ state, children }: { state: "done" | "current" | "later"; children: ReactNode }) {
+  return (
+    <li className={`flex items-center gap-2 text-sm ${state === "later" ? "text-muted opacity-60" : "text-fg"}`}>
+      <span className="grid size-5 shrink-0 place-items-center">
+        {state === "done" ? (
+          <Check className="size-4 text-success" />
+        ) : state === "current" ? (
+          <Loader2 className="size-4 animate-spin text-brand" />
+        ) : (
+          <span className="size-1.5 rounded-full bg-current" />
+        )}
+      </span>
+      {children}
+    </li>
+  );
+}
+
+/**
+ * Shown instead of the form while Save or Restart runs, so the dialog never
+ * looks stuck (specs/connection.md -> WifiSetupDialog "Progress view").
+ */
+function WifiProgress({
+  mode,
+  ssid,
+  step,
+  sawInstall,
+}: {
+  mode: "save" | "restart";
+  ssid: string;
+  step: WifiSetupStep | null;
+  sawInstall: boolean;
+}) {
+  const { t } = useTranslation();
+  // Elapsed seconds since the view appeared, so the user sees time passing.
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const id = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(id);
+  }, [mode]);
+
+  const order: WifiSetupStep[] = ["installing", "joining", "saving"];
+  const current = step ? order.indexOf(step) : -1;
+  const stateOf = (s: WifiSetupStep) => {
+    const i = order.indexOf(s);
+    return i < current ? "done" : i === current ? "current" : "later";
+  };
+
+  return (
+    <div role="status" aria-live="polite" className="flex flex-col items-center gap-4 py-2 text-center">
+      <WifiAnimation />
+      <div className="flex flex-col gap-1">
+        <p className="text-base font-semibold text-fg">
+          {mode === "save"
+            ? t("xrpcode.connection.wifiSettingUp", "Setting up Wi-Fi on the robot...")
+            : t("xrpcode.connection.wifiRestarting", "Restarting the robot...")}
+        </p>
+        {ssid && <p className="text-sm text-muted">{ssid}</p>}
+      </div>
+      {mode === "save" && (
+        <ul className="flex w-full max-w-xs flex-col gap-1.5 text-left">
+          {sawInstall && (
+            <StepRow state={stateOf("installing")}>{t("xrpcode.connection.stepInstalling", "Installing the XRPCode service")}</StepRow>
+          )}
+          <StepRow state={stateOf("joining")}>{t("xrpcode.connection.stepJoining", "Joining {{ssid}}", { ssid })}</StepRow>
+          <StepRow state={stateOf("saving")}>{t("xrpcode.connection.stepSaving", "Saving settings")}</StepRow>
+        </ul>
+      )}
+      <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-surface-2">
+        <div className="xc-indeterminate h-full w-2/5 rounded-full bg-gradient-to-r from-brand to-brand-2" />
+      </div>
+      <p className="text-xs text-muted">
+        {elapsed} s
+        {mode === "save" && step === "joining" && (
+          <> · {t("xrpcode.connection.joinHint", "This can take up to 20 seconds.")}</>
+        )}
+      </p>
+    </div>
+  );
+}
+
 export function WifiSetupDialog({ session, onClose }: { session: RobotSession; onClose: () => void }) {
   const { t } = useTranslation();
   const { reconnect } = useConnection();
@@ -44,6 +142,10 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ip, setIp] = useState<string | null>(null);
+  // Which long robot call is running (drives the progress view), and its current step.
+  const [progress, setProgress] = useState<"save" | "restart" | null>(null);
+  const [step, setStep] = useState<WifiSetupStep | null>(null);
+  const [sawInstall, setSawInstall] = useState(false);
 
   // Prefill the name and scan once.
   useEffect(() => {
@@ -70,8 +172,19 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
   const save = async () => {
     setBusy(true);
     setError(null);
+    setStep(null);
+    setSawInstall(false);
+    setProgress("save");
     try {
-      const res = await setupWifi(session, { ssid, password, name });
+      const res = await setupWifi(session, {
+        ssid,
+        password,
+        name,
+        onStep: (st) => {
+          setStep(st);
+          if (st === "installing") setSawInstall(true);
+        },
+      });
       setIp(res.ip);
     } catch (e) {
       const err = e as { code?: string; status?: number };
@@ -102,11 +215,14 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
       }
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
   const restartRobot = async () => {
     setBusy(true);
+    setError(null);
+    setProgress("restart");
     try {
       await restart(session, async () => {
         if (robotId) await reconnect(robotId);
@@ -116,16 +232,24 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
   return (
     <Modal title={t("xrpcode.connection.wifiTitle", "Set up Wi-Fi")} onClose={onClose}>
-      {ip !== null ? (
+      {progress !== null ? (
+        <WifiProgress mode={progress} ssid={ssid} step={step} sawInstall={sawInstall} />
+      ) : ip !== null ? (
         <div className="flex flex-col gap-3">
           <p className="banner banner-brand">
             {t("xrpcode.connection.wifiSaved", "Saved. The robot's address is {{ip}}. Restart the robot to use Wi-Fi.", { ip })}
           </p>
+          {error && (
+            <p role="alert" className="banner banner-danger">
+              {error}
+            </p>
+          )}
           <button className="btn btn-primary" disabled={busy} onClick={() => void restartRobot()}>
             {t("xrpcode.connection.restart", "Restart robot")}
           </button>

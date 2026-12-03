@@ -281,11 +281,12 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 - `snippetTestWifi(ssid, password, timeoutS = 20)`: activates STA, calls `w.disconnect()` and sleeps 200 ms (clears the status left by the scan or an earlier failed try), then `w.connect(ssid, password)` and waits up to `timeoutS` while not `isconnected()`. A negative `w.status()` ends the wait early only after a **3 s grace period**, because `connect()` is asynchronous on the CYW43 and `status()` can still report the previous attempt's failure right after the call (issue #50: every retry failed at once). Prints `{"ok":true,"ip":"..."}` or `{"ok":false,"status":<wlan.status()>}`. Disconnects afterwards only if `ok` is false. Strings are embedded with `JSON.stringify` (Connection's snippet rule).
 - `wifiFailureReason(status: number): "wrong_password" | "not_found" | "no_ip" | "failed"`: CYW43 link status → reason: `-3` → `wrong_password`; `-2` → `not_found` (network missing, out of range or 5 GHz only); `1` or `2` (still joining / joined without a DHCP address at the timeout) → `no_ip`; anything else → `failed`.
 - `scanWifi(session) -> Promise<WifiNetwork[]>`: `session.exec(SNIPPET_SCAN_WIFI, 15000)`, parsed.
-- `setupWifi(session, {ssid, password, name}) -> Promise<{ip: string}>`:
+- `type WifiSetupStep = "installing" | "joining" | "saving"`.
+- `setupWifi(session, {ssid, password, name, onStep?}) -> Promise<{ip: string}>` (`onStep?: (step: WifiSetupStep) => void` reports progress for the UI; it is called right before each step starts and is optional):
   1. `isValidName(name)` or throw `RobotError("invalid_name")`.
-  2. `session.info()`. If `service` is missing or differs from `SERVICE_VERSION`, `installServiceFiles(session)`.
-  3. `session.exec(snippetTestWifi(ssid, password), 30000)`. On `ok: false`, throw `WifiFailedError` (a `RobotError` with code `wifi_failed` and a numeric `status` field) and write nothing. (The UI explains: wrong password, network not found or 5 GHz only, or an enterprise network such as eduroam.)
-  4. `readConfig`, then `writeConfig` with `name`, `wifi: {ssid, password}`, `bluetooth_when_wifi: false`.
+  2. `session.info()`. If `service` is missing or differs from `SERVICE_VERSION`, `onStep("installing")` then `installServiceFiles(session)`.
+  3. `onStep("joining")`, then `session.exec(snippetTestWifi(ssid, password), 30000)`. On `ok: false`, throw `WifiFailedError` (a `RobotError` with code `wifi_failed` and a numeric `status` field) and write nothing. (The UI explains: wrong password, network not found or 5 GHz only, or an enterprise network such as eduroam.)
+  4. `onStep("saving")`, then `readConfig`, then `writeConfig` with `name`, `wifi: {ssid, password}`, `bluetooth_when_wifi: false`.
   5. Return `{ip}`. The caller decides whether to restart the robot (Robot setup's `restart`); the service starts only after a reset.
   - Over a Wi-Fi session, step 3 can drop the current link when the robot joins a different network; the call then fails with `transport_closed` and the config is not written (the user sets up the new network over USB or Bluetooth).
 
@@ -330,7 +331,7 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 
 - `readConfig`: missing file and invalid JSON give `DEFAULT_CONFIG`; unknown keys survive a `setName`.
 - `setName` rejects `"Bad Name"` with `invalid_name` and writes nothing.
-- `setupWifi`: installs the service only when `service` is missing or outdated; a failed test (`fake.handle` answering `{"ok":false,"status":-2}`) throws `wifi_failed` with the status and leaves `config.json` unchanged; success writes `name`, `wifi` and `bluetooth_when_wifi: false` and returns the IP.
+- `setupWifi`: installs the service only when `service` is missing or outdated; a failed test (`fake.handle` answering `{"ok":false,"status":-2}`) throws `wifi_failed` with the status and leaves `config.json` unchanged; success writes `name`, `wifi` and `bluetooth_when_wifi: false` and returns the IP. `onStep` receives `installing` (only when installing), `joining`, `saving` in that order; a failed join stops after `joining`.
 - `snippetTestWifi` embeds an SSID containing quotes and backslashes as `JSON.stringify(ssid)`.
 - `snippetTestWifi` disconnects before `connect`, and its loop ignores a negative status during the first 3000 ms (the generated code contains the grace check before the status check).
 - `wifiFailureReason`: `-3` → `wrong_password`, `-2` → `not_found`, `1` and `2` → `no_ip`, `-1` and `0` → `failed`.

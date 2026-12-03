@@ -78,24 +78,34 @@ export async function scanWifi(session: RobotSession): Promise<WifiNetwork[]> {
   return list.map(([ssid, rssi, open]) => ({ ssid, rssi, open }));
 }
 
+/** Steps of `setupWifi`, reported through `onStep` so the UI can show progress. */
+export type WifiSetupStep = "installing" | "joining" | "saving";
+
 /**
  * Installs the service if needed, tests the credentials on the robot and,
  * only if they work, writes the config. The caller restarts the robot.
+ * `onStep` is called right before each step starts.
  */
 export async function setupWifi(
   session: RobotSession,
-  opts: { ssid: string; password: string; name: string },
+  opts: { ssid: string; password: string; name: string; onStep?: (step: WifiSetupStep) => void },
 ): Promise<{ ip: string }> {
   const { ssid, password, name } = opts;
+  const onStep = opts.onStep ?? (() => undefined);
   if (!isValidName(name)) throw new RobotError("invalid_name", `Invalid robot name: ${name}`);
 
   const info = await session.info();
-  if (!info.service || info.service !== SERVICE_VERSION) await installServiceFiles(session);
+  if (!info.service || info.service !== SERVICE_VERSION) {
+    onStep("installing");
+    await installServiceFiles(session);
+  }
 
+  onStep("joining");
   const res = await session.exec(snippetTestWifi(ssid, password), 30000);
   const out = JSON.parse(res.stdout.trim()) as { ok: boolean; ip?: string; status?: number };
   if (!out.ok) throw new WifiFailedError(out.status ?? -1);
 
+  onStep("saving");
   const cfg = await readConfig(session);
   await writeConfig(session, { ...cfg, name, wifi: { ssid, password }, bluetooth_when_wifi: false });
   return { ip: out.ip ?? "" };

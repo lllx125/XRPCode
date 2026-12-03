@@ -195,6 +195,25 @@ describe("WifiSetupDialog", () => {
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("shows the progress view with the current step while setupWifi runs", async () => {
+    conn = base();
+    let finish: (v: { ip: string }) => void = () => undefined;
+    vi.mocked(setupWifi).mockImplementationOnce(async (_s, opts) => {
+      opts.onStep?.("joining");
+      return new Promise((r) => (finish = r));
+    });
+    render(<WifiSetupDialog session={session} onClose={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(/Network name/), { target: { value: "home" } });
+    await screen.findByDisplayValue("alice");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toContain("Setting up Wi-Fi on the robot...");
+    expect(status.textContent).toContain("Joining home");
+    finish({ ip: "10.0.0.5" });
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    expect(screen.getByText(/10\.0\.0\.5/)).toBeTruthy();
+  });
+
   it("explains a wifi_failed error", async () => {
     conn = base();
     vi.mocked(setupWifi).mockRejectedValueOnce(Object.assign(new Error("x"), { code: "wifi_failed", status: -3 }));
