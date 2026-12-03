@@ -10,7 +10,7 @@ v1 ships **unsigned** (decision 2026-11-20, issue #4). Windows SmartScreen and m
 
 - `app/package.json` (package `@xrpcode/app`, `main: dist/main.js`, scripts `build` (esbuild bundle of `src/main.ts`, `@xrpcode/core` included, native modules external), `dev` (`electron .` after build), `dist` (`electron-builder`); dependencies pinned in the lockfile)
 - `app/tsconfig.json`
-- `app/electron-builder.yml` (installer config)
+- `app/electron-builder.yml` (installer config; `icon: assets/icon-512.png` for the Windows/macOS app icon)
 - `app/src/main.ts` (Electron entry: single instance, URL scheme, login item, tray, server start/stop)
 - `app/src/constants.ts` (the constants below; `server.ts` re-exports them; separate file avoids import cycles)
 - `app/src/paths.ts` (data, log and workspace directories)
@@ -21,7 +21,7 @@ v1 ships **unsigned** (decision 2026-11-20, issue #4). Windows SmartScreen and m
 - `app/src/security.ts` (Host/Origin checks, CORS, Private Network Access)
 - `app/src/tray.ts` (tray / menu-bar icon)
 - `app/src/updates.ts` (checks for a newer release)
-- `app/assets/icon.png`, `app/assets/iconTemplate.png`
+- `app/assets/icon.png` (256×256 brand icon, see `specs/site.md` -> "Brand icon"), `app/assets/icon-512.png` (512×512, installer / app icon), `app/assets/iconTemplate.png` + `iconTemplate@2x.png` (32/64 px macOS menu-bar template: the same rounded box with the X cut out, black on transparent)
 - `.npmrc` (repo root: `node-linker=hoisted`, which electron-builder needs to package native dependencies from a pnpm workspace)
 - `.github/workflows/app-release.yml` (builds and publishes releases)
 - `web/vercel.json` entries `/download/windows` and `/download/macos` (file owned by Site; entries specified here)

@@ -111,7 +111,8 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 ### web/src/app/root.tsx
 
-- `Layout`: `<html lang={i18n.language} suppressHydrationWarning>` (updated on language change), `<Meta/>`, `<Links/>`, `<Scripts/>`, `<ScrollRestoration/>`; title "XRPCode", description, icons.
+- `Layout`: `<html lang={i18n.language} suppressHydrationWarning>` (updated on language change), `<Meta/>`, `<Links/>`, `<Scripts/>`, `<ScrollRestoration/>`; title "XRPCode", description, icons: `<link rel="icon" type="image/svg+xml" href="/icon.svg">` and `<link rel="apple-touch-icon" href="/apple-touch-icon.png">`.
+- Brand icon (`web/public/icon.svg`, 128×128 viewBox): a rounded square (`rx` 28) filled with the brand gradient (linear, top-left `#e8401c` → bottom-right `#f7841a`, the light `--xc-brand` → `--xc-brand-2`), with the XRP "X" cut out of the middle (`fill-rule="evenodd"`, transparent). The X is the outline of the two crossing parallelograms of the XRP logo (`XRPCode/images/XRP_Logo.svg`), centered and scaled 0.56. `web/public/apple-touch-icon.png` (180×180) is the same design without transparency: a full-bleed gradient square with a white X (iOS rounds the corners itself). Both PNGs here and in the app are rendered from the SVG and committed.
 - Providers: `<I18nextProvider i18n>` → `<ThemeProvider>` → fumadocs `<RootProvider>` (`fumadocs-ui/provider/react-router`, `theme={{enabled: false}}`, search dialog from Doc) → `<Outlet/>`.
 - `ErrorBoundary`: 404 → `not-found.tsx`; other errors → message (stack in dev).
 - Prerendered docs pages hydrate with the same root; they never mount the robot providers, so reading the docs makes no local-app probe (no browser local-network prompt).
