@@ -25,12 +25,13 @@ vi.mock("@/vendor/xrpweb/locales/es/blockly.json", () => ({ default: {} }));
 
 import routeConfig from "../../../web/src/app/routes";
 import { useRobot } from "./mock-modules";
-import { DEFAULT_SUBPAGE, PHONE_QUERY, SUBPAGES, defaultSubpage, subpageHref } from "../../../web/src/site/routes";
+import { DEFAULT_SUBPAGE, PHONE_QUERY, SUBPAGES, defaultSubpage, robotHref, subpageHref } from "../../../web/src/site/routes";
 import { ThemeProvider } from "../../../web/src/site/theme";
 
 describe("site routes helpers", () => {
   it("builds subpage hrefs and lists subpages in top-bar order", () => {
-    expect(subpageHref("alice-0c85e", "code")).toBe("/alice-0c85e/code");
+    expect(subpageHref("alice-0c85e", "code")).toBe("/robot/alice-0c85e/code");
+    expect(robotHref("alice-0c85e")).toBe("/robot/alice-0c85e");
     expect(SUBPAGES.map((s) => s.id)).toEqual(["code", "control", "twin", "agent", "connection"]);
     expect(SUBPAGES.find((s) => s.id === "agent")?.needsApp).toBe(true);
     expect(DEFAULT_SUBPAGE).toBe("code");
@@ -95,13 +96,30 @@ describe("route table", () => {
     expect(await screen.findByText("DOCS-ROUTE")).toBeInTheDocument();
   });
 
-  it("redirects /alice-0c85e to /alice-0c85e/code", async () => {
+  it("redirects /robot/alice-0c85e to its Code tab", async () => {
     useRobot.mockReturnValue({ robots: [], robot: null, session: null, state: "disconnected" });
-    await renderAt("/alice-0c85e");
+    await renderAt("/robot/alice-0c85e");
     expect(await screen.findByText("CODING-PANEL")).toBeInTheDocument();
   });
 
-  it.each(["/alice-0c85e/foo", "/a/b/c"])("renders not-found for %s", async (path) => {
+  it("opens a robot named like a site path (/robot/docs/control)", async () => {
+    useRobot.mockReturnValue({ robots: [], robot: null, session: null, state: "disconnected" });
+    await renderAt("/robot/docs/control");
+    expect(await screen.findByText("CONTROL-PANEL")).toBeInTheDocument();
+  });
+
+  it("redirects old /<slug>/<tab> links to /robot/<slug>/<tab>", async () => {
+    useRobot.mockReturnValue({ robots: [], robot: null, session: null, state: "disconnected" });
+    await renderAt("/alice-0c85e/control?x=1");
+    expect(await screen.findByText("CONTROL-PANEL")).toBeInTheDocument();
+  });
+
+  it("does not treat /download as a robot", async () => {
+    await renderAt("/download");
+    expect(await screen.findByRole("heading", { name: "xrpVibe" })).toBeInTheDocument();
+  });
+
+  it.each(["/robot/alice-0c85e/foo", "/a/b/c"])("renders not-found for %s", async (path) => {
     useRobot.mockReturnValue({ robots: [], robot: null, session: null, state: "disconnected" });
     await renderAt(path);
     expect(await screen.findByText("Page not found")).toBeInTheDocument();

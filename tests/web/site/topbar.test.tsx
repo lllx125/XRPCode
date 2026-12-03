@@ -35,7 +35,7 @@ const robot = (running: boolean): any => ({
   robotId: "id1",
 });
 
-function renderBar(r: any, path = "/alice-0c85e/twin", appMode = false) {
+function renderBar(r: any, path = "/robot/alice-0c85e/twin", appMode = false) {
   const Stub = createRoutesStub([{ path: "*", Component: () => <TopBar robot={r} appMode={appMode} /> }]);
   return render(
     <ThemeProvider>
@@ -55,7 +55,7 @@ describe("TopBar", () => {
     const { unmount } = renderBar(robot(false));
     expect(await screen.findByRole("link", { name: /Get xrpVibe/ })).toHaveAttribute("href", "/download");
     unmount();
-    renderBar(robot(false), "/alice-0c85e/twin", true);
+    renderBar(robot(false), "/robot/alice-0c85e/twin", true);
     await screen.findByRole("link", { name: "Robot" });
     expect(screen.queryByRole("link", { name: /Get xrpVibe/ })).toBeNull();
   });
@@ -84,10 +84,10 @@ describe("TopBar", () => {
   });
 
   it("shows the lock on Agent in browser mode only", async () => {
-    const { unmount } = renderBar(robot(false), "/alice-0c85e/code", false);
+    const { unmount } = renderBar(robot(false), "/robot/alice-0c85e/code", false);
     expect(await screen.findByTestId("lock-agent")).toBeInTheDocument();
     unmount();
-    renderBar(robot(false), "/alice-0c85e/code", true);
+    renderBar(robot(false), "/robot/alice-0c85e/code", true);
     await screen.findByRole("link", { name: "Agent" });
     expect(screen.queryByTestId("lock-agent")).toBeNull();
   });

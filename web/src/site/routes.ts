@@ -37,12 +37,14 @@ export function defaultSubpage(): SubpageId {
 }
 
 /**
- * First URL segments that belong to the site, not to a robot. A robot whose bare name
- * equals one of these is still reachable by its full slug (`name-shortid`).
+ * Robot pages live under `/robot/` (issue #67), so robot names never collide with
+ * site paths. These first URL segments belong to the site; only the legacy redirect
+ * (old `/<slug>/<tab>` links) needs the list, to leave them alone.
  */
-export const RESERVED_PATHS = [
+export const SITE_PATHS = [
   "docs",
   "download",
+  "robot",
   "robot-page",
   "xrpweb",
   "firmware-loader",
@@ -54,7 +56,12 @@ export const RESERVED_PATHS = [
   "api",
 ];
 
-/** URL of one subpage of one robot, e.g. `/alice-0c85e/code`. */
+/** URL of a robot (its default subpage), e.g. `/robot/alice-0c85e`. */
+export function robotHref(slug: string): string {
+  return "/robot/" + slug;
+}
+
+/** URL of one subpage of one robot, e.g. `/robot/alice-0c85e/code`. */
 export function subpageHref(slug: string, id: SubpageId): string {
-  return "/" + slug + "/" + id;
+  return robotHref(slug) + "/" + id;
 }

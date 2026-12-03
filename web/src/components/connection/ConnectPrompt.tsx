@@ -10,6 +10,7 @@ import { availableDirectTransports } from "@/connection/environment";
 import { useConnection, useRobot } from "@/connection/react";
 import { useTranslation } from "@/site/i18n";
 import { RobotCard } from "./RobotCard";
+import { robotHref } from "@/site/routes";
 
 export function ConnectPrompt({ slug }: { slug: string }) {
   const { t } = useTranslation();
@@ -32,7 +33,7 @@ export function ConnectPrompt({ slug }: { slug: string }) {
     run(async () => {
       const session = await connect(s);
       const info = await session.info();
-      navigate("/" + formatSlug(info.name, info.shortId));
+      navigate(robotHref(formatSlug(info.name, info.shortId)));
     });
 
   return (

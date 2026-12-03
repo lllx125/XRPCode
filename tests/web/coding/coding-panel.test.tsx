@@ -90,7 +90,7 @@ describe("CodingPanel layout", () => {
     mockPhone(true);
     mount();
     expect(screen.getByText("Code on your laptop")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open Control" })).toHaveAttribute("href", "/xrp-1/control");
+    expect(screen.getByRole("link", { name: "Open Control" })).toHaveAttribute("href", "/robot/xrp-1/control");
     expect(screen.queryByTestId("console")).toBeNull();
     mockPhone(false);
   });

@@ -48,7 +48,7 @@ function Page() {
 
 function renderAt(path: string) {
   const Stub = createRoutesStub([
-    { path: "/:slug", Component: RobotShell, children: [{ path: "code", Component: Page }, { path: "twin", Component: Page }] },
+    { path: "/robot/:slug", Component: RobotShell, children: [{ path: "code", Component: Page }, { path: "twin", Component: Page }] },
   ]);
   return render(
     <ThemeProvider>
@@ -60,7 +60,7 @@ function renderAt(path: string) {
 describe("robot shell", () => {
   it("one match: renders the top bar and the subpage with the robot in context", async () => {
     setRobot({ robots: [summary("alice")], robot: summary("alice"), session: null, state: "connected" });
-    renderAt("/alice-0c85e/code");
+    renderAt("/robot/alice-0c85e/code");
     expect(await screen.findByText(/PAGE slug=alice-0c85e id=id1/)).toBeInTheDocument();
     expect(screen.getByText("XRPCode")).toBeInTheDocument(); // top bar logo
     expect(screen.queryByText(/Not connected/)).toBeNull();
@@ -74,7 +74,7 @@ describe("robot shell", () => {
     const a = summary("alice");
     const b = { ...summary("alice"), id: "id2", shortId: "11111" };
     setRobot({ robots: [a, b], robot: null, session: null, state: "disconnected" });
-    renderAt("/alice/twin");
+    renderAt("/robot/alice/twin");
     expect(await screen.findByText("Several robots match this address")).toBeInTheDocument();
     expect(screen.queryByText(/PAGE/)).toBeNull();
     // Choosing a robot resolves to one match; the same subpage opens under the full slug.
@@ -82,11 +82,11 @@ describe("robot shell", () => {
       screen.getByText("CARD alice-11111").click();
       setRobot({ robots: [b], robot: b, session: null, state: "connected" });
     });
-    expect(await screen.findByText(/PAGE slug=alice-11111 id=id2 at=\/alice-11111\/twin/)).toBeInTheDocument();
+    expect(await screen.findByText(/PAGE slug=alice-11111 id=id2 at=\/robot\/alice-11111\/twin/)).toBeInTheDocument();
   });
 
   it("no match: renders the subpage and the Not connected banner", async () => {
-    renderAt("/ghost-abcde/code");
+    renderAt("/robot/ghost-abcde/code");
     expect(await screen.findByText(/PAGE slug=ghost-abcde id=null/)).toBeInTheDocument();
     expect(screen.getByText(/Not connected/)).toBeInTheDocument();
     // Collapsed to one line; Connect expands the prompt.
@@ -97,9 +97,9 @@ describe("robot shell", () => {
 
   it("a rename navigates (replace) to the new slug, keeping the subpage", async () => {
     setRobot({ robots: [summary("alice")], robot: summary("alice"), session: null, state: "connected" });
-    renderAt("/alice-0c85e/code");
+    renderAt("/robot/alice-0c85e/code");
     await screen.findByText(/PAGE slug=alice-0c85e/);
     await act(async () => setRobot({ robots: [summary("bob")], robot: summary("bob"), session: null, state: "connected" }));
-    expect(await screen.findByText(/at=\/bob-0c85e\/code/)).toBeInTheDocument();
+    expect(await screen.findByText(/at=\/robot\/bob-0c85e\/code/)).toBeInTheDocument();
   });
 });

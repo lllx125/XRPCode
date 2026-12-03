@@ -19,6 +19,7 @@ import { useConnection } from "@/connection/react";
 import { useTranslation } from "@/site/i18n";
 import { RobotCard } from "./RobotCard";
 import { WifiSetupDialog, isWifiSetupDismissed } from "./WifiSetupDialog";
+import { robotHref } from "@/site/routes";
 
 const ROWS: TransportKind[] = ["usb", "bluetooth", "wifi"];
 
@@ -50,7 +51,7 @@ export function ConnectionPanel() {
   /** After a session exists: maybe show the Wi-Fi dialog, then open the robot's page. */
   const finish = async (session: RobotSession) => {
     const info = await session.info();
-    const to = "/" + formatSlug(info.name, info.shortId);
+    const to = robotHref(formatSlug(info.name, info.shortId));
     if ((info.service === null || !info.wifi.configured) && !isWifiSetupDismissed(info.id)) setSetup({ session, to });
     else navigate(to);
   };

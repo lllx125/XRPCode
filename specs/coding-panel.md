@@ -144,7 +144,7 @@ Port of XRPWeb `blockly.tsx`.
 
 - `setup.ts` — `ensureMonacoInitialized(): Promise<void>`: XRPWeb's function unchanged (services: textmate, theme, configuration, keybindings, languages; the minimal Pyright extension registration; then `startLanguageClient()`), memoized, reset on failure.
 - `lsp-client.ts` — `startLanguageClient()`: XRPWeb's `initializedAndStartLanguageClient`, unchanged except:
-  - Stub bundle URL: `xrpwebAssetUrl("stdlib-source-with-typeshed-pyi.zip")` (XRPWeb uses a URL relative to the page, which is wrong under `/<slug>/code`).
+  - Stub bundle URL: `xrpwebAssetUrl("stdlib-source-with-typeshed-pyi.zip")` (XRPWeb uses a URL relative to the page, which is wrong under `/robot/<slug>/code`).
   - XRPLib stubs: `firmwareLoaderUrl("boards/XRPLib/<dir>/xrplib.zip")` for the newest version in `boards/XRPLib/index.json` (XRPWeb `resolveLatestXrplibZipUrl`, kept); missing zip → skipped.
   - The Pyright worker starts once per page load and is shared by all Python tabs.
 - Build integration: the site uses Vite with XRPWeb's Monaco-related Vite settings (Site, `vite.config.ts`: `worker.format: "es"`, `optimizeDeps` with `@codingame/esbuild-import-meta-url-plugin`, the `@monaco` chunk), so the `@codingame` packages, their workers and `.wasm` / CSS assets bundle as in XRPWeb. `PythonEditor` is imported only by the `/code` route (code-split). The e2e test below proves it; if it fails, open a `Bug` issue rather than switching editors silently.
@@ -408,7 +408,7 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 - Browser mode: Save writes to the robot and clears the draft; Run saves **all** dirty tabs, calls `checkPower`, then `session.run` with the absolute path; `checkPower → "switch_off"` shows the power dialog and Cancel does not run; Stop calls `session.stop`; Run without an active runnable tab shows `no-editor-run`.
 - App mode: Save writes locally and calls `upload` with the path; a conflict result opens the dialog; Run uploads all changed files before `run`.
 - No session in app mode: Save works, Run is disabled.
-- At 375 px width (mocked `matchMedia`) the editor is not rendered and the laptop message links to `/<slug>/control`.
+- At 375 px width (mocked `matchMedia`) the editor is not rendered and the laptop message links to `/robot/<slug>/control`.
 - Splitters: dragging the tree splitter by +100 px widens the tree by 100 px and stores the width; a stored width outside 160–600 is clamped; ArrowDown on the console splitter makes the console 16 px smaller (console splitter is above it).
 - File menu: New File creates `name.py` / `name.blocks` and opens it; Convert to Python writes the `.py` next to the `.blocks` file; Increase Font raises the store's font size by 1.
 

@@ -15,7 +15,7 @@ export default [
   layout("routes/app-providers.tsx", [
     index("routes/home.tsx"),
     route("download", "routes/download.tsx"),
-    route(":slug", "routes/robot.tsx", [
+    route("robot/:slug", "routes/robot.tsx", [
       index("routes/robot-index.tsx"),
       route("code", "routes/code.tsx"),
       route("control", "routes/control.tsx"),
@@ -24,6 +24,8 @@ export default [
       route("connection", "routes/connection.tsx"),
       route("*", "routes/not-found.tsx", { id: "robot-not-found" }),
     ]),
+    // Old robot links `/<slug>[/<tab>]` (before #67) redirect to `/robot/...`.
+    route(":slug/*", "routes/legacy-robot.tsx"),
   ]),
   route("*", "routes/not-found.tsx"),
 ] satisfies RouteConfig;

@@ -5,7 +5,7 @@ import { Link, NavLink } from "react-router";
 import { useControl } from "@/control/ControlBridge";
 import { useTranslation } from "./i18n";
 import type { CurrentRobot } from "./RobotContext";
-import { SUBPAGES } from "./routes";
+import { SUBPAGES, robotHref } from "./routes";
 import type { SubpageId } from "./routes";
 import { ThemeToggle } from "./theme";
 
@@ -74,7 +74,7 @@ export function TopBar({
   const transport = summary?.connection?.transport ?? robot.session?.transportKind ?? null;
   const name = summary?.name ?? robot.slug;
 
-  const prefix = basePath ?? "/" + robot.slug;
+  const prefix = basePath ?? robotHref(robot.slug);
   const links = SUBPAGES.filter((s) => !subpageIds || subpageIds.includes(s.id)).map((s) => {
     const Icon = ICONS[s.icon] ?? Code;
     const locked = s.needsApp && !appMode;

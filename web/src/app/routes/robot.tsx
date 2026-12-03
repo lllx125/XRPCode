@@ -11,6 +11,7 @@ import { RobotContext } from "@/site/RobotContext";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { RobotPicker } from "@/site/RobotPicker";
 import { TopBar } from "@/site/TopBar";
+import { robotHref } from "@/site/routes";
 
 /** One-line "Not connected - Connect" banner that expands to the full connect prompt. */
 function NotConnectedBanner({ slug }: { slug: string }) {
@@ -58,8 +59,9 @@ export default function RobotShell() {
     const prev = previous.current;
     previous.current = robot ? { id: robot.id, name: robot.name } : null;
     if (prev && robot && prev.id && prev.id === robot.id && prev.name !== robot.name && robot.name && robot.shortId) {
-      const subpage = location.pathname.split("/").slice(2).join("/");
-      navigate(`/${formatSlug(robot.name, robot.shortId)}${subpage ? "/" + subpage : ""}`, { replace: true });
+      // Path segments: ["", "robot", slug, ...subpage].
+      const subpage = location.pathname.split("/").slice(3).join("/");
+      navigate(robotHref(formatSlug(robot.name, robot.shortId)) + (subpage ? "/" + subpage : ""), { replace: true });
     }
   }, [robot, location.pathname, navigate]);
 

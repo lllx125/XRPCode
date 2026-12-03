@@ -87,7 +87,7 @@ Tests:
 - **Robot id**: `machine.unique_id()` as lowercase hex (16 characters on RP2350/RP2040). It never changes and is the only key used for identity.
 - **Short id**: `id[11:16]`, the last 5 hex characters. This is exactly the suffix of the official Bluetooth name (`XRP-<short id>`, built in the official `ble/blerepl.py` as `x[11:]`). Shown to users and used in URLs. Two robots may share a short id; then the full id decides (see `resolveSlug`).
 - **Name**: user-editable, stored on the robot in the config file (XRP local). Rules: 1–24 characters, lowercase `a–z`, digits and `-`, must start and end with a letter or digit (`^[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?$`). Default `xrp-<short id>`. Names need not be unique.
-- **Slug**: `<name>-<short id>`, used in `xrpcode.cornellcuprobotics.com/<slug>`. The short id is always the last 5 characters, so names may contain `-`. A bare `/<name>` also works (see `resolveSlug`).
+- **Slug**: `<name>-<short id>`, used in `xrpcode.cornellcuprobotics.com/robot/<slug>`. The short id is always the last 5 characters, so names may contain `-`. A bare `/robot/<name>` also works (see `resolveSlug`).
 - **Transport kinds and priority**: `"usb" > "wifi" > "bluetooth"` (constant `TRANSPORT_PRIORITY = ["usb", "wifi", "bluetooth"]`).
 - **One active link per robot**: a client uses at most one transport to a robot at a time. Opening a new transport to the same robot closes the old one after the new one is verified (same robot id).
 - **Wi-Fi controller lease**: at most one client id controls a robot over Wi-Fi. A client id belongs to a device: the local app uses one id for all its windows; a browser uses one id per origin (stored in `localStorage`), so all tabs of one browser share it. A different client is refused (`busy`) unless it explicitly takes over (the old client is closed with `taken_over`).
@@ -184,7 +184,7 @@ Carries Control Panel input to the official `XRPLib.gamepad.Gamepad` (and, later
 - `normalizeName(input: string): string`: lowercases, replaces runs of characters outside `[a-z0-9]` with one `-`, trims `-` from both ends, cuts to 24 characters (trimming a trailing `-` again). Returns `""` if nothing is left.
 - `formatSlug(name: string, shortId: string): string`: `name + "-" + shortId`.
 - `parseSlug(slug: string): { name: string; shortId: string } | null`: the last 5 characters must be hex and preceded by `-`; the rest must be a valid name. Otherwise `null`.
-- `resolveSlug(slug: string, robots: RobotSummary[]): RobotSummary[]`: supports both `/<name>-<short id>` and the name-only `/<name>` URL. Used by the website and by Agent's `resolveRobot`.
+- `resolveSlug(slug: string, robots: RobotSummary[]): RobotSummary[]`: supports both `/robot/<name>-<short id>` and the name-only `/robot/<name>` URL. Used by the website and by Agent's `resolveRobot`.
   1. If `parseSlug(slug)` succeeds and some robots have that `shortId`, return those, with name matches first, then by `lastSeen` (newest first).
   2. Otherwise, if `slug` is a valid name, return the robots whose `name === slug`, newest first. A name that happens to end in `-<5 hex>` also reaches this step when no short id matches.
   3. Otherwise return `[]`.
@@ -445,7 +445,7 @@ Browser-only connection management, used when the app is not available.
 - Robot-page mode: shows only this robot (Wi-Fi row) and connects to it immediately on click.
 - Clicking a card:
   - Calls `connect(summary)` (app mode lets the app choose the best transport; browser mode uses the card's row).
-  - Then `navigate("/" + formatSlug(name, shortId))` (React Router).
+  - Then `navigate(robotHref(formatSlug(name, shortId)))` (React Router; `robotHref` from `web/src/site/routes.ts`).
   - If the connection is refused with `RobotBusyError`, shows "Controlled by another device" with **Take over**, which retries with `takeover: true` (Wi-Fi only).
 - After connecting, if `info().svc` is null or `info().wifi.configured` is false, and Wi-Fi setup was not dismissed for this robot id (`localStorage["xrpcode.wifiSetupDismissed"]` set), opens `<WifiSetupDialog>`.
 
