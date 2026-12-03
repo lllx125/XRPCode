@@ -14,6 +14,9 @@ import { Suspense, use, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { baseOptions, GITHUB_URL } from "@/docs/layout.shared";
 import { getMDXComponents } from "@/docs/mdx";
+import { docsLinkHref } from "@/docs/links";
+import defaultMdxComponents from "fumadocs-ui/mdx";
+import type { ComponentProps } from "react";
 import { pageFilePath, source } from "@/docs/source";
 import { reloadForMissingPage } from "@/docs/stale";
 import type { Route } from "./+types/docs";
@@ -79,7 +82,15 @@ function DocsContent({ path, title, description, markdownUrl, githubUrl }: {
         <ViewOptionsPopover markdownUrl={markdownUrl} githubUrl={githubUrl ?? undefined} />
       </div>
       <DocsBody>
-        <Body components={getMDXComponents()} />
+        <Body
+          components={getMDXComponents({
+            // Relative `.md` links -> page URLs, resolved from this page's file (issue #63).
+            a: ({ href, ...props }: ComponentProps<"a">) => {
+              const DefaultLink = defaultMdxComponents.a as (p: ComponentProps<"a">) => React.ReactNode;
+              return <DefaultLink href={href && docsLinkHref(href, (h) => source.resolveHref(h, page))} {...props} />;
+            },
+          })}
+        />
       </DocsBody>
     </DocsPage>
   );
