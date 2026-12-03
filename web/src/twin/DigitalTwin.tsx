@@ -161,20 +161,24 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
         </Suspense>
       )}
 
-      <div className="absolute left-3 top-3">
+      {/* One overlay column (issue #70): status + toolbar in one wrapping row, banners under
+          it. No per-breakpoint offsets, so phones get at most two short rows. */}
+      <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-col items-center gap-2">
+      <div className="flex w-full flex-wrap items-start justify-between gap-2">
+      <div className="pointer-events-auto">
         <StatusPanel robot={robot} />
       </div>
 
-      <div className="absolute right-3 top-16 sm:top-3 max-w-[calc(100%-1.5rem)] card bg-surface/80 backdrop-blur-md flex flex-wrap items-center justify-end gap-1 p-1.5 text-sm">
+      <div className="pointer-events-auto ml-auto max-w-full card bg-surface/80 backdrop-blur-md flex flex-wrap items-center justify-end gap-1 p-1.5 text-sm">
         {!readOnly && (
           <>
-            <button type="button" className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setAddMotor(true)} disabled={noMap || twin.motors.length >= 4}>
+            <button type="button" className="btn btn-ghost btn-sm max-sm:hidden aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setAddMotor(true)} disabled={noMap || twin.motors.length >= 4}>
               Add motor
             </button>
             {twin.model ? (
               <button
                 type="button"
-                className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand"
+                className="btn btn-ghost btn-sm max-sm:hidden aria-pressed:bg-brand-soft aria-pressed:text-brand"
                 onClick={() => {
                   update((t) => ({ ...t, model: null }));
                   if (robotId) void modelStore.deleteModel(robotId);
@@ -183,11 +187,11 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
                 Use standard model
               </button>
             ) : null}
-            <button type="button" className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setImporting(true)}>
+            <button type="button" className="btn btn-ghost btn-sm max-sm:hidden aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setImporting(true)}>
               Import model
             </button>
             {twin.model && custom.status === "ready" && (
-              <button type="button" aria-pressed={placeBoard} className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setPlaceBoard((p) => !p)}>
+              <button type="button" aria-pressed={placeBoard} className="btn btn-ghost btn-sm max-sm:hidden aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setPlaceBoard((p) => !p)}>
                 Place board
               </button>
             )}
@@ -199,7 +203,7 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
         {!readOnly && (
           <button
             type="button"
-            className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand"
+            className="btn btn-ghost btn-sm max-sm:hidden aria-pressed:bg-brand-soft aria-pressed:text-brand"
             onClick={async () => {
               const blob = await scene.current?.capture();
               if (blob && robotId) await saveThumbnail(robotId, blob);
@@ -213,9 +217,10 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
         </button>
         {!readOnly && <span role="status" className="chip">{SAVE_LABEL[saved]}</span>}
       </div>
+      </div>
 
       {(error || mapError || noMap || missingModel || readOnly) && (
-        <div role="status" className="absolute left-1/2 top-28 sm:top-16 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 space-y-2 text-center text-sm">
+        <div role="status" className="pointer-events-auto w-full max-w-md space-y-2 text-center text-xs sm:text-sm">
           {readOnly && <p className="banner banner-brand rounded-xl border backdrop-blur-md">Connect once to customize this robot.</p>}
           {error && <p className="banner banner-danger rounded-xl border backdrop-blur-md">{error}</p>}
           {mapError && <p className="banner banner-danger rounded-xl border backdrop-blur-md">Could not load the connector map.</p>}
@@ -227,6 +232,7 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
           )}
         </div>
       )}
+      </div>
 
       {/* Selected connector or motor panel, centered over the canvas. The overlay only
           centers (clicks pass through to the canvas); each panel scrolls itself, so its

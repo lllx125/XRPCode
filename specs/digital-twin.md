@@ -169,8 +169,8 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 ### web/src/twin/DigitalTwin.tsx
 
 - `<DigitalTwin robot: CurrentRobot>`: full-area `<Scene>` with overlays:
-  - Top-left: `<StatusPanel>`.
-  - Top-right toolbar: **Add motor**, **Import model** / **Use standard model**, **Reset view**, **Save picture** (re-renders the thumbnail), save state ("Saved to robot", "Will save when connected", error).
+  - Overlays (issue #70): one `absolute inset-x-3 top-3 flex flex-col gap-2` column (`pointer-events-none`, children `pointer-events-auto`): a row (`flex flex-wrap items-start justify-between gap-2`) with `<StatusPanel>` on the left and the toolbar on the right, then the status banners (centered, `max-w-md`, `text-xs` on phones). Nothing is positioned with per-breakpoint `top-*` offsets, so on a phone the overlays take at most two short rows.
+  - Toolbar: **Add motor**, **Import model** / **Use standard model**, **Reset view**, **Save picture** (re-renders the thumbnail), save state ("Saved to robot", "Will save when connected", error). Below 640 px only **Reset view**, **Notes** and the save state are shown (`max-sm:hidden` on the others: customizing is a laptop task).
   - Bottom-right: a small "Model credits" link to `/models/CREDITS.md` (CC BY-SA attribution).
   - The selected connector's `<ConnectorPopover>`; a list of notes in a side drawer ("Notes") for keyboard and screen-reader users.
 - Without a robot id (never connected): shows the standard model, read-only, with "Connect once to customize this robot".
@@ -178,7 +178,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 ### web/src/twin/Scene.tsx
 
 - `<Canvas>` (React Three Fiber) with `frameloop="demand"` (renders only on interaction or change, to save laptop/phone power), `dpr={[1, 2]}`, a hemisphere light + one directional light, a ground grid, background from the theme.
-- `OrbitControls`: left drag rotates, wheel/pinch zooms, right drag / two-finger drag pans; target at the model center; zoom limits 0.15–2 m; **Reset view** restores the default camera (front-left, 35° above).
+- `OrbitControls`: left drag rotates, wheel/pinch zooms, right drag / two-finger drag pans; target at the model center; zoom limits 0.15–2 m; **Reset view** restores the default camera (front-left, 35° above). The default distance fits the canvas: `fitDistance(aspect) = aspect >= 1.2 ? 0.5 : 0.5 * 1.2 / max(aspect, 0.3)` (exported from `Scene.tsx`; the FOV is vertical, so a portrait phone needs the camera farther away to show the whole chassis), used for the initial camera (`onCreated`, from the canvas size) and by Reset view.
 
 ### web/src/twin/RobotModel.tsx
 
@@ -265,6 +265,10 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 ### tests/web/twin/digital-twin.test.tsx (React Three Fiber test renderer)
 
 - Connectors from a test board map are rendered by the R3F test renderer and clicking one calls `onSelect`; with the canvas mocked, a connector chosen from the Notes drawer opens the popover and saving a note updates the twin; Add motor lists only free motor ports; a twin with a model missing from the store shows the "on another computer" banner; `StatusPanel` shows SSID and IP from `info()` and calls `fetchRobotStatus` only once.
+
+### tests/web/twin/scene.test.ts
+
+- `fitDistance(1.6) === 0.5`, `fitDistance(0.45)` is larger than `1.2` (a portrait phone moves the camera back), and the result never exceeds the zoom limit of 2 m for aspects ≥ 0.3.
 
 ### tests/web/twin/build-twin-assets.test.ts (Node, fixtures under `tests/web/twin/fixtures/`)
 

@@ -6,6 +6,15 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { renderThumbnail } from "./thumbnail";
 
+/**
+ * Default camera distance for a canvas of this aspect ratio (width / height). The FOV is
+ * vertical, so a narrow (portrait phone) canvas needs the camera farther back to show the
+ * whole chassis (issue #70).
+ */
+export function fitDistance(aspect: number): number {
+  return aspect >= 1.2 ? 0.5 : (0.5 * 1.2) / Math.max(aspect, 0.3);
+}
+
 /** Default camera: front-left of the robot (robot faces +Z, its left is +X), 35 degrees above. */
 export function defaultCameraPosition(distance = 0.5): [number, number, number] {
   const el = (35 * Math.PI) / 180;
@@ -22,12 +31,12 @@ export interface SceneHandle {
 
 /** Lives inside the canvas: exposes the reset/capture functions through the ref. */
 const Bridge = forwardRef<SceneHandle, { controlsKey: number }>(function Bridge(_props, ref) {
-  const { gl, scene, camera, controls, invalidate } = useThree();
+  const { gl, scene, camera, controls, invalidate, size } = useThree();
   useImperativeHandle(
     ref,
     () => ({
       resetView() {
-        camera.position.set(...defaultCameraPosition());
+        camera.position.set(...defaultCameraPosition(fitDistance(size.width / Math.max(size.height, 1))));
         const c = controls as unknown as { target: THREE.Vector3; update(): void } | null;
         c?.target.set(...TARGET);
         c?.update();
@@ -54,7 +63,7 @@ const Bridge = forwardRef<SceneHandle, { controlsKey: number }>(function Bridge(
         }
       },
     }),
-    [gl, scene, camera, controls, invalidate],
+    [gl, scene, camera, controls, invalidate, size],
   );
   return null;
 });
@@ -66,7 +75,11 @@ export const Scene = forwardRef<SceneHandle, { dark: boolean; children?: ReactNo
       dpr={[1, 2]}
       camera={{ position: defaultCameraPosition(), fov: 35, near: 0.01, far: 20 }}
       gl={{ preserveDrawingBuffer: true, alpha: true, antialias: true }}
-      onCreated={({ gl }) => gl.setClearColor(dark ? "#171717" : "#f5f5f5", 1)}
+      onCreated={({ gl, camera, size }) => {
+        gl.setClearColor(dark ? "#171717" : "#f5f5f5", 1);
+        // Fit the first view to the canvas shape (portrait phones need more distance).
+        camera.position.set(...defaultCameraPosition(fitDistance(size.width / Math.max(size.height, 1))));
+      }}
     >
       <ThemeBackground dark={dark} />
       <hemisphereLight args={["#ffffff", "#667788", 1.1]} />
