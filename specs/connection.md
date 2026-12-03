@@ -466,10 +466,14 @@ Browser-only connection management, used when the app is not available.
 
 - `<WifiSetupDialog session onClose>`:
   1. Calls XRP local's `scanWifi(session)` and lists networks with signal strength; also allows typing an SSID.
-  2. Takes the password (empty for open networks) and the robot name (prefilled with the current or default name, validated with `isValidName`).
+  2. Takes the password (empty for open networks; the input has `autocomplete="new-password"` so the browser does not fill in a saved password; it is cleared when the user picks a network the scan reported as open) and the robot name (prefilled with the current or default name, validated with `isValidName`).
   3. Shows the note: "2.4 GHz networks with a password or open networks only. eduroam and networks with a login page are not supported."
   4. **Save** calls XRP local's `setupWifi(session, {ssid, password, name})`, then shows the IP and asks to restart the robot (Robot setup's `restart(session, () => reconnect(robotId))`).
-  - A `wifi_failed` error shows: wrong password, network not found or 5 GHz only, or an enterprise network such as eduroam.
+  - A `wifi_failed` error shows the reason from XRP local's `wifiFailureReason(err.status)`, followed by `(status <n>)`:
+    - `wrong_password`: "Wrong password."
+    - `not_found`: "Network not found. The robot only sees 2.4 GHz networks; check the name and move closer."
+    - `no_ip`: "The robot reached the network but got no address. Networks with a login page or device registration (such as RedRover for unregistered devices) may block it; try again."
+    - `failed`: "The robot could not join the network. Enterprise networks such as eduroam are not supported."
   - **Not now** sets the per-robot dismiss flag (exported helpers `isWifiSetupDismissed(robotId)` and `dismissWifiSetup(robotId)`).
 
 ### web/src/components/connection/ConnectPrompt.tsx
@@ -677,7 +681,7 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 - `AppGate`: renders children directly in app mode, robot-page mode, unsupported devices and when skipped. "Continue without the app" stores the skip flag.
 - `ConnectionPanel`: a robot available over USB and Bluetooth appears only in the USB row; an offline remembered robot appears greyed in its last row. In browser mode on iPhone, no Search buttons are shown, only the Wi-Fi field.
 - `ConnectionTab`: unavailable transports are disabled with a reason. In browser mode, the Wi-Fi button reads "Open robot page".
-- `WifiSetupDialog` (XRP local helpers mocked): an invalid name disables Save; a `wifi_failed` error shows the explanation text.
+- `WifiSetupDialog` (XRP local helpers mocked): an invalid name disables Save; a `wifi_failed` error with `status: -3` shows "Wrong password. (status -3)" (the real `wifiFailureReason` is kept in the mock).
 
 ### tests/app/connection/store.test.ts
 

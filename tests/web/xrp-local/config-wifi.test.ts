@@ -12,6 +12,7 @@ import {
   scanWifi,
   setupWifi,
   snippetTestWifi,
+  wifiFailureReason,
 } from "../../../web/src/xrp-local/wifi";
 import { FakeRobot, type FakeRobotOptions } from "../../core/connection/fake-robot";
 
@@ -106,6 +107,24 @@ describe("snippets", () => {
     const ssid = 'a"b\\c';
     const code = snippetTestWifi(ssid, "p'w");
     expect(code).toContain(`w.connect(${JSON.stringify(ssid)},${JSON.stringify("p'w")})`);
+  });
+
+  it("snippetTestWifi disconnects first and ignores a negative status during the grace period", () => {
+    const code = snippetTestWifi("Lab", "");
+    // Disconnect clears the stale status before the new connect.
+    expect(code.indexOf("w.disconnect()")).toBeLessThan(code.indexOf("w.connect("));
+    // A negative status ends the wait only after 3000 ms.
+    expect(code).toContain("e>=3000 and w.status()<0");
+    expect(code).toContain("e>=20000");
+  });
+
+  it("wifiFailureReason maps CYW43 link status codes", () => {
+    expect(wifiFailureReason(-3)).toBe("wrong_password");
+    expect(wifiFailureReason(-2)).toBe("not_found");
+    expect(wifiFailureReason(1)).toBe("no_ip");
+    expect(wifiFailureReason(2)).toBe("no_ip");
+    expect(wifiFailureReason(-1)).toBe("failed");
+    expect(wifiFailureReason(0)).toBe("failed");
   });
 
   it("scanWifi parses 12 entries", async () => {

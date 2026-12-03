@@ -9,7 +9,7 @@ import { useConnection } from "@/connection/react";
 import { restart } from "@/robot-setup/updates";
 import { Modal } from "@/site/Modal";
 import { useTranslation } from "@/site/i18n";
-import { scanWifi, setupWifi, type WifiNetwork } from "@/xrp-local/wifi";
+import { scanWifi, setupWifi, wifiFailureReason, type WifiNetwork } from "@/xrp-local/wifi";
 
 const DISMISS_KEY = "xrpcode.wifiSetupDismissed";
 
@@ -74,17 +74,32 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
       const res = await setupWifi(session, { ssid, password, name });
       setIp(res.ip);
     } catch (e) {
-      const code = (e as { code?: string }).code;
-      setError(
-        code === "wifi_failed"
-          ? t(
-              "xrpcode.connection.wifiFailed",
-              "The robot could not join the network: wrong password, network not found or 5 GHz only, or an enterprise network such as eduroam.",
-            )
-          : e instanceof Error
-            ? e.message
-            : String(e),
-      );
+      const err = e as { code?: string; status?: number };
+      if (err.code === "wifi_failed") {
+        // Explain the robot's link status (specs/connection.md -> WifiSetupDialog).
+        const status = typeof err.status === "number" ? err.status : -1;
+        const reason = wifiFailureReason(status);
+        const text =
+          reason === "wrong_password"
+            ? t("xrpcode.connection.wifiWrongPassword", "Wrong password.")
+            : reason === "not_found"
+              ? t(
+                  "xrpcode.connection.wifiNotFound",
+                  "Network not found. The robot only sees 2.4 GHz networks; check the name and move closer.",
+                )
+              : reason === "no_ip"
+                ? t(
+                    "xrpcode.connection.wifiNoIp",
+                    "The robot reached the network but got no address. Networks with a login page or device registration (such as RedRover for unregistered devices) may block it; try again.",
+                  )
+                : t(
+                    "xrpcode.connection.wifiFailed",
+                    "The robot could not join the network. Enterprise networks such as eduroam are not supported.",
+                  );
+        setError(`${text} (status ${status})`);
+      } else {
+        setError(e instanceof Error ? e.message : String(e));
+      }
     } finally {
       setBusy(false);
     }
@@ -133,7 +148,12 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
             {networks === null && <li className="px-2 py-1.5 text-muted">{t("xrpcode.connection.scanning", "Scanning...")}</li>}
             {networks?.map((n) => (
               <li key={n.ssid}>
-                <button type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface" onClick={() => setSsid(n.ssid)}>
+                <button type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface" onClick={() => {
+                    setSsid(n.ssid);
+                    // An open network takes no password; drop anything typed or autofilled.
+                    if (n.open) setPassword("");
+                  }}
+                >
                   {n.open ? <Wifi aria-hidden className="size-4 shrink-0 text-muted" /> : <Lock aria-hidden className="size-4 shrink-0 text-muted" />}
                   {n.ssid} ({n.rssi} dBm{n.open ? ", open" : ""})
                 </button>
@@ -149,6 +169,7 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
             <input
               className="input"
               type="password"
+              autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />

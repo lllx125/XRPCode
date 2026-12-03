@@ -13,7 +13,12 @@ vi.mock("@/connection/react", async (importOriginal) => {
   const orig = await importOriginal<typeof import("@/connection/react")>();
   return { ...orig, useConnection: () => conn };
 });
-vi.mock("@/xrp-local/wifi", () => ({ scanWifi: vi.fn(async () => []), setupWifi: vi.fn() }));
+vi.mock("@/xrp-local/wifi", async (importOriginal) => ({
+  // Keep the real wifiFailureReason; only the robot calls are mocked.
+  ...(await importOriginal<typeof import("@/xrp-local/wifi")>()),
+  scanWifi: vi.fn(async () => []),
+  setupWifi: vi.fn(),
+}));
 vi.mock("@/xrp-local/robot-config", () => ({ setName: vi.fn() }));
 vi.mock("@/robot-setup/updates", () => ({ restart: vi.fn() }));
 vi.mock("@/robot-setup/RobotSetupCard", () => ({ RobotSetupCard: () => <div data-testid="setup-card" /> }));
@@ -192,12 +197,12 @@ describe("WifiSetupDialog", () => {
 
   it("explains a wifi_failed error", async () => {
     conn = base();
-    vi.mocked(setupWifi).mockRejectedValueOnce(Object.assign(new Error("x"), { code: "wifi_failed" }));
+    vi.mocked(setupWifi).mockRejectedValueOnce(Object.assign(new Error("x"), { code: "wifi_failed", status: -3 }));
     render(<WifiSetupDialog session={session} onClose={() => undefined} />);
     fireEvent.change(screen.getByLabelText(/Network name/), { target: { value: "home" } });
     await screen.findByDisplayValue("alice");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("wrong password"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Wrong password. (status -3)"));
   });
 
   it("'Not now' remembers the dismissal for that robot", async () => {

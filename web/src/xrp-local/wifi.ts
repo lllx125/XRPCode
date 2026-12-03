@@ -32,17 +32,44 @@ for s in w.scan():
 r=sorted(b.values(),key=lambda e:-e[1])[:12]
 print('['+',\n'.join(json.dumps(e) for e in r)+']')`;
 
-/** Joins the network and prints `{"ok":true,"ip":..}` or `{"ok":false,"status":..}`. */
-export function snippetTestWifi(ssid: string, password: string, timeoutS = 15): string {
+/** Milliseconds during which a negative `wlan.status()` is not trusted after `connect()`. */
+const STATUS_GRACE_MS = 3000;
+
+/**
+ * Joins the network and prints `{"ok":true,"ip":..}` or `{"ok":false,"status":..}`.
+ *
+ * `connect()` is asynchronous on the CYW43: right after the call, `status()`
+ * can still report the failure of the previous attempt (or the state the scan
+ * left). So we disconnect first to clear it, and only treat a negative status
+ * as a failure after a short grace period (issue #50: every retry failed at once).
+ */
+export function snippetTestWifi(ssid: string, password: string, timeoutS = 20): string {
   return `import network,time,json
 w=network.WLAN(network.STA_IF);w.active(True)
+w.disconnect();time.sleep_ms(200)
 w.connect(${JSON.stringify(ssid)},${JSON.stringify(password)})
 t=time.ticks_ms()
-while not w.isconnected() and w.status()>=0 and time.ticks_diff(time.ticks_ms(),t)<${Math.round(timeoutS * 1000)}:time.sleep_ms(200)
+while not w.isconnected():
+ e=time.ticks_diff(time.ticks_ms(),t)
+ if e>=${Math.round(timeoutS * 1000)} or (e>=${STATUS_GRACE_MS} and w.status()<0):break
+ time.sleep_ms(200)
 if w.isconnected():print(json.dumps({"ok":True,"ip":w.ifconfig()[0]}))
 else:
  print(json.dumps({"ok":False,"status":w.status()}))
  w.disconnect()`;
+}
+
+export type WifiFailureReason = "wrong_password" | "not_found" | "no_ip" | "failed";
+
+/**
+ * Maps a CYW43 link status from a failed join to a reason the UI can explain:
+ * -3 bad auth, -2 no network, 1/2 still joining or no DHCP address at the timeout.
+ */
+export function wifiFailureReason(status: number): WifiFailureReason {
+  if (status === -3) return "wrong_password";
+  if (status === -2) return "not_found";
+  if (status === 1 || status === 2) return "no_ip";
+  return "failed";
 }
 
 export async function scanWifi(session: RobotSession): Promise<WifiNetwork[]> {
@@ -65,7 +92,7 @@ export async function setupWifi(
   const info = await session.info();
   if (!info.service || info.service !== SERVICE_VERSION) await installServiceFiles(session);
 
-  const res = await session.exec(snippetTestWifi(ssid, password), 25000);
+  const res = await session.exec(snippetTestWifi(ssid, password), 30000);
   const out = JSON.parse(res.stdout.trim()) as { ok: boolean; ip?: string; status?: number };
   if (!out.ok) throw new WifiFailedError(out.status ?? -1);
 
