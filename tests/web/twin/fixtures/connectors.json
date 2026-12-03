@@ -1,0 +1,4 @@
+[
+  { "ref": "J16", "id": "motor_l", "label": "Motor L", "kind": "motor", "motorIndex": 1, "boards": ["xrp-2350", "xrp-beta"] },
+  { "ref": "J8", "id": "servo_1", "label": "Servo 1", "kind": "servo", "servoIndex": 1, "boards": ["xrp-2350", "xrp-beta"] }
+]

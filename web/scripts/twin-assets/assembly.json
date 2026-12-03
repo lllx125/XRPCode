@@ -1,0 +1,128 @@
+{
+  "allowUnknownLicense": false,
+  "board": {
+    "source": "assets-src/SparkFun_XRP_Controller/docs/assets/3d_model/web_model.glb",
+    "license": "CC-BY-SA-4.0",
+    "transform": {
+      "translation_mm": [0, 38, 37],
+      "rotation_deg": [0, 180, 0],
+      "scale": 1
+    }
+  },
+  "parts": [
+    {
+      "name": "frame",
+      "source": "assets-src/XRP-3D-Printing-Files/Single Part Frame V1.3.3MF",
+      "license": "unknown",
+      "include": true,
+      "color": "#3b73a8",
+      "transform": {
+        "translation_mm": [75.2, 24, -37],
+        "rotation_deg": [180, 90, 0],
+        "scale": 1
+      },
+      "proxy": {
+        "box_mm": [192, 35, 190],
+        "offset_mm": [0, 20, 58]
+      }
+    },
+    {
+      "name": "wheel_l",
+      "source": "assets-src/XRP-3D-Printing-Files/Wheel bigger bore.3mf",
+      "license": "unknown",
+      "include": true,
+      "color": "#2b303a",
+      "transform": {
+        "translation_mm": [72, 26.4, -1],
+        "rotation_deg": [0, 0, 90],
+        "scale": 1
+      },
+      "proxy": {
+        "cylinder_mm": [54.8, 9.2],
+        "axis": "x"
+      }
+    },
+    {
+      "name": "wheel_r",
+      "source": "assets-src/XRP-3D-Printing-Files/Wheel bigger bore.3mf",
+      "license": "unknown",
+      "include": true,
+      "color": "#2b303a",
+      "transform": {
+        "translation_mm": [-72, 28.4, -1],
+        "rotation_deg": [0, 0, -90],
+        "scale": 1
+      },
+      "proxy": {
+        "cylinder_mm": [54.8, 9.2],
+        "axis": "x"
+      }
+    },
+    {
+      "name": "battery_cover",
+      "source": "assets-src/XRP-3D-Printing-Files/Battery Cover 3.3mf",
+      "license": "unknown",
+      "include": true,
+      "color": "#3b73a8",
+      "transform": {
+        "translation_mm": [75.27, 15, 78],
+        "rotation_deg": [-90, 0, 0],
+        "scale": 1
+      },
+      "proxy": {
+        "box_mm": [80, 15, 70],
+        "offset_mm": [0, 12, 0]
+      }
+    },
+    {
+      "name": "lifter_clip",
+      "source": "assets-src/XRP-3D-Printing-Files/Lifter Clip.3MF",
+      "license": "unknown",
+      "include": false,
+      "color": "#3b73a8",
+      "transform": { "translation_mm": [0, 0, 0], "rotation_deg": [0, 0, 0], "scale": 1 },
+      "proxy": { "box_mm": [28, 58, 12] }
+    },
+    {
+      "name": "lifter_hook",
+      "source": "assets-src/XRP-3D-Printing-Files/Lifter Hook bigger slot.3MF",
+      "license": "unknown",
+      "include": false,
+      "color": "#3b73a8",
+      "transform": { "translation_mm": [0, 0, 0], "rotation_deg": [0, 0, 0], "scale": 1 },
+      "proxy": { "box_mm": [21, 10, 87] }
+    },
+    {
+      "name": "ultrasonic_clip",
+      "source": "assets-src/XRP-3D-Printing-Files/Peripheral - Ultrasonic - Clip.3MF",
+      "license": "unknown",
+      "include": false,
+      "color": "#3b73a8",
+      "transform": { "translation_mm": [0, 0, 0], "rotation_deg": [0, 0, 0], "scale": 1 },
+      "proxy": { "box_mm": [28, 30, 45] }
+    },
+    {
+      "name": "reflectance_bracket",
+      "source": "assets-src/XRP-3D-Printing-Files/Reflectance Sensor Bracket.3MF",
+      "license": "unknown",
+      "include": false,
+      "color": "#3b73a8",
+      "transform": { "translation_mm": [0, 0, 0], "rotation_deg": [0, 0, 0], "scale": 1 },
+      "proxy": { "box_mm": [20, 14, 35] }
+    }
+  ],
+  "motors": {
+    "xrp-motor": {
+      "source": "assets-src/motors/Motor.3mf",
+      "license": "XRP",
+      "transform": { "translation_mm": [0, 0, 0], "rotation_deg": [0, 0, 0], "scale": 1 },
+      "connector_mm": [-15, 64, 0]
+    },
+    "n20": {
+      "source": "assets-src/motors/N20 Motor.3mf",
+      "license": "XRP",
+      "transform": { "translation_mm": [-9.2, 0, 0], "rotation_deg": [0, 180, 0], "scale": 1 },
+      "connector_mm": [-26.2, 0, 0]
+    }
+  }
+}

@@ -1,0 +1,22 @@
+[
+  { "ref": "J16", "id": "motor_l", "label": "Motor L", "kind": "motor", "motorIndex": 1, "boards": ["xrp-2350", "xrp-beta"] },
+  { "ref": "J18", "id": "motor_r", "label": "Motor R", "kind": "motor", "motorIndex": 2, "boards": ["xrp-2350", "xrp-beta"] },
+  { "ref": "J17", "id": "motor_3", "label": "Motor 3", "kind": "motor", "motorIndex": 3, "boards": ["xrp-2350", "xrp-beta"] },
+  { "ref": "J19", "id": "motor_4", "label": "Motor 4", "kind": "motor", "motorIndex": 4, "boards": ["xrp-2350", "xrp-beta"] },
+  { "ref": "J8", "id": "servo_1", "label": "Servo 1", "kind": "servo", "servoIndex": 1, "boards": ["xrp-2350", "xrp-beta"] },
+  { "ref": "J9", "id": "servo_2", "label": "Servo 2", "kind": "servo", "servoIndex": 2, "boards": ["xrp-2350", "xrp-beta"] },
+  { "ref": "J10", "id": "servo_3", "label": "Servo 3", "kind": "servo", "servoIndex": 3, "boards": ["xrp-2350"] },
+  { "ref": "J11", "id": "servo_4", "label": "Servo 4", "kind": "servo", "servoIndex": 4, "boards": ["xrp-2350"] },
+  { "ref": "J15", "id": "rangefinder", "label": "Rangefinder", "kind": "rangefinder", "boards": ["xrp-2350", "xrp-beta"] },
+  { "ref": "J12", "id": "line", "label": "Line sensor", "kind": "line", "boards": ["xrp-2350", "xrp-beta"] },
+  { "ref": "J14", "id": "qwiic_0", "label": "Qwiic (I2C0)", "kind": "qwiic", "boards": ["xrp-2350", "xrp-beta"] },
+  { "ref": "J13", "id": "qwiic_1", "label": "Qwiic (I2C1)", "kind": "qwiic", "boards": ["xrp-2350"] },
+  { "ref": "J5", "id": "io_1", "label": "I/O header 1", "kind": "io", "boards": ["xrp-2350"] },
+  { "ref": "J4", "id": "io_2", "label": "I/O header 2", "kind": "io", "boards": ["xrp-2350"] },
+  { "ref": "J6", "id": "io_3", "label": "I/O header 3", "kind": "io", "boards": ["xrp-2350"] },
+  { "ref": "J7", "id": "io_4", "label": "I/O header 4", "kind": "io", "boards": ["xrp-2350"] },
+  { "ref": "SW4", "id": "button", "label": "User button", "kind": "button", "boards": ["xrp-2350", "xrp-beta"] },
+  { "ref": "D4", "id": "rgb_led", "label": "RGB LED", "kind": "led", "boards": ["xrp-2350"] },
+  { "ref": "J1", "id": "power", "label": "Battery", "kind": "power", "boards": ["xrp-2350", "xrp-beta"] },
+  { "ref": "J2", "id": "usb", "label": "USB-C", "kind": "power", "boards": ["xrp-2350", "xrp-beta"] }
+]

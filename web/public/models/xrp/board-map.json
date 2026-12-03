@@ -1,0 +1,701 @@
+{
+  "version": 1,
+  "source": "SparkFun_XRP_Controller.kicad_pcb v20",
+  "boards": {
+    "xrp-2350": {
+      "connectors": [
+        {
+          "id": "motor_l",
+          "ref": "J16",
+          "label": "Motor L",
+          "kind": "motor",
+          "motorIndex": 1,
+          "pins": [
+            "MOTOR_L_OUT+",
+            "MOTOR_L_OUT-",
+            "GPIO30/ENCODER_LA",
+            "GPIO31/ENCODER_LB"
+          ],
+          "position": [
+            -0.0291,
+            0.0058,
+            -0.0143
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "motor_r",
+          "ref": "J18",
+          "label": "Motor R",
+          "kind": "motor",
+          "motorIndex": 2,
+          "pins": [
+            "MOTOR_R_OUT+",
+            "MOTOR_R_OUT-",
+            "GPIO24/ENCODER_RA",
+            "GPIO25/ENCODER_RB"
+          ],
+          "position": [
+            0.0291,
+            0.0058,
+            -0.0143
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "motor_3",
+          "ref": "J17",
+          "label": "Motor 3",
+          "kind": "motor",
+          "motorIndex": 3,
+          "pins": [
+            "MOTOR_3_OUT+",
+            "MOTOR_3_OUT-",
+            "GPIO22/ENCODER_3A",
+            "GPIO23/ENCODER_3B"
+          ],
+          "position": [
+            -0.0291,
+            0.0058,
+            -0.0029
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "motor_4",
+          "ref": "J19",
+          "label": "Motor 4",
+          "kind": "motor",
+          "motorIndex": 4,
+          "pins": [
+            "MOTOR_4_OUT+",
+            "MOTOR_4_OUT-",
+            "GPIO2/ENCODER_4A",
+            "GPIO3/ENCODER_4B"
+          ],
+          "position": [
+            0.0291,
+            0.0058,
+            -0.0029
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "servo_1",
+          "ref": "J8",
+          "label": "Servo 1",
+          "kind": "servo",
+          "servoIndex": 1,
+          "pins": [
+            "GPIO6/SERVO_1"
+          ],
+          "position": [
+            -0.0305,
+            0.009,
+            0.006
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "servo_2",
+          "ref": "J9",
+          "label": "Servo 2",
+          "kind": "servo",
+          "servoIndex": 2,
+          "pins": [
+            "GPIO9/SERVO_2"
+          ],
+          "position": [
+            0.0305,
+            0.009,
+            0.006
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "servo_3",
+          "ref": "J10",
+          "label": "Servo 3",
+          "kind": "servo",
+          "servoIndex": 3,
+          "pins": [
+            "GPIO7/SERVO_3"
+          ],
+          "position": [
+            -0.0305,
+            0.009,
+            0.0162
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "servo_4",
+          "ref": "J11",
+          "label": "Servo 4",
+          "kind": "servo",
+          "servoIndex": 4,
+          "pins": [
+            "GPIO8/SERVO_4"
+          ],
+          "position": [
+            0.0305,
+            0.009,
+            0.0162
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "rangefinder",
+          "ref": "J15",
+          "label": "Rangefinder",
+          "kind": "rangefinder",
+          "pins": [
+            "GPIO0/DIST_TRIG",
+            "GPIO1/DIST_ECHO"
+          ],
+          "position": [
+            0.0223,
+            0.0058,
+            -0.0232
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "line",
+          "ref": "J12",
+          "label": "Line sensor",
+          "kind": "line",
+          "pins": [
+            "GPIO44/LINE_L",
+            "GPIO45/LINE_R"
+          ],
+          "position": [
+            -0.0223,
+            0.0058,
+            -0.0232
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "qwiic_0",
+          "ref": "J14",
+          "label": "Qwiic (I2C0)",
+          "kind": "qwiic",
+          "pins": [
+            "GPIO4/SDA0",
+            "GPIO5/SCL0"
+          ],
+          "position": [
+            0.0153,
+            0.0058,
+            -0.0232
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "qwiic_1",
+          "ref": "J13",
+          "label": "Qwiic (I2C1)",
+          "kind": "qwiic",
+          "pins": [
+            "GPIO38/SDA1",
+            "GPIO39/SCL1"
+          ],
+          "position": [
+            -0.0153,
+            0.0058,
+            -0.0232
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "io_1",
+          "ref": "J5",
+          "label": "I/O header 1",
+          "kind": "io",
+          "pins": [
+            "GPIO0/DIST_TRIG",
+            "GPIO1/DIST_ECHO",
+            "GPIO2/ENCODER_4A",
+            "GPIO3/ENCODER_4B",
+            "GPIO4/SDA0",
+            "GPIO5/SCL0",
+            "GPIO6/SERVO_1",
+            "GPIO7/SERVO_3",
+            "GPIO8/SERVO_4",
+            "GPIO9/SERVO_2",
+            "GPIO10/MOTOR_4_IN1",
+            "GPIO11/MOTOR_4_IN2",
+            "GPIO12",
+            "GPIO13",
+            "GPIO14",
+            "GPIO15"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            -0.0003
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "io_2",
+          "ref": "J4",
+          "label": "I/O header 2",
+          "kind": "io",
+          "pins": [
+            "GPIO36/USER_BUTTON",
+            "GPIO38/SDA1",
+            "GPIO39/SCL1",
+            "GPIO42/CURRENT_M4",
+            "GPIO43/CURRENT_MR",
+            "GPIO24/ENCODER_RA",
+            "GPIO25/ENCODER_RB",
+            "GPIO32/MOTOR_R_IN1",
+            "GPIO33/MOTOR_R_IN2",
+            "MOTOR_R/4_VREF",
+            "MOTOR_R/4_~{FAULT}"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            -0.0003
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "io_3",
+          "ref": "J6",
+          "label": "I/O header 3",
+          "kind": "io",
+          "pins": [
+            "GPIO46/VIN_MEAS",
+            "GPIO45/LINE_R",
+            "GPIO44/LINE_L",
+            "GPIO22/ENCODER_3A",
+            "GPIO21/MOTOR_3_IN2",
+            "GPIO20/MOTOR_3_IN1",
+            "GPIO19",
+            "GPIO18",
+            "GPIO17",
+            "GPIO16"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            -0.0003
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "io_4",
+          "ref": "J7",
+          "label": "I/O header 4",
+          "kind": "io",
+          "pins": [
+            "GPIO41/CURRENT_M3",
+            "GPIO40/CURRENT_ML",
+            "GPIO23/ENCODER_3B",
+            "GPIO35/MOTOR_L_IN2",
+            "GPIO34/MOTOR_L_IN1",
+            "GPIO31/ENCODER_LB",
+            "GPIO30/ENCODER_LA",
+            "MOTOR_L/3_~{FAULT}",
+            "MOTOR_L/3_VREF"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            -0.0003
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "button",
+          "ref": "SW4",
+          "label": "User button",
+          "kind": "button",
+          "pins": [
+            "GPIO36/USER_BUTTON"
+          ],
+          "position": [
+            0.0235,
+            0.0042,
+            0.0238
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "rgb_led",
+          "ref": "D4",
+          "label": "RGB LED",
+          "kind": "led",
+          "pins": [
+            "GPIO37/NEOPIXEL"
+          ],
+          "position": [
+            -0.0229,
+            0.0024,
+            -0.0162
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "power",
+          "ref": "J1",
+          "label": "Battery",
+          "kind": "power",
+          "pins": [],
+          "position": [
+            -0.0188,
+            0.0126,
+            0.0194
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "usb",
+          "ref": "J2",
+          "label": "USB-C",
+          "kind": "power",
+          "pins": [],
+          "position": [
+            0,
+            0.0049,
+            0.0227
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        }
+      ]
+    },
+    "xrp-beta": {
+      "connectors": [
+        {
+          "id": "motor_l",
+          "ref": "J16",
+          "label": "Motor L",
+          "kind": "motor",
+          "motorIndex": 1,
+          "pins": [
+            "MOTOR_L_OUT+",
+            "MOTOR_L_OUT-",
+            "GPIO30/ENCODER_LA",
+            "GPIO31/ENCODER_LB"
+          ],
+          "position": [
+            -0.0291,
+            0.0058,
+            -0.0143
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "motor_r",
+          "ref": "J18",
+          "label": "Motor R",
+          "kind": "motor",
+          "motorIndex": 2,
+          "pins": [
+            "MOTOR_R_OUT+",
+            "MOTOR_R_OUT-",
+            "GPIO24/ENCODER_RA",
+            "GPIO25/ENCODER_RB"
+          ],
+          "position": [
+            0.0291,
+            0.0058,
+            -0.0143
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "motor_3",
+          "ref": "J17",
+          "label": "Motor 3",
+          "kind": "motor",
+          "motorIndex": 3,
+          "pins": [
+            "MOTOR_3_OUT+",
+            "MOTOR_3_OUT-",
+            "GPIO22/ENCODER_3A",
+            "GPIO23/ENCODER_3B"
+          ],
+          "position": [
+            -0.0291,
+            0.0058,
+            -0.0029
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "motor_4",
+          "ref": "J19",
+          "label": "Motor 4",
+          "kind": "motor",
+          "motorIndex": 4,
+          "pins": [
+            "MOTOR_4_OUT+",
+            "MOTOR_4_OUT-",
+            "GPIO2/ENCODER_4A",
+            "GPIO3/ENCODER_4B"
+          ],
+          "position": [
+            0.0291,
+            0.0058,
+            -0.0029
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "servo_1",
+          "ref": "J8",
+          "label": "Servo 1",
+          "kind": "servo",
+          "servoIndex": 1,
+          "pins": [
+            "GPIO6/SERVO_1"
+          ],
+          "position": [
+            -0.0305,
+            0.009,
+            0.006
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "servo_2",
+          "ref": "J9",
+          "label": "Servo 2",
+          "kind": "servo",
+          "servoIndex": 2,
+          "pins": [
+            "GPIO9/SERVO_2"
+          ],
+          "position": [
+            0.0305,
+            0.009,
+            0.006
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "rangefinder",
+          "ref": "J15",
+          "label": "Rangefinder",
+          "kind": "rangefinder",
+          "pins": [
+            "GPIO0/DIST_TRIG",
+            "GPIO1/DIST_ECHO"
+          ],
+          "position": [
+            0.0223,
+            0.0058,
+            -0.0232
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "line",
+          "ref": "J12",
+          "label": "Line sensor",
+          "kind": "line",
+          "pins": [
+            "GPIO44/LINE_L",
+            "GPIO45/LINE_R"
+          ],
+          "position": [
+            -0.0223,
+            0.0058,
+            -0.0232
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "qwiic_0",
+          "ref": "J14",
+          "label": "Qwiic (I2C0)",
+          "kind": "qwiic",
+          "pins": [
+            "GPIO4/SDA0",
+            "GPIO5/SCL0"
+          ],
+          "position": [
+            0.0153,
+            0.0058,
+            -0.0232
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "button",
+          "ref": "SW4",
+          "label": "User button",
+          "kind": "button",
+          "pins": [
+            "GPIO36/USER_BUTTON"
+          ],
+          "position": [
+            0.0235,
+            0.0042,
+            0.0238
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "power",
+          "ref": "J1",
+          "label": "Battery",
+          "kind": "power",
+          "pins": [],
+          "position": [
+            -0.0188,
+            0.0126,
+            0.0194
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "usb",
+          "ref": "J2",
+          "label": "USB-C",
+          "kind": "power",
+          "pins": [],
+          "position": [
+            0,
+            0.0049,
+            0.0227
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        }
+      ]
+    }
+  }
+}

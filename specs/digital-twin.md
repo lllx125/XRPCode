@@ -9,7 +9,7 @@ The `/(slug)/twin` subpage (top-bar label "Robot"): a 3D model of the robot, cen
 
 A rendered snapshot of the twin is the robot's picture on the home-page robot cards.
 
-Decisions: the standard XRP model is built from open-source CAD (2026-11-20, issue #27): the SparkFun XRP Controller board (`sparkfun/SparkFun_XRP_Controller`, CC BY-SA 4.0) and the Open-STEM printed parts (`Open-STEM/V1.0-XRP-3D-Printing-Files`, no license file yet), both git submodules under `assets-src/`. A build script turns them into the files in `web/public/models/`, which are committed, so normal development and Vercel builds never need the submodules. No open motor model exists, so motors are simple generated shapes. Minimal robot rule (`specs/xrp-local.md`): the robot only stores a small `/lib/xrpcode/twin.json` (notes and motors, ≤ 8 KB); custom models and thumbnails stay in the browser's IndexedDB, keyed by robot id (decision 2026-11-20, issue #26: also in app mode, so there is one store and no app API; a model imported in one browser must be imported again in another). Status comes from data Connection already has; the twin never polls the robot.
+Decisions: the standard XRP model is built from open-source CAD (2026-11-20, issue #27): the SparkFun XRP Controller board (`sparkfun/SparkFun_XRP_Controller`, CC BY-SA 4.0) and the Open-STEM printed parts (`Open-STEM/V1.0-XRP-3D-Printing-Files`, no license file yet), both git submodules under `assets-src/`. Motor models are built from `assets-src/motors/Motor.3mf` and `assets-src/motors/N20 Motor.3mf` (committed CAD exports). A build script turns them into the files in `web/public/models/`, which are committed, so normal development and Vercel builds never need the submodules. Minimal robot rule (`specs/xrp-local.md`): the robot only stores a small `/lib/xrpcode/twin.json` (notes and motors, ≤ 8 KB); custom models and thumbnails stay in the browser's IndexedDB, keyed by robot id (decision 2026-11-20, issue #26: also in app mode, so there is one store and no app API; a model imported in one browser must be imported again in another). Status comes from data Connection already has; the twin never polls the robot.
 
 ## Relevant code
 
@@ -38,7 +38,7 @@ Website (`web/src/twin/`):
 - `web/scripts/twin-assets/threemf.mjs` (3MF → indexed mesh)
 - `web/scripts/twin-assets/kicad.mjs` (reads footprint pad nets from the `.kicad_pcb`)
 - `web/scripts/twin-assets/proxies.mjs` (generated shapes: motors, and stand-ins for parts whose license is unknown)
-- Sources (git submodules, `update = none`; the SparkFun one is shallow): `assets-src/SparkFun_XRP_Controller`, `assets-src/XRP-3D-Printing-Files`
+- Sources (git submodules, `update = none`; the SparkFun one is shallow): `assets-src/SparkFun_XRP_Controller`, `assets-src/XRP-3D-Printing-Files`; motor CAD exports: `assets-src/motors/Motor.3mf`, `assets-src/motors/N20 Motor.3mf`.
 
 No local app code.
 
@@ -72,7 +72,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
   - `kind`: `"motor" | "servo" | "rangefinder" | "line" | "qwiic" | "io" | "power" | "button" | "led"`. Motor connectors carry `motorIndex` (1 = left, 2 = right, 3, 4, as `EncodedMotor.get_default_encoded_motor(index)`); servo connectors carry `servoIndex` (1–4, as `Servo.get_default_servo(index)`).
   - `pins`: display only, taken from the PCB nets of the connector's pads (see step 4 below).
   - Keys are Robot setup's board ids. Only the current controller (`xrp-2350`) has a model. The beta board (`xrp-beta`) is shown with the same model and the subset of connectors it has (an approximation; noted in `CREDITS.md`). `xrp-nano` has no entry.
-- `xrp-motor.glb`, `n20.glb`: one motor each, origin at the shaft base, shaft along +X, with an empty node `connector` where the wire starts. Generated shapes (no open motor model exists).
+- `xrp-motor.glb`, `n20.glb`: one motor each, origin at the shaft base, shaft along +X, with an empty node `connector` where the wire starts. Built from `assets-src/motors/Motor.3mf` and `assets-src/motors/N20 Motor.3mf` (preserving their 3MF `<m:colorgroup>` materials).
 - `CREDITS.md`: attribution for every source file used (see step 7).
 
 ### web/scripts/build-twin-assets.mjs
@@ -83,7 +83,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
   2. **Printed parts.** For each entry of `assembly.json` `parts` with `include: true`, read the 3MF with `threemf.mjs` and add one mesh node named `name` with one material (`color`, metallic 0, roughness 0.8) and the entry's `transform`. Initial parts: `frame` (`Single Part Frame V1.3.3MF`), `wheel_l` and `wheel_r` (`Wheel bigger bore.3mf`, Ø 54.8 × 9.2 mm), `battery_cover` (`Battery Cover 3.3mf`); the lifter, ultrasonic clip and reflectance bracket are listed with `include: false`. The transforms are fitted once by hand while implementing (frame axle holes on the wheel axis, board standoffs on the frame's board mount, wheel bottoms at y = 0) and checked with `--preview` against `assets-src/XRP-3D-Printing-Files/XRP Robot.jpg`.
   3. **License gate.** A part whose `license` is `"unknown"` (all Open-STEM parts today) is used only when the top-level `allowUnknownLicense` is `true`; it starts `false` until Open-STEM confirms a license (tracked in a GitHub issue). Otherwise `proxies.mjs` builds the part's `proxy` from `assembly.json` instead (`{"box_mm": [w, h, d]}` or `{"cylinder_mm": [diameter, width], "axis": "x"}`, same `name`, `transform` and `color`), so the model always has `frame`, `wheel_l`, `wheel_r`.
   4. **Board map.** For each entry of `connectors.json`, find the node named `ref` under `board` (missing → the build fails with the reference name). `position` = `[center x, max y, center z]` of that node's bounding box in `board`-local coordinates, rounded to 0.1 mm; `normal` = `[0, 1, 0]`. `pins` = the nets of that footprint's pads from `kicad.mjs` (`assets-src/SparkFun_XRP_Controller/Hardware/SparkFun_XRP_Controller.kicad_pcb`), in pad order, de-duplicated, keeping only nets that start with `GPIO` or `MOTOR_`. The entry is written to each board listed in its `boards`.
-  5. **Motors.** `proxies.mjs` builds `xrp-motor.glb` and `n20.glb` from `assembly.json` `motors` (a gearbox box, a motor can cylinder, a shaft cylinder, approximate sizes in mm; N20: gearbox 12 × 10 × 9, can Ø 12 × 15, shaft Ø 3 × 10), each with its `connector` empty node at the back of the can.
+  5. **Motors.** Build `xrp-motor.glb` and `n20.glb` from `assembly.json` `motors`: if `source` is provided, read its multi-color groups with `threemf.mjs` `readThreeMFGroups`, apply `transform` so the shaft base is at the origin and shaft points along +X, add the empty `connector` node at `connector_mm` (at the back of the motor/can), and optimize (`normals()`, `dedup()`, `weld()`, `prune()`, `reorder()`, `quantize()`, `meshopt()`); otherwise fall back to `proxies.mjs` `motorDocument(spec)`.
   6. **Optimize.** `dedup()`, `weld()`, then `simplify()` with `MeshoptSimplifier`, starting at error 0.0001 and doubling until the whole model is within the triangle budget (the SparkFun board alone is about 233 000 triangles); `prune()`; `reorder()` + `quantize()`; write with `EXT_meshopt_compression`. No `join()`/`flatten()`, so the board's reference-designator nodes survive. Fails if the result is over 3 MB.
   7. **Credits.** Write `CREDITS.md`: for each source file used, the repository, its submodule commit (`git -C <submodule> rev-parse HEAD`), the file path, the license (CC BY-SA 4.0 for the SparkFun files; "unknown, used with Open-STEM's permission" or omitted when the gate is off) and "converted, simplified, recolored and assembled by XRPCode". `xrp.glb` and `board-map.json` are CC BY-SA 4.0 (share-alike of the SparkFun board).
   8. Print a summary: triangles per top-level node, output sizes.
@@ -123,6 +123,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 ### web/scripts/twin-assets/threemf.mjs
 
 - `readThreeMF(path): Promise<{positions: Float32Array, indices: Uint32Array}>`: unzips with `fflate`, parses `3D/3dmodel.model` and any `3D/Objects/*.model` it references (`p:path`) with `fast-xml-parser`, resolves `<component>` and `<item>` transforms (3 × 4 row-major matrices), merges every build item into one indexed mesh, and converts `unit` (`millimeter` default, also `micron`, `centimeter`, `inch`, `foot`, `meter`) to meters. Colors and materials in the file are ignored.
+- `readThreeMFGroups(path): Promise<{color: string | null, positions: Float32Array, indices: Uint32Array}[]>`: same 3MF parser, grouping triangles by resolved `<m:colorgroup>` hex color (`pid`/`pindex` on `<object>` or `pid`/`p1` on `<triangle>`) so multi-color exports (e.g., motors) preserve their colors.
 
 ### web/scripts/twin-assets/kicad.mjs
 
