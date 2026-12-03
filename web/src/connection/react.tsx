@@ -18,7 +18,7 @@ import {
   type TransportKind,
 } from "@xrpcode/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AppClient, probeApp, type AppEvent } from "./app-client";
+import { AppClient, probeApp, type AppEvent, type AppInfo } from "./app-client";
 import { detectEnvironment, type Environment } from "./environment";
 import { BrowserConnectionManager } from "./manager";
 
@@ -34,6 +34,8 @@ export interface ConnectionValue {
   env: Environment;
   /** False until the first app probe finished (so the UI does not flash the app gate). */
   ready: boolean;
+  /** The local app's last health answer (version, available update); `null` outside app mode. */
+  app: AppInfo | null;
   robots: RobotSummary[];
   connect(summary: RobotSummary, opts?: ConnectOptions): Promise<RobotSession>;
   disconnect(robotId: string): Promise<void>;
@@ -62,6 +64,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const env = useMemo(() => detectEnvironment(), []);
   const [mode, setMode] = useState<ConnectionMode>(env.onRobotPage ? "robotPage" : "browser");
   const [ready, setReady] = useState(env.onRobotPage);
+  const [app, setApp] = useState<AppInfo | null>(null);
   const [robots, setRobots] = useState<RobotSummary[]>([]);
 
   const client = useMemo(() => new AppClient(), []);
@@ -77,6 +80,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     if (env.onRobotPage) return;
     const info = await probeApp();
     if (cancelledRef.current) return;
+    setApp(info);
     if (info) {
       // The app owns all connections now: release any browser-held port.
       if (modeRef.current !== "app") void manager.closeAll();
@@ -224,6 +228,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       mode,
       env,
       ready,
+      app: mode === "app" ? app : null,
       robots,
       connect,
       disconnect,
@@ -234,7 +239,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       browser: mode === "app" ? null : manager,
       refresh,
     }),
-    [mode, env, ready, robots, connect, disconnect, switchTransport, reconnect, sessionFor, recheckApp, manager, refresh],
+    [mode, env, ready, app, robots, connect, disconnect, switchTransport, reconnect, sessionFor, recheckApp, manager, refresh],
   );
 
   return <ConnectionContext.Provider value={value}>{children}</ConnectionContext.Provider>;

@@ -1,6 +1,7 @@
 import { BookOpen } from "lucide-react";
 import { Link } from "react-router";
 import { AppGate } from "@/components/connection/AppGate";
+import { AppUpdateBanner } from "@/components/connection/AppUpdateBanner";
 import { ConnectionPanel } from "@/components/connection/ConnectionPanel";
 import { useTranslation } from "@/site/i18n";
 import { ThemeToggle } from "@/site/theme";
@@ -32,6 +33,7 @@ export default function Home() {
           </div>
         </div>
       </header>
+      <AppUpdateBanner />
       <main className="mx-auto max-w-5xl px-4 pt-10 pb-16 sm:pt-14">
         <AppGate>
           <ConnectionPanel />

@@ -139,6 +139,36 @@ export function appSocket(
 export interface AppInfo {
   version: string;
   clientId: string;
+  /** A newer app release found by the app's own GitHub check (`null` when up to date or unknown). */
+  update: { version: string; url: string } | null;
+}
+
+/**
+ * The oldest app version whose local API this website supports. Raise it whenever the
+ * site starts using a new app route; older apps then get a "required" update banner.
+ */
+export const MIN_APP_VERSION = "0.1.0";
+
+/**
+ * True when dotted numeric version `a` is older than `b` (`0.9.1` < `0.10.0`).
+ * A leading `v` is ignored and missing or non-numeric parts count as 0.
+ */
+export function isOlderVersion(a: string, b: string): boolean {
+  const parts = (v: string) => v.replace(/^v/i, "").split(".").map((x) => Number.parseInt(x, 10) || 0);
+  const pa = parts(a);
+  const pb = parts(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d < 0;
+  }
+  return false;
+}
+
+/** Reads the health response's `update` field; anything malformed is `null`. */
+function parseUpdate(u: unknown): AppInfo["update"] {
+  if (!u || typeof u !== "object") return null;
+  const { version, url } = u as { version?: unknown; url?: unknown };
+  return typeof version === "string" && typeof url === "string" && /^https:\/\//.test(url) ? { version, url } : null;
 }
 
 /** `GET /api/health`; `null` when the app is not running, blocked, or not ours. */
@@ -148,9 +178,9 @@ export async function probeApp(timeoutMs = 800): Promise<AppInfo | null> {
   try {
     const res = await fetch(APP_BASE_URL + "/api/health", { signal: controller.signal });
     if (!res.ok) return null;
-    const j = (await res.json()) as { app?: string; version?: string; client_id?: string };
+    const j = (await res.json()) as { app?: string; version?: string; client_id?: string; update?: unknown };
     if (j.app !== "xrpcode") return null;
-    return { version: String(j.version ?? ""), clientId: String(j.client_id ?? "") };
+    return { version: String(j.version ?? ""), clientId: String(j.client_id ?? ""), update: parseUpdate(j.update) };
   } catch {
     return null;
   } finally {

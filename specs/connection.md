@@ -53,6 +53,7 @@ Website (`web/src/connection/`):
 - `web/src/components/connection/ConnectionTab.tsx` (Connection subpage content)
 - `web/src/components/connection/WifiSetupDialog.tsx` (Wi-Fi setup popup)
 - `web/src/components/connection/ConnectPrompt.tsx` (shown on a robot page that is not connected)
+- `web/src/components/connection/AppUpdateBanner.tsx` (prompts to update the local app, issue #49)
 
 Local app (`app/src/connection/`):
 
@@ -371,7 +372,8 @@ Every browser call to the local app goes through the two helpers below (Coding P
 
 - `appRequest<T>(path: string, init?: {method?; json?: unknown; body?: BodyInit; timeoutMs?: number}): Promise<T>`: `fetch(APP_BASE_URL + path)` with JSON encoding of `json`; parses a JSON response (raw `Uint8Array` when the response is `application/octet-stream`; `undefined` for `204`). A non-2xx response with a `{code, message}` body throws `robotErrorFromJson(body)`; a network failure throws `RobotError("app_unreachable")`.
 - `appSocket(path: string, handlers: {onMessage(data: string | ArrayBuffer): void; onOpen?(): void}): {send(data: string | Uint8Array): void; close(): void}`: a WebSocket to `ws://127.0.0.1:47823<path>` that reconnects every 2 s until `close()` is called.
-- `probeApp(timeoutMs = 800): Promise<AppInfo | null>`: `GET /api/health`. `null` on any failure (app not running, blocked by the browser, or a wrong `app` field). `AppInfo = { version: string; clientId: string }`.
+- `probeApp(timeoutMs = 800): Promise<AppInfo | null>`: `GET /api/health`. `null` on any failure (app not running, blocked by the browser, or a wrong `app` field). `AppInfo = { version: string; clientId: string; update: {version: string; url: string} | null }` (`update` = App shell's `updates.latest()`: a newer release on GitHub; anything malformed → `null`).
+- `MIN_APP_VERSION` (string constant): the oldest app version whose local API this website supports; raised whenever the site starts using a new app route. `isOlderVersion(a, b): boolean` compares dotted numeric versions (`"0.9.1" < "0.10.0"`; a leading `v` and missing parts count as 0).
 - `launchApp(): void`: sets `location.href = "xrpcode://open"`. Must be called from a click handler.
 - `waitForApp(timeoutMs = 15000): Promise<AppInfo | null>`: calls `probeApp` every 1 s until it succeeds or the time is up.
 - `class AppClient`
@@ -412,7 +414,7 @@ Browser-only connection management, used when the app is not available.
 ### web/src/connection/react.tsx
 
 - `<ConnectionProvider>`: created once above all robot routes (Site), so connections survive client-side navigation.
-  - On mount: `detectEnvironment()`, then `probeApp()`. Exposes `mode: "app" | "browser" | "robotPage"` and either an `AppClient` or a `BrowserConnectionManager`.
+  - On mount: `detectEnvironment()`, then `probeApp()`. Exposes `mode: "app" | "browser" | "robotPage"` and either an `AppClient` or a `BrowserConnectionManager`, plus `app: AppInfo | null` (the last successful probe; `null` outside app mode).
   - Re-probes the app every 5 s while in `browser` mode on an `appSupported` device, so launching the app later switches to `app` mode.
 - `useConnection(): { mode; env; robots: RobotSummary[]; connect(summary, opts?: {transport?; takeover?}): Promise<RobotSession>; disconnect(robotId): Promise<void>; switchTransport(robotId, transport | null): Promise<void> ; reconnect(robotId, timeoutMs = 20000): Promise<RobotSession> }` plus helpers used by the components: `ready: boolean` (first app probe finished), `recheckApp()`, `sessionFor(robotId): RobotSession | null`, `refresh()` (re-read the list now) and `browser: BrowserConnectionManager | null` (`null` in app mode).
   - `reconnect` is used after the robot resets on purpose (Robot setup's `restart`, BOOTSEL, Wi-Fi setup): app mode waits until the robot is available in `robots` again, then `connect`s it; browser mode re-opens the last transport (granted USB port, Bluetooth device, or the robot page's socket) every 1 s until it works. Throws `RobotTimeoutError` after `timeoutMs`.
@@ -487,6 +489,12 @@ Browser-only connection management, used when the app is not available.
     - `no_ip`: "The robot reached the network but got no address. Networks with a login page or device registration (such as RedRover for unregistered devices) may block it; try again."
     - `failed`: "The robot could not join the network. Enterprise networks such as eduroam are not supported."
   - **Not now** sets the per-robot dismiss flag (exported helpers `isWifiSetupDismissed(robotId)` and `dismissWifiSetup(robotId)`).
+
+### web/src/components/connection/AppUpdateBanner.tsx
+
+- `<AppUpdateBanner>`: rendered by Site on the home page (under the header) and in the robot shell (under the top bar). Renders nothing unless `mode === "app"` and `app` is known.
+  - `isOlderVersion(app.version, MIN_APP_VERSION)`: a `banner banner-warning`, not dismissible: "This website needs XRPCode app v{min} or newer (you have v{version}). Update the app to keep using it." with a **Download** link (`app.update?.url`, else the GitHub releases page `https://github.com/lllx125/XRPCode/releases`, new tab).
+  - Else, when `app.update` is set and `localStorage["xrpcode.appUpdateDismissed"] !== app.update.version`: a `banner banner-brand`: "XRPCode app v{update} is available (you have v{version})." with **Download** (`app.update.url`, new tab) and a close button that stores the version in that key (storage errors ignored), so the banner returns only for a newer release.
 
 ### web/src/components/connection/ConnectPrompt.tsx
 
@@ -690,6 +698,9 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 - `getBrowserClientId` returns the same id twice and stores it in the given `Storage`.
 
 ### tests/web/connection/components.test.tsx (React Testing Library)
+
+- `AppUpdateBanner`: nothing in browser mode or without `update`; with `update` shows the versions and a Download link to `update.url`, and closing hides it and keeps it hidden for that version (a newer version shows again); an app older than `MIN_APP_VERSION` gets the required banner with no close button.
+- `isOlderVersion`: `0.9.1 < 0.10.0`, `v1.2 == 1.2.0`, `1.0.0` not older than `1.0.0`; `probeApp` passes a well-formed `update` and turns a malformed one into `null`.
 
 - `AppGate`: renders children directly in app mode, robot-page mode, unsupported devices and when skipped. "Continue without the app" stores the skip flag.
 - `ConnectionPanel`: a robot available over USB and Bluetooth appears only in the USB row; an offline remembered robot appears greyed in its last row. In browser mode on iPhone, no Search buttons are shown, only the Wi-Fi field.

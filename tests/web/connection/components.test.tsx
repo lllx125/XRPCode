@@ -29,6 +29,7 @@ vi.mock("@/connection/app-client", async (importOriginal) => ({
 }));
 
 import { AppGate } from "@/components/connection/AppGate";
+import { AppUpdateBanner, DISMISS_KEY } from "@/components/connection/AppUpdateBanner";
 import { ConnectionPanel } from "@/components/connection/ConnectionPanel";
 import { ConnectionTab } from "@/components/connection/ConnectionTab";
 import { WifiSetupDialog } from "@/components/connection/WifiSetupDialog";
@@ -149,6 +150,46 @@ describe("ConnectionPanel", () => {
     expect(screen.queryByText("Search USB")).toBeNull();
     expect(screen.queryByText("Search Bluetooth")).toBeNull();
     expect(screen.getByLabelText(/Robot name or address/)).toBeTruthy();
+  });
+});
+
+// -- AppUpdateBanner (#49) ---------------------------------------------------
+
+describe("AppUpdateBanner", () => {
+  const update = { version: "9.0.0", url: "https://example.test/app-v9" };
+
+  it("renders nothing in browser mode or when the app is up to date", () => {
+    conn = base({ app: { version: "1.0.0", clientId: "c", update } });
+    const { container, unmount } = render(<AppUpdateBanner />);
+    expect(container.textContent).toBe("");
+    unmount();
+    conn = base({ mode: "app", app: { version: "1.0.0", clientId: "c", update: null } });
+    expect(render(<AppUpdateBanner />).container.textContent).toBe("");
+  });
+
+  it("offers the update and stays closed for that version only", () => {
+    conn = base({ mode: "app", app: { version: "1.0.0", clientId: "c", update } });
+    const { unmount } = render(<AppUpdateBanner />);
+    expect(screen.getByRole("status").textContent).toContain("v9.0.0 is available (you have v1.0.0)");
+    expect(screen.getByRole("link", { name: "Download" }).getAttribute("href")).toBe(update.url);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(localStorage.getItem(DISMISS_KEY)).toBe("9.0.0");
+    unmount();
+    render(<AppUpdateBanner />);
+    expect(screen.queryByRole("status")).toBeNull();
+    cleanup();
+    conn = base({ mode: "app", app: { version: "1.0.0", clientId: "c", update: { ...update, version: "9.1.0" } } });
+    render(<AppUpdateBanner />);
+    expect(screen.getByRole("status")).toBeTruthy();
+  });
+
+  it("an app older than MIN_APP_VERSION gets a required banner without a close button", () => {
+    conn = base({ mode: "app", app: { version: "0.0.1", clientId: "c", update: null } });
+    render(<AppUpdateBanner />);
+    expect(screen.getByRole("alert").textContent).toContain("needs XRPCode app");
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Download" }).getAttribute("href")).toContain("/releases");
   });
 });
 

@@ -1,7 +1,7 @@
 // probeApp / waitForApp / appRequest / appSocket with mocked fetch and WebSocket (specs/connection.md).
 import { RobotBusyError, RobotTimeoutError } from "@xrpcode/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appRequest, appSocket, probeApp, waitForApp } from "@/connection/app-client";
+import { appRequest, appSocket, isOlderVersion, probeApp, waitForApp } from "@/connection/app-client";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -11,10 +11,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("isOlderVersion", () => {
+  it("compares dotted numeric versions", () => {
+    expect(isOlderVersion("0.9.1", "0.10.0")).toBe(true);
+    expect(isOlderVersion("v1.2", "1.2.0")).toBe(false);
+    expect(isOlderVersion("1.2.0", "v1.2")).toBe(false);
+    expect(isOlderVersion("1.0.0", "1.0.0")).toBe(false);
+    expect(isOlderVersion("2.0.0", "1.9.9")).toBe(false);
+  });
+});
+
 describe("probeApp", () => {
   it("returns AppInfo on success", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ app: "xrpcode", version: "1.2.3", client_id: "abc" })));
-    expect(await probeApp()).toEqual({ version: "1.2.3", clientId: "abc" });
+    expect(await probeApp()).toEqual({ version: "1.2.3", clientId: "abc", update: null });
+  });
+
+  it("passes a well-formed update and drops a malformed one (#49)", async () => {
+    const update = { version: "1.3.0", url: "https://github.com/lllx125/XRPCode/releases/tag/app-v1.3.0" };
+    vi.stubGlobal("fetch", vi.fn(async () => json({ app: "xrpcode", version: "1.2.3", client_id: "abc", update })));
+    expect((await probeApp())?.update).toEqual(update);
+    vi.stubGlobal("fetch", vi.fn(async () => json({ app: "xrpcode", version: "1.2.3", update: { version: 2, url: "javascript:x" } })));
+    expect((await probeApp())?.update).toBeNull();
   });
 
   it("returns null on a network error", async () => {
@@ -47,7 +65,7 @@ describe("waitForApp", () => {
     vi.stubGlobal("fetch", vi.fn(async () => (++calls < 3 ? Promise.reject(new Error("no")) : json({ app: "xrpcode", version: "1", client_id: "c" }))));
     const p = waitForApp(15000);
     await vi.advanceTimersByTimeAsync(3000);
-    expect(await p).toEqual({ version: "1", clientId: "c" });
+    expect(await p).toEqual({ version: "1", clientId: "c", update: null });
     expect(calls).toBe(3);
   });
 

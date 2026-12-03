@@ -1,6 +1,7 @@
 import { formatSlug } from "@xrpcode/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate, useParams } from "react-router";
+import { AppUpdateBanner } from "@/components/connection/AppUpdateBanner";
 import { ConnectPrompt } from "@/components/connection/ConnectPrompt";
 import { useConnection, useRobot } from "@/connection/react";
 import { ControlBridge } from "@/control/ControlBridge";
@@ -73,6 +74,7 @@ export default function RobotShell() {
           <div className="flex h-dvh flex-col">
             <TopBar robot={current} appMode={mode === "app"} />
             {!robot && !session && <NotConnectedBanner slug={slug} />}
+            <AppUpdateBanner />
             <UpdatePrompt />
             {/* pb-16 on phones keeps content clear of the fixed bottom tab bar. */}
             <div data-testid="subpage" className="min-h-0 flex-1 overflow-auto pb-16 sm:pb-0">
