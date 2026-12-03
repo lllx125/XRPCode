@@ -23,6 +23,7 @@
     "@tailwindcss/vite": "4",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
+    "@types/mdx": "^2.0.14",
     "@types/node": "22",
     "@types/react": "19",
     "@types/react-dom": "19",
@@ -30,6 +31,7 @@
     "fake-indexeddb": "^6.2.8",
     "fast-xml-parser": "^5.0.0",
     "fflate": "^0.8.2",
+    "gray-matter": "^4.0.3",
     "meshoptimizer": "^0.23.0",
     "path-to-regexp": "^9.0.0",
     "playwright": "^1.50.0",
@@ -41,6 +43,7 @@
   "dependencies": {
     "@blockly/field-colour": "6.0.4",
     "@codingame/esbuild-import-meta-url-plugin": "^1.0.3",
+    "@codingame/monaco-vscode-api": "11.1.2",
     "@codingame/monaco-vscode-chat-extensions-notebook-task-terminal-testing-common": "11.1.2",
     "@codingame/monaco-vscode-configuration-service-override": "11.1.2",
     "@codingame/monaco-vscode-keybindings-service-override": "11.1.2",
