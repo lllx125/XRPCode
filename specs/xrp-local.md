@@ -42,6 +42,7 @@ Website helpers (TypeScript):
 - `web/src/xrp-local/index.ts` (re-exports)
 - `web/scripts/gen-service-files.mjs` (generates `service-files.ts` from `robot/`; run by Site's `prepare.mjs`)
 - `web/scripts/bump-service-version.mjs` (updates `robot/lib/xrpcode/VERSION` and `robot/SERVICE_HASH`)
+- `web/scripts/robot-files.mjs` (shared by both scripts: lists the files under `robot/`, computes the hash)
 
 Tests:
 
@@ -70,6 +71,7 @@ Tests:
 - Writes always loop on partial `write()` results (W3). Outgoing data is queued and sent from the handlers; see `httpd.py`.
 - Memory budget: the service must use < 40 KB of heap when idle (checked by the hardware test with `gc.mem_free()` before/after start).
 - Pure modules (`httpparse`, `ws`, `lease`) import nothing robot-specific, so they run unchanged on CPython for tests.
+- MicroPython `bytearray` does not support `del buf[:n]` (verified on the robot); queues (`Conn.tx`, console buffers) are `bytes` and are trimmed with `buf = buf[n:]`.
 - Constants (in `start.py`): `HTTP_PORT = 80`, `BOOT_WIFI_WAIT_MS = 8000`, `MAX_HTTP_CLIENTS = 3`, `CONSOLE_TX_BUF = 8192`, `IDLE_POLL_MS = 60`.
 
 ### robot/boot.py
@@ -251,7 +253,7 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 ### web/scripts/gen-service-files.mjs and bump-service-version.mjs
 
 - `gen-service-files.mjs`: reads every file under `robot/` and writes `web/src/xrp-local/service-files.ts`: `export const SERVICE_FILES: {path: string; content: string}[]` (robot paths, e.g. `"/lib/xrpcode/console.py"`, sorted) and `export const SERVICE_VERSION: string` (from `robot/lib/xrpcode/VERSION`, trimmed). Run by Site's `prepare.mjs` (`predev`, `prebuild`, `pretest`). The app needs no copy: it never installs the service itself (the website does, over the app-backed session).
-- `SERVICE_VERSION` follows semver; bump it whenever any file under `robot/` changes (a test compares a SHA-256 of `robot/` (sorted paths and contents, excluding `SERVICE_HASH`) against `robot/SERVICE_HASH`; `node web/scripts/bump-service-version.mjs <major|minor|patch>` updates both).
+- `SERVICE_VERSION` follows semver; bump it whenever any file under `robot/` changes (a test compares a SHA-256 of `robot/` (for each file sorted by path: `path`, NUL, `content`, NUL, as UTF-8; excluding `SERVICE_HASH`, `__pycache__` and `*.pyc`; `hashServiceFiles()` in `robot-files.mjs`) against `robot/SERVICE_HASH`; `node web/scripts/bump-service-version.mjs <major|minor|patch>` updates both).
 
 ### web/src/xrp-local/install.ts
 
@@ -290,7 +292,11 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 
 ### tests/robot/stubs/
 
-- Minimal CPython stand-ins for `micropython` (`const`, `schedule` running the callback immediately), so pure modules import.
+- Minimal CPython stand-ins for `micropython` (`const`, `schedule` running the callback immediately) and `machine` (`Timer` that never fires), so pure modules and `httpd`/`console` import.
+
+### tests/robot/test_console.py
+
+- `WsConsole` and `httpd.Conn` with a fake socket: input/output round trip (empty read returns `None` and counts as idle); busy `4001`, takeover `4002`, same client `1000`; bad client id `1008`; Bluetooth mode `4003`; `"I"` text frame calls `runstate.interrupt`; close releases the lease; output dropped without a client and with a marker when the buffer is full; HTTP route response and `400` for a bad request.
 
 ### tests/robot/test_httpparse.py
 

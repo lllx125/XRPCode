@@ -1,0 +1,12 @@
+{
+  "_source": "Frames of the official XRPLib/puppet.py (XRP_MicroPython c8fce80, 2026-10-14, package version 26.10.1): _pack_message(type, payload) with the payloads built by define_variable/_send_var_def, set_variable, subscribe_variable and send_heartbeat. Hex, one frame each.",
+  "var_def_speed_float_rw_38": "aa55010905737065656402032655aa",
+  "var_update_float_38_1.5": "aa5502070126020000c03f55aa",
+  "var_update_int_39_-123456": "aa550207012701c01dfeff55aa",
+  "var_update_bool_19_true": "aa5502040113030155aa",
+  "subscribe_39_50hz": "aa550302273255aa",
+  "unsubscribe_39": "aa5504012755aa",
+  "program_start": "aa55050055aa",
+  "program_end": "aa55060055aa",
+  "heartbeat_1_2_3": "aa55070c01000000020000000300000055aa"
+}

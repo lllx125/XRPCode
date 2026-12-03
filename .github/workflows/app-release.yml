@@ -1,0 +1,46 @@
+# Builds the desktop app installers when a tag `app-v*` is pushed and attaches
+# them to the GitHub release for that tag (versioned names plus fixed names, so
+# the website can link to ".../releases/latest/download/XRPCode-Setup.exe").
+name: app-release
+
+on:
+  push:
+    tags: ["app-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            installer: app/release/XRPCode-Setup-*.exe
+            fixed: XRPCode-Setup.exe
+          - os: macos-latest
+            installer: app/release/XRPCode-*.dmg
+            fixed: XRPCode.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install
+      - run: pnpm test --project app
+      - run: pnpm --filter @xrpcode/app dist --publish never
+      - name: Copy installer to its fixed name
+        shell: bash
+        run: cp ${{ matrix.installer }} "app/release/${{ matrix.fixed }}"
+      - name: Upload to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" ${{ matrix.installer }} "app/release/${{ matrix.fixed }}" --clobber

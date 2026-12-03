@@ -1,0 +1,64 @@
+{
+  "xrpcode": {
+    "nav": {
+      "code": "Código",
+      "control": "Control",
+      "twin": "Robot",
+      "agent": "Agente",
+      "connection": "Conexión",
+      "needsApp": "Necesita la aplicación XRPCode"
+    },
+    "topbar": {
+      "stop": "Detener",
+      "keyboard": "Teclado",
+      "gamepad": "Mando: {{name}}",
+      "home": "Inicio de XRPCode",
+      "theme": "Cambiar tema",
+      "settings": "Configuración",
+      "help": "Ayuda"
+    },
+    "state": {
+      "connecting": "conectando",
+      "connected": "conectado",
+      "running": "ejecutando",
+      "switching": "cambiando",
+      "disconnected": "desconectado"
+    },
+    "transport": {
+      "usb": "USB",
+      "wifi": "Wi-Fi",
+      "bluetooth": "Bluetooth"
+    },
+    "home": {
+      "docs": "Documentos"
+    },
+    "robot": {
+      "notConnected": "No conectado",
+      "connect": "Conectar",
+      "expand": "Mostrar opciones",
+      "collapse": "Ocultar opciones",
+      "pickerTitle": "Varios robots coinciden con esta dirección",
+      "agentNeedsApp": "El agente necesita la aplicación XRPCode",
+      "notFound": "Página no encontrada",
+      "notFoundText": "No hay nada en esta dirección. Índice de documentos para asistentes: /llms.txt",
+      "goHome": "Volver al inicio"
+    },
+    "settings": {
+      "title": "Configuración",
+      "language": "Idioma",
+      "theme": "Tema",
+      "themeLight": "Claro",
+      "themeDark": "Oscuro",
+      "themeSystem": "Sistema",
+      "save": "Guardar",
+      "cancel": "Cancelar"
+    },
+    "help": {
+      "xrpcodeDocs": "Documentación de XRPCode"
+    },
+    "changelog": {
+      "title": "Novedades",
+      "close": "Cerrar"
+    }
+  }
+}

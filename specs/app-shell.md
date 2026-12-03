@@ -12,6 +12,7 @@ v1 ships **unsigned** (decision 2026-11-20, issue #4). Windows SmartScreen and m
 - `app/tsconfig.json`
 - `app/electron-builder.yml` (installer config)
 - `app/src/main.ts` (Electron entry: single instance, URL scheme, login item, tray, server start/stop)
+- `app/src/constants.ts` (the constants below; `server.ts` re-exports them; separate file avoids import cycles)
 - `app/src/paths.ts` (data, log and workspace directories)
 - `app/src/settings.ts` (`Settings`: app settings file)
 - `app/src/json-file.ts` (`readJsonFile`, `writeJsonFile`, `writeFileAtomic`: shared by every module's app files)
@@ -25,7 +26,7 @@ v1 ships **unsigned** (decision 2026-11-20, issue #4). Windows SmartScreen and m
 - `.github/workflows/app-release.yml` (builds and publishes releases)
 - `web/vercel.json` entries `/download/windows` and `/download/macos` (file owned by Site; entries specified here)
 
-Tests: `tests/app/shell/*.test.ts` (Vitest `app` project, `electron` mocked), `tests/web/download.test.ts`.
+Tests: `tests/app/electron-mock.ts` (the `app` project aliases `electron` to it), `tests/app/shell/*.test.ts` (Vitest `app` project, `electron` mocked), `tests/web/download.test.ts`.
 
 ## Imports
 
@@ -38,7 +39,7 @@ Tests: `tests/app/shell/*.test.ts` (Vitest `app` project, `electron` mocked), `t
 
 ## Implementations
 
-### Constants (`server.ts`)
+### Constants (`constants.ts`, re-exported by `server.ts`)
 
 - `HOST = "127.0.0.1"`, `PORT = 47823`, `APP_NAME = "xrpcode"`.
 - `WEBSITE_ORIGIN = "https://xrpcode.cornellcuprobotics.com"`.
@@ -88,7 +89,8 @@ The local server accepts requests only from the XRPCode website (any local progr
 
 ### app/src/server.ts
 
-- `createServer(settings: Settings): Promise<{fastify: FastifyInstance; start(): Promise<void>; stop(): Promise<void>; manager: ConnectionManager}>`:
+- `createServer(settings: Settings, modules?: ServerModules): Promise<{fastify: FastifyInstance; start(): Promise<void>; stop(): Promise<void>; manager: ConnectionManager}>`:
+  - `ServerModules` is a set of factories (`createStore`, `createDiscovery`, `createManager`, `createWorkspaces`, `createAgent`, `connectionRoutes`, `setupRoutes`, `workspaceRoutes`); when omitted, the real modules are imported lazily. Tests inject fakes.
   - Fastify with `@fastify/websocket`, `securityHook`, `errorHandler`, a raw-body parser for `application/octet-stream` (limit 2 MB), and the logger below.
   - Builds, in this order: `KnownRobotStore()`, `Discovery(store, onChange)`, `ConnectionManager(store, discovery, settings.clientId)`, `WorkspaceManager(manager, workspacesDir())`, `createAgent({manager, workspaces, settings})`.
   - Registers: `connectionRoutes` at `/api/connection`, `setupRoutes` at `/api/setup`, `workspaceRoutes` at `/api/workspace`, `agent.routes` at `/api/agent`, and `/mcp` (all methods) handed to `agent.mcpHandler(request.raw, reply.raw, request.body)` with `reply.hijack()` (Fastify has already parsed the JSON body).
@@ -96,7 +98,7 @@ The local server accepts requests only from the XRPCode website (any local progr
   - `GET /` → a small HTML page "XRPCode is running. Open xrpcode.cornellcuprobotics.com" with a link (for users who open the port by hand).
   - `start()`: `discovery.start()`, `updates.startCheck()`, `fastify.listen({host: HOST, port: PORT})` (rejects with `EADDRINUSE` if the port is taken).
   - `stop()`: in this order, each with a 5 s timeout: `agent.close()`, `workspaces.close()`, `manager.disconnect` for each connected robot, `discovery.stop()`, `fastify.close()`.
-- Logging: pino through `pino-roll` to `logDir()/xrpcode.log` (1 MB × 3 files), level `info` (`debug` when `XRPCODE_DEBUG=1`). Request bodies are never logged (they can hold Wi-Fi passwords inside `exec` code, file contents or API keys); a test checks the log after such calls.
+- Logging: pino through `pino-roll` to `logDir()/xrpcode.<n>.log` (pino-roll adds the file number; 1 MB × 3 files), level `info` (`debug` when `XRPCODE_DEBUG=1`). Request bodies are never logged (they can hold Wi-Fi passwords inside `exec` code, file contents or API keys); a test checks the log after such calls.
 
 ### app/src/main.ts
 

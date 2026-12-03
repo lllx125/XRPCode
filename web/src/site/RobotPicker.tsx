@@ -1,0 +1,36 @@
+import type { RobotSummary } from "@xrpcode/core";
+import { formatSlug } from "@xrpcode/core";
+import { useLocation, useNavigate } from "react-router";
+import { RobotCard } from "@/components/connection/RobotCard";
+import { useTranslation } from "./i18n";
+import { DEFAULT_SUBPAGE } from "./routes";
+
+/** Shown when several robots match the URL: one card per robot, newest first. */
+export function RobotPicker({ robots }: { robots: RobotSummary[] }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const location = useLocation();
+  // Keep the subpage the visitor asked for (`/alice/twin` -> `/alice-0c85e/twin`).
+  const subpage = location.pathname.split("/")[2] || DEFAULT_SUBPAGE;
+
+  const sorted = [...robots].sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0));
+
+  return (
+    <div className="mx-auto max-w-3xl p-4">
+      <h1 className="mb-4 text-xl font-semibold">{t("xrpcode.robot.pickerTitle")}</h1>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {sorted.map((r, i) => (
+          <RobotCard
+            key={r.id ?? i}
+            summary={r}
+            onClick={() => {
+              if (r.name && r.shortId) {
+                navigate(`/${formatSlug(r.name, r.shortId)}/${subpage}`, { replace: true });
+              }
+            }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -36,6 +36,7 @@ Shared (`core/src/connection/`):
 - `core/src/connection/snippets.ts` (MicroPython code strings sent to the robot)
 - `core/src/connection/xpp.ts` (XPP frame codec, ported from the official `XRPLib/puppet.py` and XRPWeb `connections/connection.ts`)
 - `core/src/connection/console-filter.ts` (`XppFilter`: separates XPP frames from console output)
+- `core/src/connection/platform.ts` (typed access to `setTimeout`, `TextEncoder`/`TextDecoder`, `fetch`, `AbortController`, `WebSocket` through `globalThis`, because `core/` compiles without DOM/Node types and global declarations would clash with the website's DOM types; plus byte and base64 helpers)
 - `core/src/index.ts` (package entry; re-exports everything under `core/src/connection/`, Coding Panel's `core/src/workspace/types.ts` and Agent's `core/src/agent/types.ts`)
 
 Website (`web/src/connection/`):
@@ -214,7 +215,7 @@ The Wi-Fi console. Uses the standard `WebSocket` class, available in browsers an
   - `constructor(opts: { host: string; clientId: string; takeover?: boolean })`. `host` is an IP or hostname (the robot page passes `location.host`).
   - `kind = "wifi"`, `maxWriteChunk = 1024`, `interruptStopsProgram = true`, `readonly host`.
   - `open()`: `new WebSocket("ws://" + host + "/xrp/console?client=" + encodeURIComponent(clientId) + "&takeover=" + (takeover ? 1 : 0))`, `binaryType = "arraybuffer"`.
-    - Resolves on `open`. If the socket closes within 1 s with code `4001`, rejects with `RobotBusyError`.
+    - Resolves 1 s after `open` (`busyWindowMs` constructor option, default 1000), because the robot first accepts a refused socket. If the socket closes within that window with code `4001`, rejects with `RobotBusyError`; any other early close rejects with `TransportClosedError`.
     - Close codes map to `CloseReason`: `4001` → `busy`, `4002` → `taken_over`, `4003` → `error` with message "The robot's console is on Bluetooth (bluetooth_when_wifi)", `1000` → `user`, anything else → `device_lost`.
   - `write()`: binary frames of at most `maxWriteChunk` bytes. `interrupt()`: the text frame `"I"`.
   - `markLost()`: closes with `device_lost`. The standard `WebSocket` has no ping API, so a silent network drop is detected by status polling: the app's discovery calls it after 2 failed status probes of a connected robot; the robot page does the same with its own 5 s status poll.
@@ -222,14 +223,14 @@ The Wi-Fi console. Uses the standard `WebSocket` class, available in browsers an
 ### core/src/connection/robot-http.ts
 
 - `fetchRobotStatus(host: string, timeoutMs = 2000): Promise<RobotStatus | null>`: `GET http://<host>/xrp/status`; `null` on any error, timeout or invalid JSON.
-- `postIdentify(host: string): Promise<void>`: `POST http://<host>/xrp/identify`.
+- `postIdentify(host: string): Promise<void>`: `POST http://<host>/xrp/identify`. A network error or non-2xx status throws `RobotError("identify_failed")`.
 
 ### core/src/connection/raw-repl.ts
 
 Implements the standard MicroPython raw REPL (same as `mpremote`) over any `Transport`.
 
 - `class RawRepl`
-  - `constructor(transport: Transport)`. Subscribes to `transport.onData` and keeps an internal byte buffer with `readUntil(marker: Uint8Array, timeoutMs: number): Promise<Uint8Array>` (returns the bytes before the marker and consumes the marker).
+  - `constructor(transport: Transport, opts?: { filter?: ByteFilter })`. `ByteFilter = {push(data): Uint8Array; flush(): Uint8Array; readonly holding: boolean}`; the session passes an `XppFilter` adapter. It is applied to `onConsole` bytes and to `execFollow` stdout **before** the end-of-stdout `\x04` is searched (XPP frames may contain `0x04`); while it holds bytes, an empty push is repeated every ~220 ms so stale bytes are released. Subscribes to `transport.onData` and keeps an internal byte buffer with `readUntil(marker: Uint8Array, timeoutMs: number): Promise<Uint8Array>` (returns the bytes before the marker and consumes the marker).
   - `onConsole(cb: (data: Uint8Array) => void): () => void`: every byte received while **not** inside `enter()`/`exec()`/`exit()` is forwarded here (friendly REPL output and program output).
   - `enter(): Promise<void>`: writes `\r\x03\x03`, waits 100 ms, discards the buffer, writes `\x01`, waits for `raw REPL; CTRL-B to exit\r\n>` (2 s, retry with a fresh `\r\x03\x03\x01`, see the Stop rule). Throws `ReplProtocolError` if the banner never appears.
   - `exec(code: string, timeoutMs = 10000): Promise<ExecResult>`:
@@ -238,19 +239,22 @@ Implements the standard MicroPython raw REPL (same as `mpremote`) over any `Tran
     3. Reads stdout until `\x04`, then stderr until `\x04`, then the `>` prompt (each within `timeoutMs`).
     - Must already be in raw mode.
   - `execFollow(code: string, onOutput: (data: Uint8Array) => void, timeoutMs = Infinity): Promise<ExecResult>`: like `exec`, but streams stdout bytes to `onOutput` as they arrive. Used for running programs.
-  - `exit(): Promise<void>`: writes `\x02` (back to the friendly REPL so `onConsole` works for typing).
+  - `exit(): Promise<void>`: writes `\x02` (back to the friendly REPL so `onConsole` works for typing), then swallows the friendly banner up to `>>> ` (at most 1 s) so it does not reach the console after every command.
+  - `abort(error)`: pending and further reads of the current command fail with `error`. A transport close does the same with `TransportClosedError(reason)`.
+  - Measured on an XRP (MicroPython 1.25): `\x01` → `\r\nraw REPL; CTRL-B to exit\r\n>`; code + `\x04` → `OK<stdout>\x04<stderr>\x04>`; `\x02` → `\r\nMicroPython v1.25.0-preview… \r\nType "help()" for more information.\r\n>>> `.
 - Writes are split by the transport. No raw-paste mode (`\x05A\x01`) in this version.
 
 ### core/src/connection/snippets.ts
 
-MicroPython source strings used by the session. Each prints exactly one line of compact JSON (or nothing) and must stay small for Bluetooth (see the output limit rule). String arguments are embedded with `JSON.stringify`, which yields valid Python string literals. Other modules keep their own snippets next to their code and follow the same rules.
+MicroPython source strings used by the session. Each prints compact lines (one JSON line, tab-separated lines, or nothing) and must stay small for Bluetooth (see the output limit rule). String arguments are embedded with `JSON.stringify`, which yields valid Python string literals. Other modules keep their own snippets next to their code and follow the same rules.
 
-- `SNIPPET_INFO`: prints `{"id","name","model","fw","lib","svc","wifi":{"cfg","ssid","conn","ip"}}`.
+- Snippets with arguments are a function `def _x(...)` followed by one call line `_x(*<JSON array of args>)`, built by `snippetCall(body, args)`; `parseSnippetCall(code) -> {template, args} | null` splits them again (used by `FakeRobot` to recognise snippets by template). Indentation is one space (smaller uploads).
+- `SNIPPET_INFO`: prints **two** compact JSON lines, `{"id","name","model","fw"}` and `{"lib","svc","cfg","ssid","conn","ip"}` (one line would exceed 160 characters with a 24-character name, the 35-character model and a 32-character SSID). `parseInfoOutput(stdout)` merges them into `RobotInfo` (`name` null → `defaultName`).
   - `id`: `ubinascii.hexlify(machine.unique_id())`. `model`: `sys.implementation._machine`. `fw`: `".".join(map(str, sys.implementation.version[:3]))` plus `-preview` if the version has a 4th part.
   - `lib`: the text between the first pair of quotes in `/lib/XRPLib/version.py` (official location, `__version__ = '2.1.4'`; read as a file, not imported, so the library is not loaded) or `null` if the file is missing. `svc`: the service version read from `/lib/xrpcode/VERSION` or `null`.
   - `name`: from `/lib/xrpcode/config.json`, or `null`.
   - `wifi`: from the config and `network.WLAN(network.STA_IF)`. Must not activate Wi-Fi if it is off.
-  - Output must stay under 160 characters.
+  - Each line must stay under 160 characters.
 - `snippetListDir(path)`: prints one line per entry `name\ttype\tsize` (type `f`/`d`) using `os.ilistdir`.
 - `snippetStat(path)`: prints the size, or `-1` if missing.
 - `snippetReadFileChunk(path, offset, size)`: prints base64 of `size` bytes from `offset`.
@@ -313,6 +317,7 @@ Port of the frame format in "XPP data channel"; constants and the standard id ta
     - If `transport.interruptStopsProgram`: `transport.interrupt()`, waits up to 300 ms for `run()` to finish, repeats up to 3 times (see the Stop rule); if it still runs after 3 s, throws `RobotTimeoutError`. Then runs `SNIPPET_RESET_BOT` as a normal command (the official `resetbot` also stops the gamepad and dashboard, which turns Ctrl-C back on).
     - Otherwise (Bluetooth): `transport.stopByReset()`. The robot reboots and the official `main.py` skips the last program because `isrunning` is set, so the motors stop on reboot. `running` is cleared and `run()` resolves with `stderr = "stopped (robot reset)"`.
   - `identify()`: Wi-Fi → `postIdentify(transport.host)` (works while running); USB/Bluetooth → `SNIPPET_IDENTIFY` as a command (rejected while running).
+  - Snippet tracebacks become errors: `RobotError("not_found")` when the traceback contains `ENOENT`, otherwise `RobotError("robot_exception", <last traceback line>)`.
   - `readFile`: `snippetStat` for the size, then `snippetReadFileChunk` in chunks of 3072 bytes over USB/Wi-Fi and 96 bytes over Bluetooth (base64 output ≤ 128 characters).
   - `writeFile`: writes to `path + ".tmp"` with `snippetWriteFileChunk` (chunks of 1536 bytes over USB/Wi-Fi, 768 over Bluetooth), then `snippetRename(path + ".tmp", path)`, so an interrupted upload never leaves a half-written file at `path`.
   - `close()`: exits raw mode if inside it, closes the transport.
@@ -562,6 +567,7 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
   - Supports a "program running" state that prints a line every 10 ms until it is interrupted (USB: `0x03`; Wi-Fi: the text frame `"I"`; a `0x03` inside Wi-Fi binary frames does **not** interrupt it), optionally after first emitting XPP frames (PROGRAM_START, VAR_DEF) and ignoring the first `0x03` like the official `puppet.py`, or until the Bluetooth stop message arrives (then it closes with `reset` and accepts the reconnect).
   - For Bluetooth, truncates each 200-byte output chunk to `mtu - 3` bytes, to reproduce bug B1.
   - Records every executed snippet (`fake.commands`) so tests can assert robot traffic.
+  - API used by other modules' tests: `fake.transport` (a `BaseTransport`; open it, then wrap it in `ReplRobotSession`), `fake.handle(prefix, (code, ctx) => stdout | {stdout, stderr})` (`ctx.args` holds `snippetCall` arguments; `ctx.print`, `ctx.sleep`, `ctx.xppStart`/`xppSend`/`xppEnd`), `fake.setProgram(path, program)` with `FakeRobot.programLoop({xpp?})` / `FakeRobot.programPrinting(lines, ms)`, `fake.onExec(cb)`, `fake.disconnect(code)`, the filesystem `fake.files` / `fake.dirs` / `fake.writeFile` / `fake.readText`, and the records `commands`, `received`, `execInput`, `stdin`, `textFrames`, `stopMessages`, `xppReceived`, `xppRxWrites`, `resetBotCount`, `identifyCount`, `resetCount`. Options: `{id, files, kind, mtu, model, firmware, host, wifi: {connected, ip}, missBanners, writeDelayMs}`. `SNIPPET_INFO` answers from the files (`/lib/xrpcode/config.json`, `/lib/XRPLib/version.py`, `/lib/xrpcode/VERSION`) and `wifi`.
 - Shared by the session, manager and API tests and by every other module's tests.
 
 ### tests/core/connection/identity.test.ts
@@ -601,8 +607,8 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 ### tests/core/connection/xpp.test.ts
 
 - Every message type round-trips through `encodeXpp` / `decodeXppPayload`; ints, floats and bools use the little-endian layouts; a `var_update` with 60 values becomes two frames.
-- Frames match bytes produced by the official `puppet.py` `_pack_message` for the same messages (fixture bytes generated once from the official code and committed, with the XRPLib version noted).
-- `XPP_STANDARD_IDS` equals `_STANDARD_VAR_IDS` parsed from the official `puppet.py` source when the `XRP_MicroPython` checkout is present (skipped otherwise).
+- Frames match bytes produced by the official `puppet.py` `_pack_message` for the same messages (fixture `tests/core/connection/fixtures/xpp-official.json`, derived from the official source at XRP_MicroPython `c8fce80`, package version 26.10.1).
+- `XPP_STANDARD_IDS` equals `_STANDARD_VAR_IDS` parsed from the official `puppet.py` source when an `XRP_MicroPython` checkout is present (`$XRP_MICROPYTHON_DIR`, `../XRP_MicroPython` or `tmp/XRP_MicroPython`; skipped otherwise).
 
 ### tests/core/connection/websocket.test.ts
 

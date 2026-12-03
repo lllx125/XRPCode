@@ -1,0 +1,19 @@
+/* Tailwind 4 entry (loaded by root.tsx). */
+@import "tailwindcss";
+
+/* fumadocs UI styles for /docs (specs/doc.md); @source lets Tailwind see fumadocs' class names. */
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+@source "../node_modules/fumadocs-ui/dist/**/*.js";
+
+/* Our theme provider sets class="dark" on <html> (specs/site.md -> theme.tsx). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  @apply bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100;
+}

@@ -1,0 +1,82 @@
+// Rendered docs page, `/docs/*` (specs/doc.md -> Rendered pages). Follows the fumadocs
+// `react-router-spa` template: the loader runs at prerender time, the MDX body loads lazily.
+import { useFumadocsLoader } from "fumadocs-core/source/client";
+import { DocsLayout } from "fumadocs-ui/layouts/docs";
+import {
+  DocsBody,
+  DocsDescription,
+  DocsPage,
+  DocsTitle,
+  MarkdownCopyButton,
+  ViewOptionsPopover,
+} from "fumadocs-ui/layouts/docs/page";
+import { Suspense, use } from "react";
+import { baseOptions, GITHUB_URL } from "@/docs/layout.shared";
+import { getMDXComponents } from "@/docs/mdx";
+import { pageFilePath, source } from "@/docs/source";
+import type { Route } from "./+types/docs";
+
+export async function loader({ params }: Route.LoaderArgs) {
+  const slugs = (params["*"] ?? "").split("/").filter(Boolean);
+  const page = source.getPage(slugs);
+  if (!page) throw new Response("Not found", { status: 404 });
+  // Compile the MDX now so the prerendered HTML contains the body.
+  await page.data.load();
+
+  const file = pageFilePath(page);
+  return {
+    path: page.path,
+    title: page.data.title,
+    description: page.data.description ?? "",
+    markdownUrl: `${page.url}.md`,
+    // Null for the generated index (it has no file on GitHub).
+    githubUrl: file ? `${GITHUB_URL}/blob/main/docs/${file}` : null,
+    pageTree: await source.serializePageTree(source.getPageTree()),
+  };
+}
+
+export function meta({ loaderData: data }: Route.MetaArgs) {
+  if (!data) return [{ title: "Not found - XRPCode Docs" }];
+  return [
+    { title: `${data.title} - XRPCode Docs` },
+    ...(data.description ? [{ name: "description", content: data.description }] : []),
+  ];
+}
+
+export default function DocsRoute({ loaderData }: Route.ComponentProps) {
+  const { pageTree, ...data } = useFumadocsLoader(loaderData);
+  return (
+    <DocsLayout {...baseOptions()} tree={pageTree}>
+      {/* The MDX body is loaded lazily in the browser: until it arrives, a hydrating
+          prerendered page keeps its server HTML (React retains it under Suspense). */}
+      <Suspense fallback={null}>
+        <DocsContent {...data} />
+      </Suspense>
+    </DocsLayout>
+  );
+}
+
+function DocsContent({ path, title, description, markdownUrl, githubUrl }: {
+  path: string;
+  title: string;
+  description: string;
+  markdownUrl: string;
+  githubUrl: string | null;
+}) {
+  // `load()` is memoized per page; it is already resolved when prerendering.
+  const page = source.getPages().find((p) => p.path === path)!;
+  const { toc, body: Body } = use(page.data.load());
+  return (
+    <DocsPage toc={toc}>
+      <DocsTitle>{title}</DocsTitle>
+      {description && <DocsDescription>{description}</DocsDescription>}
+      <div className="flex flex-row items-center gap-2 border-b pb-6">
+        <MarkdownCopyButton markdownUrl={markdownUrl} />
+        <ViewOptionsPopover markdownUrl={markdownUrl} githubUrl={githubUrl ?? undefined} />
+      </div>
+      <DocsBody>
+        <Body components={getMDXComponents()} />
+      </DocsBody>
+    </DocsPage>
+  );
+}

@@ -150,12 +150,13 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 - `interface TwinFile` matching the JSON. `model` is `null` for the standard model. Rotations are Euler XYZ radians; positions meters.
 - `notes[connectorId]`: `text` ≤ 500 characters; `link` optional: an `https://` URL or a site path starting with `/docs/`.
 - `motors`: at most 4; `type: "xrp-motor" | "n20"`; `port` a connector id of kind `motor` or `null` (not connected); two motors may not share a port.
+- `validateTwin(t): string | null` (first problem, or null) checks the rules above; motor ports must be one of `MOTOR_PORT_IDS` (`motor_l`, `motor_r`, `motor_3`, `motor_4`), the ids of the board map's motor connectors.
 - `parseTwin(text): TwinFile` (invalid or missing → `emptyTwin()`; unknown fields are dropped); `serializeTwin(t): string` (compact; throws `TwinTooLargeError` above 8 KB, which the UI reports as "Too many notes").
 - `emptyTwin(): TwinFile`.
 
 ### web/src/twin/twin-sync.ts
 
-- `useTwin(robot: CurrentRobot): { twin: TwinFile; update(fn: (t) => TwinFile): void; saved: "saved" | "pending" | "saving" | "error"; source: "robot" | "cache" }`.
+- `useTwin(robot: CurrentRobot): { twin: TwinFile; update(fn: (t) => TwinFile): void; saved: "saved" | "pending" | "saving" | "error"; source: "robot" | "cache"; error: string | null }`. `error` is "Too many notes" when an edit is refused for size. `robot.robotId === null` makes `update` a no-op (read-only). "Running" is `robot.summary.running ?? session.running` (reactive through Connection's summary).
   - Load: from the cache `localStorage["xrpcode.twin." + robotId]` immediately; then, if connected and not running, **one** `readFile("/lib/xrpcode/twin.json")`. The newer of the two (`updated`) wins; if the cache is newer, it is written back.
   - Save: `update` applies the change, sets `updated = now`, writes the cache at once, and writes the robot file debounced 2 s (only when connected and not running; otherwise `pending`, retried when the session becomes idle). The write goes through `writeFile`, which is atomic.
   - Never reads the file again while the page stays open (no polling).
@@ -188,7 +189,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 ### web/src/twin/Connectors.tsx and ConnectorPopover.tsx
 
 - One small marker per connector (sphere, 4 mm, along `normal`), colored by kind; markers with a note have a dot. Hover → label tooltip; click → select.
-- `<ConnectorPopover connector note onSave onDelete>` (rendered with drei `<Html>` next to the marker): label, kind, pin names, the motor connected to it (if any), a note textarea (500 characters), a link field (validated as above; site links open in the same tab, URLs in a new tab), and for `motor`/`servo` connectors a code hint, e.g. `EncodedMotor.get_default_encoded_motor(3)` / `Servo.get_default_servo(1)`.
+- `<ConnectorPopover connector note onSave onDelete>` (a plain DOM panel that `DigitalTwin` shows over the bottom center of the canvas, not a drei `<Html>`, so it works on phones and in tests): label, kind, pin names, the motor connected to it (if any), a note textarea (500 characters), a link field (validated as above; site links open in the same tab, URLs in a new tab), and for `motor`/`servo` connectors a code hint, e.g. `EncodedMotor.get_default_encoded_motor(3)` / `Servo.get_default_servo(1)`.
 
 ### web/src/twin/Motors.tsx and AddMotorDialog.tsx
 
@@ -206,6 +207,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
   3. `dedup()`, `weld()`, `prune()`, `simplify({simplifier: MeshoptSimplifier, ratio, error: 0.001})` only when the triangle count is above 150 000 (target 150 000), `quantize()`, `meshopt()` compression (`EXT_meshopt_compression`). Materials and node hierarchy are kept (moving parts stay separate nodes).
   4. Return the GLB bytes, triangle counts before/after, and the bounding box.
   - Progress messages per step; errors are returned as text.
+  - The conversion is the exported `convertModel(fileName, data, onProgress): Promise<{glb, trianglesBefore, trianglesAfter, bbox}>` (tests call it directly; the worker only wraps it). `.glb` input skips the three.js round trip (read with glTF Transform directly). `.3mf` needs `DOMParser`, which workers lack, so the dialog runs `convertModel` on the main thread for 3MF.
 - Dialog: after conversion, shows a preview, the size before/after and the triangle count, and alignment controls: units (mm / cm / m / inch → `scale`), "Up axis" (Y or Z → rotation), rotate 90° around Y, "Sit on ground" (auto offset so the bounding box rests on y = 0). **Save** stores the GLB in `model-store` under its SHA-256, sets `twin.model`, and asks to place the board.
 - Output above 20 MB is refused ("Simplify the model further in your CAD export").
 - One custom model per robot: importing again replaces it (the old file is deleted from the store).
@@ -219,6 +221,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 
 ### web/src/twin/thumbnail.ts
 
+- `saveThumbnail(robotId, blob)` stores it (skipped above 200 KB) and fires `THUMBNAIL_SAVED_EVENT` (from `ThumbnailProvider.tsx`) so the provider refreshes. `Scene`'s ref handle (`SceneHandle`: `resetView()`, `capture()`) renders from a fixed default camera with the grid and markers (objects with `userData.helper`) hidden.
 - `renderThumbnail(gl, scene, camera): Promise<Blob>`: renders 320 × 240 from the default camera on a transparent background to an offscreen render target, encodes WebP (quality 0.8; PNG if WebP encoding is unsupported).
 - Rendered automatically after the model finishes loading the first time for a robot, and after model/motor changes (debounced 3 s); stored with `putThumbnail`.
 
@@ -261,7 +264,7 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 
 ### tests/web/twin/digital-twin.test.tsx (React Three Fiber test renderer)
 
-- Connectors from a test board map are rendered and clicking one opens the popover; saving a note calls `update`; Add motor lists only free motor ports; a twin with a model missing from the store shows the "on another computer" banner; `StatusPanel` shows SSID and IP from `info()` and calls `fetchRobotStatus` only once.
+- Connectors from a test board map are rendered by the R3F test renderer and clicking one calls `onSelect`; with the canvas mocked, a connector chosen from the Notes drawer opens the popover and saving a note updates the twin; Add motor lists only free motor ports; a twin with a model missing from the store shows the "on another computer" banner; `StatusPanel` shows SSID and IP from `info()` and calls `fetchRobotStatus` only once.
 
 ### tests/web/twin/build-twin-assets.test.ts (Node, fixtures under `tests/web/twin/fixtures/`)
 

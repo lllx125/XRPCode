@@ -9,6 +9,7 @@ Framework (decision 2026-11-20, issue #25): fumadocs' React Router SPA setup (th
 ## Relevant code
 
 - `web/scripts/prepare-docs.mjs` (copies `docs/` to `web/.docs-build/`, adding the frontmatter fumadocs needs)
+- `web/source.config.ts` (fumadocs-mdx global config: `defineConfig()` defaults; imported by Site's `vite.config.ts` and by `prerender.ts`)
 - `web/src/docs/source.ts` (fumadocs-mdx collection over `.docs-build`, fumadocs `loader()`, `llms()` helper)
 - `web/src/docs/markdown.ts` (`markdownForPage`, URL helpers)
 - `web/src/docs/pages.ts` (`docsPageExists`, from the build-time page list)
@@ -45,6 +46,7 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`.
 ### web/scripts/prepare-docs.mjs
 
 - Run by Site's `web/scripts/prepare.mjs` before `dev`, `build` and `test`; `pnpm dev` also starts it with `--watch` as a second process next to the dev server (re-runs on any change under `docs/`, using `fs.watch` with `recursive: true`).
+- `XRPCODE_DOCS_DIR` overrides the source folder (tests). The module exports `prepareDocs({docsDir, buildDir, assetsDir})` so tests can call it directly.
 - Deletes and recreates `web/.docs-build/` (gitignored), then for every file under `docs/`:
   - `.md`: parses existing frontmatter (`gray-matter`). If `title` is missing and the body's first non-empty line is `# X`, sets `title: X` and removes that line from the body (fumadocs renders the title itself, so it would show twice); otherwise uses the file-name title. Keeps any `description`. Writes the file with the completed frontmatter. The body is otherwise byte-for-byte unchanged.
   - Images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`): copied to `.docs-build/` (fumadocs-mdx bundles relative images in rendered pages) and to `web/public/docs-assets/<same path>` (gitignored; used by raw markdown).
@@ -55,21 +57,23 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`.
 ### web/src/docs/source.ts
 
 - Same structure as the fumadocs `react-router-spa` template's `app/lib/source.ts`:
-  - `export const docs = defineDocs({ dir: ".docs-build", docs: { async: true, postprocess: { includeProcessedMarkdown: true } } })` (`fumadocs-mdx/macro`). Default frontmatter schema (`title` required, `description` optional); `prepare-docs.mjs` guarantees `title`. Files matched: `**/*.md`.
+  - `export const docs = defineDocs({ dir: ".docs-build", docs: { async: true, postprocess: { includeProcessedMarkdown: true } } })` (`fumadocs-mdx/macro`). Default frontmatter schema (`title` required, `description` optional); `prepare-docs.mjs` guarantees `title`. Docs files matched: `**/*.md`; meta files: `**/meta.json` only (`pages.json` and `.sources.json` live in the same folder and must not be parsed as meta).
   - `export const source = loader({ source: docs.toFumadocsSource(), baseUrl: "/docs" })`.
-  - `export const docsLlms = llms(source, { renderPage: markdownForPage, renderUrl: item => publicMarkdownUrl(item.url) })` (fumadocs `llms()` from `fumadocs-core/source`: `/llms.txt` index, `/llms-full.txt` (pages joined with blank lines), `<page url>.md` per page, `<folder>/llms-full.txt` per top-level folder).
+  - `export const docsLlms = createDocsLlms(source)` (`markdown.ts`; it is `llms(source, { renderPage: markdownForPage, renderUrl: item => publicMarkdownUrl(item.url) })`, kept in `markdown.ts` so tests can build it from a fixture loader without the MDX plugin) (fumadocs `llms()` from `fumadocs-core/source`: `/llms.txt` index, `/llms-full.txt` (pages joined with blank lines), `<page url>.md` per page, `<folder>/llms-full.txt` per top-level folder).
 - Remark plugins: fumadocs defaults (GitHub-flavored markdown, heading ids with GitHub slug rules, relative `.md` links resolved to page URLs, relative images bundled).
 - `pageFilePath(page) -> string | null`: the page's original path relative to `docs/` (from `.sources.json`; the generated index → `null`).
 
 ### web/src/docs/markdown.ts
 
 - `SITE = "https://xrpcode.cornellcuprobotics.com"`.
+- `createDocsLlms(source)`: see `source.ts`.
+- `stripHeadingIds(markdown)`: removes the ` [#id]` suffix fumadocs adds to headings in processed markdown (applied by `markdownForPage` and `docs-index.json`).
 - `markdownForPage(page): Promise<string>`: `# <title>\n\n` + (`> <description>\n\n` when set) + `Source: <SITE><page.url>\n\n` + `await page.data.getText("processed")` with relative image paths rewritten to `<SITE>/docs-assets/<path resolved against the page's folder>`. Relative `.md` links are kept (they resolve against the `.md` URL).
 - `publicMarkdownUrl(path)`: `<SITE>` + `path` (fumadocs gives `/docs/a/b.md`; that public URL is served through the rewrite below).
 
 ### Rendered pages: web/src/app/routes/docs.tsx, layout.shared.tsx, mdx.tsx, SearchDialog.tsx
 
-- `docs.tsx` follows the template's `routes/docs.tsx`: `loader` (runs at prerender time) finds `source.getPage(slugs)` (404 response if missing) and returns `{path, markdownUrl, pageTree}`; the component uses `useFumadocsLoader` and renders `DocsLayout` (`baseOptions()`, `tree`) with `DocsPage` (table of contents), `DocsTitle`, `DocsDescription` (only when set), `DocsBody` with the MDX body, `MarkdownCopyButton` (`markdownUrl` = `/docs/<page>.md`) and `ViewOptionsPopover` (Open as Markdown, Edit on GitHub: `https://github.com/lllx125/XRPCode/blob/main/docs/<pageFilePath>`, hidden for the generated index). `<title>` / `<meta name="description">` from the page. No OG image route (the template's `og.docs` is dropped).
+- `docs.tsx` follows the template's `routes/docs.tsx`: `loader` (runs at prerender time) finds `source.getPage(slugs)` (404 response if missing) and returns `{path, markdownUrl, pageTree}`; the component uses `useFumadocsLoader` and renders `DocsLayout` (`baseOptions()`, `tree`) with `DocsPage` (table of contents from `page.data.load()`; the loader awaits `load()` so prerendered HTML contains the body, and the content component sits in a `<Suspense>` so hydration keeps the server HTML while the lazy body loads in the browser; no `clientLoader`, which would prerender an empty fallback), `DocsTitle`, `DocsDescription` (only when set), `DocsBody` with the MDX body, `MarkdownCopyButton` and `ViewOptionsPopover` (both exported by `fumadocs-ui/layouts/docs/page`) (`markdownUrl` = `/docs/<page>.md`) and `ViewOptionsPopover` (Open as Markdown, Edit on GitHub: `https://github.com/lllx125/XRPCode/blob/main/docs/<pageFilePath>`, hidden for the generated index). `<title>` / `<meta name="description">` from the page. No OG image route (the template's `og.docs` is dropped).
 - `layout.shared.tsx`: `baseOptions()` = nav title "XRPCode Docs" linking to `/`, GitHub URL `https://github.com/lllx125/XRPCode`, a link "Robots" to `/`.
 - `SearchDialog.tsx`: the template's dialog with `useStaticSearch()` (`fumadocs-core/search/client`), which downloads `/api/search` once and searches in the browser.
 
@@ -90,7 +94,7 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`.
 
 ### web/src/app/routes/search.ts and docs-index.json.ts
 
-- `search.ts` (template): `createFromSource(source, { language: "english" }).staticGET()` → the Orama index JSON at `/api/search`, used by the docs search box.
+- `search.ts` (template, a `loader` that returns `staticGET()`): `createFromSource(source, { language: "english" }).staticGET()` → the Orama index JSON at `/api/search`, used by the docs search box.
 - `docs-index.json.ts`: a plain index for non-browser clients (the Agent's `docs_search`): `[{ title, description, url: publicMarkdownUrl(...), headings: string[], text }]` per page, `text` = the processed markdown. Plain JSON, so any client can search it without Orama.
 
 ### web/src/docs/pages.ts
@@ -118,9 +122,11 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`.
 
 ### tests/web/docs/markdown.test.ts
 
+- Test files that start Vite (`prerender.ts`) use `// @vitest-environment node`: esbuild does not work under jsdom.
+
 - With a fixture source of three pages in two folders (one without description): `markdownForPage` starts with the title, includes `> description` only when set, contains the `Source:` line and the body without frontmatter; relative images become `<SITE>/docs-assets/...`; `docsLlms.serve("/llms.txt")` lists every page with `<SITE>/docs/<path>.md` links; `/llms-full.txt` contains every page once; `docsLlms.files()` and `docsPrerenderPaths()` include every page's `.md` path.
 
-### tests/web/docs/build.test.ts (runs `react-router build` on the fixture docs once; slow suite)
+### tests/web/docs/build.test.ts (runs `react-router build` on the fixture docs once; slow suite, only when `XRPCODE_BUILD_TESTS=1` because it needs every other site module)
 
 - `build/client/` contains `docs/<slug>/index.html` for each fixture page, `llms.mdx/docs/<slug>.md`, `llms.txt`, `llms-full.txt`, `api/search`, `docs-index.json`; `docs-index.json` has one entry per page with `.md` URLs.
 - Through `matchVercelRule` (Site): `/docs/a/b.md`, `/docs/a/index.md` and `/docs/a.md` map to existing files in `build/client/`.

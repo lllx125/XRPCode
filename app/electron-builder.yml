@@ -1,0 +1,35 @@
+appId: edu.cornell.cuprobotics.xrpcode
+productName: XRPCode
+directories:
+  output: release
+files:
+  - dist/**
+  - assets/**
+  - package.json
+# Native modules (serialport, @stoprocent/noble) and the Claude Agent SDK's bundled CLI
+# (run by Agent as a child process) must live outside the asar archive.
+asarUnpack:
+  - "**/*.node"
+  - node_modules/@anthropic-ai/claude-agent-sdk/**
+# Registers xrpcode:// (Windows registry entry / macOS Info.plist).
+protocols:
+  - name: XRPCode
+    schemes:
+      - xrpcode
+win:
+  target: nsis
+  artifactName: XRPCode-Setup-${version}.exe
+nsis:
+  oneClick: true
+  perMachine: false # per-user install, no admin rights
+  runAfterFinish: true
+  createStartMenuShortcut: true
+mac:
+  target:
+    - target: dmg
+      arch: universal
+  artifactName: XRPCode-${version}.dmg
+  extendInfo:
+    LSUIElement: true # menu-bar app, no Dock icon
+    NSBluetoothAlwaysUsageDescription: XRPCode uses Bluetooth to connect to your XRP robots.
+    NSLocalNetworkUsageDescription: XRPCode connects to XRP robots on your local network.

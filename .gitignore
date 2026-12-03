@@ -2,3 +2,11 @@ node_modules/
 tmp/
 .DS_Store
 *.log
+web/src/xrp-local/service-files.ts
+# Coding Panel: files vendored from Open-STEM/XRPWeb by web/scripts/vendor-xrpweb.mjs
+web/.cache/
+web/src/vendor/xrpweb/
+web/public/xrpweb/
+web/.docs-build/
+web/public/docs-assets/
+web/.source/

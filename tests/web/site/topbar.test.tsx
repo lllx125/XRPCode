@@ -1,0 +1,96 @@
+import { act, render, screen } from "@testing-library/react";
+import { createRoutesStub } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@xrpcode/core", async () => (await import("./mock-modules")).core);
+vi.mock("@/connection/react", async () => (await import("./mock-modules")).connectionReact);
+vi.mock("@/control/ControlBridge", async () => (await import("./mock-modules")).controlBridge);
+vi.mock("@/robot-setup/UpdatePrompt", async () => (await import("./mock-modules")).updatePrompt);
+vi.mock("@/docs/pages", async () => (await import("./mock-modules")).docsPages);
+vi.mock("@/components/connection/ConnectPrompt", async () => (await import("./mock-modules")).connectPrompt);
+vi.mock("@/components/connection/RobotCard", async () => (await import("./mock-modules")).robotCard);
+vi.mock("@/vendor/xrpweb/locales/en/en.json", () => ({ default: {} }));
+vi.mock("@/vendor/xrpweb/locales/es/es.json", () => ({ default: {} }));
+vi.mock("@/vendor/xrpweb/locales/en/blockly.json", () => ({ default: {} }));
+vi.mock("@/vendor/xrpweb/locales/es/blockly.json", () => ({ default: {} }));
+
+import { TopBar } from "../../../web/src/site/TopBar";
+import { ThemeProvider } from "../../../web/src/site/theme";
+import { useControl } from "./mock-modules";
+
+function mockWidth(narrow: boolean) {
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes("max-width: 639px") ? narrow : false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as any;
+}
+
+const stop = vi.fn(async () => {});
+const robot = (running: boolean): any => ({
+  slug: "alice-0c85e",
+  summary: { id: "id1", shortId: "0c85e", name: "alice", model: "XRP", connection: { transport: "usb", pinned: false, state: "connected" }, running },
+  session: { running, stop, transportKind: "usb" },
+  state: "connected",
+  robotId: "id1",
+});
+
+function renderBar(r: any, path = "/alice-0c85e/twin", appMode = false) {
+  const Stub = createRoutesStub([{ path: "*", Component: () => <TopBar robot={r} appMode={appMode} /> }]);
+  return render(
+    <ThemeProvider>
+      <Stub initialEntries={[path]} />
+    </ThemeProvider>,
+  );
+}
+
+beforeEach(() => {
+  mockWidth(false);
+  useControl.mockReturnValue({ listening: false, gamepadName: null });
+  stop.mockClear();
+});
+
+describe("TopBar", () => {
+  it("highlights the current subpage link", async () => {
+    renderBar(robot(false));
+    const twin = await screen.findByRole("link", { name: "Robot" });
+    expect(twin).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Code" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("shows Stop only while running, and Stop calls session.stop()", async () => {
+    const { unmount } = renderBar(robot(false));
+    await screen.findByRole("link", { name: "Code" });
+    expect(screen.queryByText("Stop")).toBeNull();
+    unmount();
+    renderBar(robot(true));
+    await act(async () => (await screen.findByText("Stop")).click());
+    expect(stop).toHaveBeenCalled();
+  });
+
+  it("uses the bottom tab bar at 375 px width", async () => {
+    mockWidth(true);
+    renderBar(robot(false));
+    expect(await screen.findByTestId("bottom-bar")).toBeInTheDocument();
+  });
+
+  it("shows the lock on Agent in browser mode only", async () => {
+    const { unmount } = renderBar(robot(false), "/alice-0c85e/code", false);
+    expect(await screen.findByTestId("lock-agent")).toBeInTheDocument();
+    unmount();
+    renderBar(robot(false), "/alice-0c85e/code", true);
+    await screen.findByRole("link", { name: "Agent" });
+    expect(screen.queryByTestId("lock-agent")).toBeNull();
+  });
+
+  it("shows the gamepad icon only while the control bridge is listening", async () => {
+    const { unmount } = renderBar(robot(false));
+    await screen.findByRole("link", { name: "Code" });
+    expect(screen.queryByTestId("gamepad-indicator")).toBeNull();
+    unmount();
+    useControl.mockReturnValue({ listening: true, gamepadName: "Xbox" });
+    renderBar(robot(false));
+    expect(await screen.findByTestId("gamepad-indicator")).toHaveAttribute("title", "Gamepad: Xbox");
+  });
+});

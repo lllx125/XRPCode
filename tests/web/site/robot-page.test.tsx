@@ -1,0 +1,45 @@
+import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@xrpcode/core", async () => (await import("./mock-modules")).core);
+vi.mock("@/connection/react", async () => (await import("./mock-modules")).connectionReact);
+vi.mock("@/control/ControlBridge", async () => (await import("./mock-modules")).controlBridge);
+vi.mock("@/robot-setup/UpdatePrompt", async () => (await import("./mock-modules")).updatePrompt);
+vi.mock("@/docs/pages", async () => (await import("./mock-modules")).docsPages);
+vi.mock("@/components/connection/ConnectPrompt", async () => (await import("./mock-modules")).connectPrompt);
+vi.mock("@/components/connection/RobotCard", async () => (await import("./mock-modules")).robotCard);
+vi.mock("@/vendor/xrpweb/locales/en/en.json", () => ({ default: {} }));
+vi.mock("@/vendor/xrpweb/locales/es/es.json", () => ({ default: {} }));
+vi.mock("@/vendor/xrpweb/locales/en/blockly.json", () => ({ default: {} }));
+vi.mock("@/vendor/xrpweb/locales/es/blockly.json", () => ({ default: {} }));
+vi.mock("@/control/ControlPanel", async () => (await import("./mock-modules")).controlPanel);
+vi.mock("@/components/connection/ConnectionTab", async () => (await import("./mock-modules")).connectionTab);
+
+import { RobotPageApp } from "../../../web/src/robot-page/main";
+import { useConnection, useRobot, useControl } from "./mock-modules";
+
+const robot = { id: "id1", shortId: "0c85e", name: "alice", model: "XRP", transports: {}, best: null, connection: { transport: "wifi", pinned: true, state: "connected" }, running: false, lastSeen: 1 };
+
+beforeEach(() => {
+  (window as any).__XRP_ROBOT__ = { robotPageVersion: 1 };
+  useConnection.mockReturnValue({ mode: "robotPage", robots: [robot], connect: vi.fn(async () => ({})) } as any);
+  useRobot.mockReturnValue({ robots: [robot], robot, session: null, state: "connected" });
+  useControl.mockReturnValue({ listening: false, gamepadName: null });
+  window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as any;
+});
+
+describe("robot-page bundle", () => {
+  it("shows Control first, the Connection tab at #/connection, and no Code/Twin/Agent links", async () => {
+    window.location.hash = "";
+    const { unmount } = render(<RobotPageApp />);
+    expect(await screen.findByText("CONTROL-PANEL")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Control" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Connection" })).toBeInTheDocument();
+    for (const name of ["Code", "Robot", "Agent"]) expect(screen.queryByRole("link", { name })).toBeNull();
+    unmount();
+
+    window.location.hash = "#/connection";
+    render(<RobotPageApp />);
+    expect(await screen.findByText("CONNECTION-TAB id1")).toBeInTheDocument();
+  });
+});

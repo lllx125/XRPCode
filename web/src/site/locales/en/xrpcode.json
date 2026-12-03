@@ -1,0 +1,64 @@
+{
+  "xrpcode": {
+    "nav": {
+      "code": "Code",
+      "control": "Control",
+      "twin": "Robot",
+      "agent": "Agent",
+      "connection": "Connection",
+      "needsApp": "Needs the XRPCode app"
+    },
+    "topbar": {
+      "stop": "Stop",
+      "keyboard": "Keyboard",
+      "gamepad": "Gamepad: {{name}}",
+      "home": "XRPCode home",
+      "theme": "Toggle theme",
+      "settings": "Settings",
+      "help": "Help"
+    },
+    "state": {
+      "connecting": "connecting",
+      "connected": "connected",
+      "running": "running",
+      "switching": "switching",
+      "disconnected": "disconnected"
+    },
+    "transport": {
+      "usb": "USB",
+      "wifi": "Wi-Fi",
+      "bluetooth": "Bluetooth"
+    },
+    "home": {
+      "docs": "Docs"
+    },
+    "robot": {
+      "notConnected": "Not connected",
+      "connect": "Connect",
+      "expand": "Show options",
+      "collapse": "Hide options",
+      "pickerTitle": "Several robots match this address",
+      "agentNeedsApp": "The agent needs the XRPCode app",
+      "notFound": "Page not found",
+      "notFoundText": "There is nothing at this address. Docs index for assistants: /llms.txt",
+      "goHome": "Back to home"
+    },
+    "settings": {
+      "title": "Settings",
+      "language": "Language",
+      "theme": "Theme",
+      "themeLight": "Light",
+      "themeDark": "Dark",
+      "themeSystem": "System",
+      "save": "Save",
+      "cancel": "Cancel"
+    },
+    "help": {
+      "xrpcodeDocs": "XRPCode docs"
+    },
+    "changelog": {
+      "title": "What's new",
+      "close": "Close"
+    }
+  }
+}
