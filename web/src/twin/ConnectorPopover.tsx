@@ -34,7 +34,7 @@ export function ConnectorPopover({ connector, note, motor, readOnly, onSave, onD
   const hint = codeHint(connector);
 
   return (
-    <div role="dialog" aria-label={connector.label} className="card bg-surface/80 backdrop-blur-md w-72 max-w-full animate-pop-in p-3 text-sm shadow-pop">
+    <div role="dialog" aria-label={connector.label} className="card pointer-events-auto bg-surface/80 backdrop-blur-md w-72 max-w-full max-h-full overflow-auto animate-pop-in p-3 text-sm shadow-pop">
       <div className="flex items-start justify-between">
         <div>
           <div className="font-semibold">{connector.label}</div>

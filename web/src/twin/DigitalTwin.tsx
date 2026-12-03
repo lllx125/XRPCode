@@ -228,8 +228,10 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
         </div>
       )}
 
-      {/* Selected connector or motor panel, centered over the canvas. */}
-      <div className="absolute left-1/2 top-1/2 max-h-[calc(100%-1.5rem)] max-w-[calc(100%-1.5rem)] -translate-x-1/2 -translate-y-1/2 overflow-auto">
+      {/* Selected connector or motor panel, centered over the canvas. The overlay only
+          centers (clicks pass through to the canvas); each panel scrolls itself, so its
+          pop-in transform never adds a scrollbar that would shift it sideways (#64). */}
+      <div className="pointer-events-none absolute inset-3 flex items-center justify-center">
         {selectedConnector && (
           <ConnectorPopover
             connector={selectedConnector}
@@ -293,7 +295,7 @@ function MotorMenu(props: {
 }) {
   const { motor, ports, readOnly } = props;
   return (
-    <div role="dialog" aria-label="Motor" className="card bg-surface/80 backdrop-blur-md w-72 max-w-full animate-pop-in p-3 text-sm shadow-pop">
+    <div role="dialog" aria-label="Motor" className="card pointer-events-auto bg-surface/80 backdrop-blur-md w-72 max-w-full max-h-full overflow-auto animate-pop-in p-3 text-sm shadow-pop">
       <div className="flex items-center justify-between font-semibold">
         {motor.type === "n20" ? "N20 motor" : "XRP motor"}
         <button type="button" aria-label="Close" className="icon-btn h-7 w-7" onClick={props.onClose}>x</button>
