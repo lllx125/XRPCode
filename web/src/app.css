@@ -25,43 +25,43 @@
  * instead of raw palette colors so light and dark mode stay consistent.
  * ------------------------------------------------------------------------- */
 :root {
-  --xc-bg: #f7f8fb;
+  --xc-bg: #faf8f6;
   --xc-surface: #ffffff;
-  --xc-surface-2: #f1f3f8;
-  --xc-line: #e3e6ee;
-  --xc-fg: #0f172a;
-  --xc-muted: #64748b;
-  --xc-brand: #6366f1;
-  --xc-brand-2: #8b5cf6;
+  --xc-surface-2: #f6f2ef;
+  --xc-line: #ebe4df;
+  --xc-fg: #1c1512;
+  --xc-muted: #78706b;
+  --xc-brand: #e8401c;
+  --xc-brand-2: #f7841a;
   --xc-brand-fg: #ffffff;
-  --xc-brand-soft: #eef0ff;
+  --xc-brand-soft: #fff0ea;
   --xc-success: #059669;
   --xc-success-soft: #e7f8f1;
   --xc-warning: #b45309;
   --xc-warning-soft: #fff6e5;
-  --xc-danger: #dc2626;
-  --xc-danger-soft: #fdecec;
+  --xc-danger: #be123c;
+  --xc-danger-soft: #fdebef;
   --xc-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 16px -4px rgb(15 23 42 / 0.08);
   --xc-shadow-lg: 0 24px 64px -16px rgb(15 23 42 / 0.28);
 }
 
 .dark {
-  --xc-bg: #0a0c12;
-  --xc-surface: #12151d;
-  --xc-surface-2: #1a1e29;
-  --xc-line: #262b38;
-  --xc-fg: #e7e9f0;
-  --xc-muted: #8b93a7;
-  --xc-brand: #818cf8;
-  --xc-brand-2: #a78bfa;
-  --xc-brand-fg: #0b0d14;
-  --xc-brand-soft: rgb(129 140 248 / 0.14);
+  --xc-bg: #0d0b0a;
+  --xc-surface: #161210;
+  --xc-surface-2: #201a17;
+  --xc-line: #2e2622;
+  --xc-fg: #f0ebe7;
+  --xc-muted: #9a8f88;
+  --xc-brand: #ff6a42;
+  --xc-brand-2: #ffa244;
+  --xc-brand-fg: #1a0905;
+  --xc-brand-soft: rgb(255 106 66 / 0.14);
   --xc-success: #34d399;
   --xc-success-soft: rgb(52 211 153 / 0.12);
   --xc-warning: #fbbf24;
   --xc-warning-soft: rgb(251 191 36 / 0.12);
-  --xc-danger: #f87171;
-  --xc-danger-soft: rgb(248 113 113 / 0.12);
+  --xc-danger: #fb7185;
+  --xc-danger-soft: rgb(251 113 133 / 0.12);
   --xc-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px -4px rgb(0 0 0 / 0.4);
   --xc-shadow-lg: 0 24px 64px -16px rgb(0 0 0 / 0.7);
 }
