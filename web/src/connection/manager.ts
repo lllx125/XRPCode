@@ -302,7 +302,7 @@ export class BrowserConnectionManager {
     // Already linked over this transport (e.g. the user went back to the selection page and
     // clicked the same robot): reuse the session. Reopening a Web Serial port that is still
     // open throws "port is already open" (bug #61). A closed session has left `links` already.
-    const live = this.links.get(summary.id);
+    const live = summary.id ? this.links.get(summary.id) : undefined;
     if (live && live.kind === transport) return live.session;
     const t = await (this.deps.createTransport ?? this.defaultTransport.bind(this))(summary, transport, opts);
     return this.adopt(t, summary.id, transport, null, summary.transports[transport]?.detail ?? null);
