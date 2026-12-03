@@ -20,6 +20,8 @@ Decision (2026-11-20, issue #25): **Vite instead of Next.js**, like XRPWeb, so X
 - `web/src/app/routes/home.tsx` (home page `/`)
 - `web/src/app/routes/download.tsx` (Download page `/download`)
 - `web/src/site/SiteHeader.tsx` (header of the home and Download pages)
+- `web/src/site/media.ts` (`useMediaQuery`)
+- `web/src/site/immersive.tsx` (`ImmersiveContext`, `useImmersive`)
 - `web/src/app/routes/robot.tsx` (robot shell `/robot/:slug`: resolves the robot, top bar)
 - `web/src/app/routes/legacy-robot.tsx` (redirects old `/<slug>[/<tab>]` links to `/robot/...`)
 - `web/src/app/routes/robot-index.tsx` (redirect to the default subpage)
@@ -104,6 +106,8 @@ Tests: `tests/web/site/*.test.ts(x)`.
 - `DEFAULT_SUBPAGE: SubpageId = "code"`.
 - `PHONE_QUERY = "(max-width: 639px), (pointer: coarse) and (max-height: 500px)"`: a phone in portrait (narrow) or landscape (touch screen, short).
 - `isPhone(): boolean`: `window.matchMedia?.(PHONE_QUERY).matches`, `false` without `matchMedia`.
+- `PHONE_LANDSCAPE_QUERY = "(pointer: coarse) and (max-height: 500px) and (orientation: landscape)"`.
+- `useMediaQuery(query): boolean` (in `web/src/site/media.ts`): `matchMedia(query).matches`, updated on its `change` event; `false` without `matchMedia`.
 - `defaultSubpage(): SubpageId`: `"control"` on a phone (phones drive and run programs, no coding), otherwise `DEFAULT_SUBPAGE`.
 - Robot pages live under the fixed prefix `/robot/` (decision 2026-12-03, issue #67: resource, then view, like GitHub's `/owner/repo/issues`), so no robot name can collide with a site path (`docs`, `download`, `api`, ...).
 - `robotHref(slug) -> string`: `"/robot/" + slug` (the robot's default subpage).
@@ -156,7 +160,8 @@ Tests: `tests/web/site/*.test.ts(x)`.
 - `const { slug } = useParams()`; `const {robots, robot, session, state} = useRobot(slug)`.
 - **Several matches** (`robots.length > 1`): render `<RobotPicker robots>` instead of the `<Outlet/>`. Picking one navigates to the same subpage under that robot's full slug (`navigate(..., { replace: true })`).
 - **No match and not connected**: the subpage still renders (Code can work on the local workspace, Twin and Agent need only the robot id when known), and a banner under the top bar shows `<ConnectPrompt slug>` collapsed to one line ("Not connected — Connect"), expandable.
-- **Layout**: the shell fills the viewport and never scrolls as a whole: a column `h-dvh` with the top bar, the banners, and the subpage in a `min-h-0 flex-1 overflow-auto` container (on phones, `pb-16` so the fixed bottom tab bar does not cover it). Subpages that size to their area (Code, Control, Twin) use `h-full`; others scroll inside the container.
+- **Layout**: the shell fills the viewport and never scrolls as a whole: a column `h-dvh` with the top bar, the banners, and the subpage in a `min-h-0 flex-1 overflow-auto` container (on phones, i.e. `useMediaQuery(PHONE_QUERY)`, `pb-16` so the fixed bottom tab bar does not cover it).
+- **Immersive Control** (issue #68): when `useMediaQuery(PHONE_LANDSCAPE_QUERY)` and the subpage is `control` and the user has not asked for the navigation, the shell renders only the subpage (no top bar, bottom tab bar or banners; no `pb-16`), so the controller fills the screen. `ImmersiveContext` (`web/src/site/immersive.tsx`: `{immersive: boolean; showNavigation(): void}`, `useImmersive()` returns `{immersive: false, showNavigation: () => {}}` outside the shell) tells the Control Panel; `showNavigation()` brings the bars back until the subpage changes or the phone leaves landscape. Subpages that size to their area (Code, Control, Twin) use `h-full`; others scroll inside the container.
 - Provides `RobotContext` with `{slug, summary: robot, session, state, robotId: robot?.id ?? null}` and renders `<ControlBridge robot>` (Control Panel) around `<TopBar>` + `<Outlet/>`, so keyboard/gamepad driving works on every subpage, plus Robot setup's `<UpdatePrompt>` once (it checks versions after each connect).
 - When the robot's name changes (rename in the Connection tab), the URL is updated with `navigate(subpageHref(newSlug, subpage) or robotHref(newSlug), { replace: true })`, keeping the subpage. The picker also navigates with `subpageHref`.
 
@@ -178,7 +183,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
   - Left: XRPCode logo (link to `/`), robot name and short id, a status chip: transport badge (USB / Wi-Fi / Bluetooth) and state (`connected`, `running`, `switching`, `disconnected`).
   - Center: one `<NavLink>` per entry of `SUBPAGES`, the current one highlighted (`isActive`). Entries with `needsApp` show a small lock icon outside app mode but stay clickable.
   - Right: a **gamepad icon** while `useControl().listening` (XRPWeb shows the same indicator while a program reads the gamepad; tooltip = gamepad name or "Keyboard"); **Stop** button, visible while `session.running`; calls `session.stop()` (always reachable, whatever subpage is open); **Download** link to `/download` (`Download` icon; label "Get xrpVibe" hidden below 640 px; title "Download the xrpVibe app") when `showDownload` (prop, default `!appMode`; the robot-page bundle passes `false` since its links point to the robot); theme toggle. No Help or Settings buttons.
-- Below 640 px width the subpage links move to a fixed bottom tab bar (icons + labels); the robot name and Stop stay in the top bar.
+- On a phone (`useMediaQuery(PHONE_QUERY)`: narrow portrait, or a landscape touch screen; issue #68) the subpage links move to a fixed bottom tab bar (icons + labels); the robot name and Stop stay in the top bar.
 - Subpages are switched with client navigation, so module state that lives in providers above the page (connections, Coding Panel's open editors, see Coding Panel) is kept.
 
 ### web/src/site/RobotPicker.tsx
@@ -245,10 +250,11 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 - Two matches: renders the picker, not the subpage; picking navigates (replace) to the full slug and the same subpage.
 - No match: renders the subpage and the "Not connected" banner.
 - A rename (summary name changes) navigates (replace) to the new slug.
+- Phone landscape (mocked `matchMedia` matching `PHONE_LANDSCAPE_QUERY` and `PHONE_QUERY`) on `/robot/alice-0c85e/control`: no top bar (`status-chip` absent), `useImmersive().immersive` is true; after `showNavigation()` the top bar is back. On `/code` in landscape the top bar is shown.
 
 ### tests/web/site/topbar.test.tsx
 
-- The Download link to `/download` shows in browser mode and not in app mode; the current subpage link is highlighted; Stop is visible only while `session.running` and calls `stop()`; at 375 px width (mocked `matchMedia`) the bottom tab bar is used; the Agent entry shows the lock icon in browser mode; the gamepad icon shows only while `useControl().listening` (mocked); there is no Help or Settings button; the theme toggle with stored `system` and a light OS sets `dark`, a second click sets `light`.
+- The Download link to `/download` shows in browser mode and not in app mode; the current subpage link is highlighted; Stop is visible only while `session.running` and calls `stop()`; when `PHONE_QUERY` matches (mocked `matchMedia`) the bottom tab bar is used; the Agent entry shows the lock icon in browser mode; the gamepad icon shows only while `useControl().listening` (mocked); there is no Help or Settings button; the theme toggle with stored `system` and a light OS sets `dark`, a second click sets `light`.
 
 ### tests/web/site/download.test.tsx
 

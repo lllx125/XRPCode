@@ -146,6 +146,7 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
   - **Create from default**: writes `DEFAULT_LAYOUT` as formatted JSON to `/control_panel.json` (asks before overwriting), then opens it like Edit layout.
 - Uses `useControl()` (no own sender): widgets write to its `InputState` `touch` source; a loaded layout's `keys` are passed with `setLayoutKeys` and cleared on unmount.
 - Without a session: widgets are shown disabled with "Connect to control the robot".
+- **Immersive** (`useImmersive().immersive`, a landscape phone, see `specs/site.md`): the header is compact (`py-1`, no title) and has a **Show navigation** button (`aria-label="Show navigation"`, `PanelTop` icon) calling `showNavigation()`; the Stop button of the program bar stays available since the top bar is hidden.
 
 ### web/src/control/PanelCanvas.tsx and widgets
 

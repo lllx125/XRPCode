@@ -26,6 +26,9 @@ export const DEFAULT_SUBPAGE: SubpageId = "code";
 /** A phone: portrait (narrow) or landscape (touch screen with little height). */
 export const PHONE_QUERY = "(max-width: 639px), (pointer: coarse) and (max-height: 500px)";
 
+/** A phone held sideways: the Control tab then fills the screen (issue #68). */
+export const PHONE_LANDSCAPE_QUERY = "(pointer: coarse) and (max-height: 500px) and (orientation: landscape)";
+
 /** True on a phone (see `PHONE_QUERY`); false where `matchMedia` is unavailable. */
 export function isPhone(): boolean {
   return typeof window !== "undefined" && !!window.matchMedia?.(PHONE_QUERY).matches;

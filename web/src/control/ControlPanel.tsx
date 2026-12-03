@@ -1,8 +1,9 @@
 // The `/(slug)/control` subpage: loads `/control_panel.json` (or the default gamepad) and shows it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { Gamepad2, Keyboard, MoreVertical, X } from "lucide-react";
+import { Gamepad2, Keyboard, MoreVertical, PanelTop, X } from "lucide-react";
 import { RobotError, utf8Decode, utf8Encode } from "@xrpcode/core";
+import { useImmersive } from "@/site/immersive";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { useControl } from "./ControlBridge";
 import { DEFAULT_LAYOUT, readDefaultPref, writeDefaultPref, type DefaultPref } from "./default-layout";
@@ -48,6 +49,7 @@ function viewFromText(text: string): View {
 export function ControlPanel({ robot }: { robot: CurrentRobot }) {
   const { session, robotId, slug } = robot;
   const control = useControl();
+  const { immersive, showNavigation } = useImmersive();
   const navigate = useNavigate();
   const root = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>({ kind: "loading" });
@@ -137,8 +139,15 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
 
   return (
     <div ref={root} className="flex flex-col h-full min-h-0 bg-bg text-fg">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 border-b border-line bg-surface/80 backdrop-blur text-sm">
-        <h1 className="font-semibold tracking-tight truncate">{view.kind === "layout" && view.layout.title ? view.layout.title : "Control"}</h1>
+      {/* Immersive (landscape phone, no site bars): compact header with "Show navigation". */}
+      <header className={"flex flex-wrap items-center gap-x-3 gap-y-1 px-3 border-b border-line bg-surface/80 backdrop-blur text-sm " + (immersive ? "py-1" : "py-2")}>
+        {immersive ? (
+          <button type="button" aria-label="Show navigation" title="Show navigation" className="icon-btn border border-line bg-surface" onClick={showNavigation}>
+            <PanelTop size={16} />
+          </button>
+        ) : (
+          <h1 className="font-semibold tracking-tight truncate">{view.kind === "layout" && view.layout.title ? view.layout.title : "Control"}</h1>
+        )}
         <span className={"chip " + (control.listening ? "chip-success" : "")}>
           <span aria-hidden className={"dot " + (control.listening ? "dot-success" : "")} />
           {control.listening ? "Robot is listening" : "Run a program that uses the gamepad"}

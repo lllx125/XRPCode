@@ -1,11 +1,11 @@
 import { Bot, Cable, Code, Download, Gamepad2, Lock, Sparkles, Square } from "lucide-react";
 import type { ComponentType } from "react";
-import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { useControl } from "@/control/ControlBridge";
 import { useTranslation } from "./i18n";
 import type { CurrentRobot } from "./RobotContext";
-import { SUBPAGES, robotHref } from "./routes";
+import { useMediaQuery } from "./media";
+import { PHONE_QUERY, SUBPAGES, robotHref } from "./routes";
 import type { SubpageId } from "./routes";
 import { ThemeToggle } from "./theme";
 
@@ -27,20 +27,6 @@ const STATE_DOT: Record<string, string> = {
   disconnected: "",
 };
 
-/** True below 640 px width: the subpage links then move to a bottom tab bar. */
-function useIsNarrow(): boolean {
-  const query = "(max-width: 639px)";
-  const [narrow, setNarrow] = useState(() => !!window.matchMedia?.(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia?.(query);
-    if (!mq) return;
-    const onChange = () => setNarrow(mq.matches);
-    onChange();
-    mq.addEventListener?.("change", onChange);
-    return () => mq.removeEventListener?.("change", onChange);
-  }, []);
-  return narrow;
-}
 
 /**
  * Top bar of the robot page: identity and status on the left, subpage links in the
@@ -65,7 +51,8 @@ export function TopBar({
 }) {
   const { t } = useTranslation();
   const control = useControl();
-  const narrow = useIsNarrow();
+  // Phones (portrait or landscape) get the bottom tab bar (issue #68).
+  const narrow = useMediaQuery(PHONE_QUERY);
 
   const summary = robot.summary;
   const running = !!(robot.session?.running || summary?.running);

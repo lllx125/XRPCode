@@ -11,7 +11,9 @@ import { RobotContext } from "@/site/RobotContext";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { RobotPicker } from "@/site/RobotPicker";
 import { TopBar } from "@/site/TopBar";
-import { robotHref } from "@/site/routes";
+import { ImmersiveContext } from "@/site/immersive";
+import { useMediaQuery } from "@/site/media";
+import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, robotHref } from "@/site/routes";
 
 /** One-line "Not connected - Connect" banner that expands to the full connect prompt. */
 function NotConnectedBanner({ slug }: { slug: string }) {
@@ -65,6 +67,16 @@ export default function RobotShell() {
     }
   }, [robot, location.pathname, navigate]);
 
+  // Immersive Control (issue #68): a landscape phone on the Control tab shows only the
+  // controller. "Show navigation" brings the bars back until the tab or orientation changes.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const landscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
+  const subpageId = location.pathname.split("/")[3] ?? "";
+  const [navShown, setNavShown] = useState(false);
+  useEffect(() => setNavShown(false), [subpageId, landscape]);
+  const immersive = landscape && subpageId === "control" && !navShown;
+  const immersiveValue = useMemo(() => ({ immersive, showNavigation: () => setNavShown(true) }), [immersive]);
+
   return (
     <RobotContext.Provider value={current}>
       {robots.length > 1 ? (
@@ -73,16 +85,22 @@ export default function RobotShell() {
         <ControlBridge robot={current}>
           {/* Full-height column: the page never scrolls as a whole; the subpage gets the rest
               of the window (Code, Control and Twin size themselves to it with h-full). */}
-          <div className="flex h-dvh flex-col">
-            <TopBar robot={current} appMode={mode === "app"} />
-            {!robot && !session && <NotConnectedBanner slug={slug} />}
-            <AppUpdateBanner />
-            <UpdatePrompt />
-            {/* pb-16 on phones keeps content clear of the fixed bottom tab bar. */}
-            <div data-testid="subpage" className="min-h-0 flex-1 overflow-auto pb-16 sm:pb-0">
-              <Outlet />
+          <ImmersiveContext.Provider value={immersiveValue}>
+            <div className="flex h-dvh flex-col">
+              {!immersive && (
+                <>
+                  <TopBar robot={current} appMode={mode === "app"} />
+                  {!robot && !session && <NotConnectedBanner slug={slug} />}
+                  <AppUpdateBanner />
+                </>
+              )}
+              <UpdatePrompt />
+              {/* pb-16 on phones keeps content clear of the fixed bottom tab bar. */}
+              <div data-testid="subpage" className={"min-h-0 flex-1 overflow-auto " + (phone && !immersive ? "pb-16" : "")}>
+                <Outlet />
+              </div>
             </div>
-          </div>
+          </ImmersiveContext.Provider>
         </ControlBridge>
       )}
     </RobotContext.Provider>
