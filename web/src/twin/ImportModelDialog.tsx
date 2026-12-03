@@ -72,7 +72,7 @@ function Preview({ glb, transform }: { glb: Uint8Array; transform: TwinModel["tr
     };
   }, [glb]);
   return (
-    <Canvas camera={{ position: [0.4, 0.3, 0.5], fov: 35, near: 0.01, far: 20 }} className="h-56 w-full rounded bg-neutral-100 dark:bg-neutral-800">
+    <Canvas camera={{ position: [0.4, 0.3, 0.5], fov: 35, near: 0.01, far: 20 }} className="h-56 w-full rounded-xl bg-surface-2">
       <hemisphereLight args={["#ffffff", "#667788", 1.1]} />
       <directionalLight position={[0.5, 1, 0.8]} intensity={2} />
       <gridHelper args={[1, 20]} />
@@ -142,55 +142,55 @@ export function ImportModelDialog({ robotId, onSaved, onClose }: Props) {
   const kb = (n: number) => `${(n / 1024).toFixed(0)} KB`;
   return (
     <Modal title="Import model" onClose={onClose}>
-      <p className="text-sm">Choose one .glb, .gltf, .3mf, .stl or .obj file (up to 50 MB). It replaces the standard chassis.</p>
+      <p className="text-sm text-muted">Choose one .glb, .gltf, .3mf, .stl or .obj file (up to 50 MB). It replaces the standard chassis.</p>
       <input
         ref={input}
         type="file"
         accept=".glb,.gltf,.3mf,.stl,.obj"
-        className="mt-2 text-sm"
+        className="input mt-2 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand-soft file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-brand"
         onChange={(e) => pick(e.target.files?.[0])}
       />
-      {progress && <p className="mt-2 text-sm">{progress}...</p>}
-      {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+      {progress && <p className="mt-2 text-sm text-muted">{progress}...</p>}
+      {error && <p role="alert" className="mt-2 banner banner-danger rounded-lg border text-sm">{error}</p>}
       {result && transform && file && (
         <>
           <div className="mt-3">
             <Preview glb={result.glb} transform={transform} />
           </div>
-          <p className="mt-2 text-xs">
+          <p className="mt-2 text-xs text-muted">
             {kb(file.size)} to {kb(result.glb.length)}; {result.trianglesBefore.toLocaleString()} to {result.trianglesAfter.toLocaleString()} triangles
           </p>
-          <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
-            <label>
+          <div className="mt-2 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+            <label className="label flex items-center gap-2">
               Units
-              <select value={unit} onChange={(e) => setUnit(e.target.value as Unit)} className="ml-1 rounded border dark:bg-neutral-800">
+              <select value={unit} onChange={(e) => setUnit(e.target.value as Unit)} className="input">
                 {Object.keys(UNITS).map((u) => (
                   <option key={u}>{u}</option>
                 ))}
               </select>
             </label>
-            <label>
+            <label className="label flex items-center gap-2">
               Up axis
-              <select value={upAxis} onChange={(e) => setUpAxis(e.target.value as "y" | "z")} className="ml-1 rounded border dark:bg-neutral-800">
+              <select value={upAxis} onChange={(e) => setUpAxis(e.target.value as "y" | "z")} className="input">
                 <option value="y">Y</option>
                 <option value="z">Z</option>
               </select>
             </label>
-            <button type="button" className="rounded border px-2 py-1" onClick={() => setQuarterTurns((q) => (q + 1) % 4)}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuarterTurns((q) => (q + 1) % 4)}>
               Rotate 90 degrees
             </button>
-            <label className="flex items-center gap-1">
-              <input type="checkbox" checked={sitOnGround} onChange={(e) => setSitOnGround(e.target.checked)} />
+            <label className="label flex items-center gap-2">
+              <input type="checkbox" className="accent-brand" checked={sitOnGround} onChange={(e) => setSitOnGround(e.target.checked)} />
               Sit on ground
             </label>
           </div>
         </>
       )}
-      <div className="mt-4 flex justify-end gap-2">
-        <button type="button" className="rounded border px-3 py-1" onClick={onClose}>
+      <div className="mt-5 flex justify-end gap-2">
+        <button type="button" className="btn btn-secondary" onClick={onClose}>
           Cancel
         </button>
-        <button type="button" disabled={!result} className="rounded bg-blue-600 px-3 py-1 text-white disabled:opacity-50" onClick={save}>
+        <button type="button" disabled={!result} className="btn btn-primary" onClick={save}>
           Save
         </button>
       </div>

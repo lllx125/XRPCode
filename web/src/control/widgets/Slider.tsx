@@ -55,15 +55,15 @@ export function Slider({
     >
       <div
         className={
-          "absolute rounded-full bg-neutral-300 dark:bg-neutral-600 " +
+          "absolute rounded-full bg-surface-2 shadow-[inset_0_1px_3px_rgb(0_0_0/0.3)] " +
           (vertical ? "left-1/2 -translate-x-1/2 top-0 bottom-0 w-2" : "top-1/2 -translate-y-1/2 left-0 right-0 h-2")
         }
       />
       <div
-        className="absolute rounded-full bg-blue-600 w-8 h-8"
+        className="absolute h-8 w-8 rounded-full border-2 border-surface bg-gradient-to-br from-brand to-brand-2 shadow-[0_4px_10px_-2px_rgb(0_0_0/0.4)]"
         style={vertical ? { left: "50%", top: pos, transform: "translate(-50%, -50%)" } : { top: "50%", left: pos, transform: "translate(-50%, -50%)" }}
       />
-      {label && <span className="absolute top-0 left-0 text-xs text-neutral-500">{label}</span>}
+      {label && <span className="absolute top-0 left-0 text-xs font-medium text-muted">{label}</span>}
     </div>
   );
 }

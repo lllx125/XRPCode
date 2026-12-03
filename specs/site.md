@@ -193,6 +193,22 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 - `ThemeProvider`: `"light" | "dark" | "system"`, stored in `localStorage["xrpcode.theme"]`, default `system`; sets `class="dark"` on `<html>`. `useTheme(): {theme, resolved, setTheme}` (`resolved` is `"light" | "dark"`; editors and the 3D view use it).
 
+### web/src/app.css - design system
+
+All site UI (app pages, dialogs and the robot-page bundle) styles itself with these shared tokens and classes instead of raw palette colors, so light and dark mode stay consistent. Styling only: no component changes its text, behavior, `aria-*` or `data-testid`.
+
+- **Font**: `@fontsource-variable/inter` (imported in `app.css`, bundled, works offline); `--font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif`; monospace `ui-monospace, "JetBrains Mono", "Cascadia Code", monospace`.
+- **Semantic color tokens** (CSS variables on `:root`, redefined under `.dark`, exposed to Tailwind with `@theme inline` so `bg-surface`, `text-muted`, `border-line` work): `bg` (page), `surface` (cards, dialogs), `surface-2` (insets, hover, inputs), `line` (borders), `fg` (text), `muted` (secondary text), `brand` / `brand-fg` (accent and text on it), `brand-soft` (tinted accent background), `success`, `warning`, `danger` (+ `-soft` variants). Accent is an indigo-violet (`#6366f1` family); neutrals are cool slate. Every element's default border color is `line`.
+- **Component classes** (`@layer components`):
+  - `.btn` (base: inline-flex, gap, rounded-lg, medium weight, focus ring, disabled opacity) with `.btn-primary` (brand gradient), `.btn-secondary` (surface + border), `.btn-ghost`, `.btn-danger`, size `.btn-sm`; `.icon-btn` (square ghost button for header icons).
+  - `.card` (surface, border, rounded-xl, soft shadow), `.card-interactive` (hover lift + brand border).
+  - `.input` (also for `select`/`textarea`), `.label` (small, medium, muted).
+  - `.chip` with `.chip-brand`, `.chip-success`, `.chip-warning`, `.chip-danger`; `.dot` (8 px status dot, colored by the same modifiers).
+  - `.dialog-backdrop` (blurred dim overlay, fade-in) and `.dialog` (card, rounded-2xl, pop-in animation), `.dialog-title`.
+  - `.app-header` (sticky, translucent surface with backdrop blur, bottom border), `.logo` (brand gradient wordmark), `.nav-link` / `.nav-link-active` (pill navigation).
+  - `.section-title` (small uppercase muted heading), `.kbd`, `.banner` (+ `.banner-warning`, `.banner-danger`, `.banner-brand`).
+- Page background: `bg` with a faint brand radial glow at the top on the home page (`.hero-glow`). Motion is short (150–200 ms) and disabled under `prefers-reduced-motion`.
+
 ### Robot-page bundle
 
 The robot serves a bootstrap page that loads this bundle from `https://xrpcode.cornellcuprobotics.com/robot-page/v1/robot-page.js` (see XRP local, `page.py`). Phones use it over Wi-Fi without the app.

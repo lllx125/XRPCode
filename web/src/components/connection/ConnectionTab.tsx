@@ -3,6 +3,7 @@
  * Wi-Fi setup and the Robot setup card (see `specs/connection.md` -> "ConnectionTab.tsx").
  */
 import { isValidName, type TransportKind } from "@xrpcode/core";
+import { Bluetooth, Pencil, Usb, Wifi, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useConnection } from "@/connection/react";
 import { RobotSetupCard } from "@/robot-setup/RobotSetupCard";
@@ -11,6 +12,9 @@ import { setName } from "@/xrp-local/robot-config";
 import { WifiSetupDialog } from "./WifiSetupDialog";
 
 const KINDS: TransportKind[] = ["usb", "wifi", "bluetooth"];
+
+/** Icon of each transport button. */
+const KIND_ICONS: Record<TransportKind, LucideIcon> = { usb: Usb, wifi: Wifi, bluetooth: Bluetooth };
 
 export function ConnectionTab({ robotId }: { robotId: string }) {
   const { t } = useTranslation();
@@ -85,28 +89,30 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
     });
 
   return (
-    <div className="flex flex-col gap-5 p-4">
-      <section>
-        <h2 className="mb-2 font-semibold">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
+      <section className="card flex flex-col gap-4 p-5">
+        <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold">
           {t("xrpcode.connection.currentTransport", "Connected over")}: {current ?? t("xrpcode.connection.none", "not connected")}
         </h2>
         <div className="flex flex-wrap gap-2">
           {KINDS.map((kind) => {
             const b = button(kind);
+            const Icon = KIND_ICONS[kind];
             return (
               <button
                 key={kind}
-                className={"rounded border px-3 py-1 disabled:opacity-40 " + (current === kind ? "bg-blue-100 dark:bg-blue-900" : "")}
+                className={"btn " + (current === kind ? "btn-primary" : "btn-secondary")}
                 disabled={!b.enabled}
                 title={b.reason}
                 onClick={b.action}
               >
+                <Icon aria-hidden className="size-4" />
                 {b.label}
               </button>
             );
           })}
           {mode === "app" && (
-            <button className="rounded border px-3 py-1" onClick={() => void run(() => switchTransport(robotId, null))}>
+            <button className="btn btn-ghost" onClick={() => void run(() => switchTransport(robotId, null))}>
               {t("xrpcode.connection.automatic", "Automatic")}
             </button>
           )}
@@ -115,15 +121,17 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
 
       {session && (
         <>
-          <section className="flex items-end gap-2">
-            <label className="flex flex-col text-sm">
+          <section className="card flex flex-wrap items-end gap-3 p-5">
+            <label className="label flex min-w-48 flex-1 flex-col gap-1.5">
               {t("xrpcode.connection.robotName", "Robot name")}
-              <input className="rounded border px-2 py-1" value={newName} onChange={(e) => setNewName(e.target.value)} />
+              <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} />
             </label>
-            <button className="rounded border px-3 py-1 disabled:opacity-40" disabled={!isValidName(newName) || newName === robot?.name} onClick={() => void rename()}>
+            <button className="btn btn-secondary" disabled={!isValidName(newName) || newName === robot?.name} onClick={() => void rename()}>
+              <Pencil aria-hidden className="size-4" />
               {t("xrpcode.connection.rename", "Rename")}
             </button>
-            <button className="rounded border px-3 py-1" onClick={() => setWifiOpen(true)}>
+            <button className="btn btn-secondary" onClick={() => setWifiOpen(true)}>
+              <Wifi aria-hidden className="size-4" />
               {t("xrpcode.connection.setupWifi", "Set up Wi-Fi")}
             </button>
           </section>
@@ -131,7 +139,7 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
         </>
       )}
       {error && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="banner banner-danger">
           {error}
         </p>
       )}

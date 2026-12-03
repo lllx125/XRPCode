@@ -2,6 +2,7 @@
 // (specs/robot-setup.md -> "RobotSetupCard").
 import { useEffect, useState } from "react";
 import type { RobotSession } from "@xrpcode/core";
+import { Cpu } from "lucide-react";
 import { useConnection } from "@/connection/react";
 import { useTranslation } from "@/site/i18n";
 import { FirmwareLoaderDialog } from "./FirmwareLoaderDialog";
@@ -41,10 +42,15 @@ export function RobotSetupCard({ session, robotId }: { session: RobotSession; ro
 
   const bluetooth = session.transportKind === "bluetooth";
   return (
-    <section className="flex flex-col gap-2 rounded border border-neutral-300 p-3 dark:border-neutral-700">
-      <h3 className="font-semibold">{t("xrpcode.robotSetup.title", { defaultValue: "Robot software" })}</h3>
+    <section className="card flex flex-col gap-4 p-5">
+      <h3 className="flex items-center gap-2 text-base font-semibold">
+        <span aria-hidden className="flex size-8 items-center justify-center rounded-lg bg-brand-soft text-brand">
+          <Cpu className="size-4" />
+        </span>
+        {t("xrpcode.robotSetup.title", { defaultValue: "Robot software" })}
+      </h3>
       {check && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-surface-2 p-3 text-sm [&>dt]:font-medium [&>dd]:text-muted">
           <dt>XRPLib</dt>
           <dd>
             {check.xrplib.installed ?? "None"} ({t("xrpcode.robotSetup.latest", { defaultValue: "latest" })} {check.xrplib.latest || "?"})
@@ -58,7 +64,7 @@ export function RobotSetupCard({ session, robotId }: { session: RobotSession; ro
       {error && <ErrorBanner>{error}</ErrorBanner>}
       {busy === "library" && <Progress percent={percent} />}
       {bluetooth && (
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-muted">
           {t("xrpcode.robotSetup.slowBluetooth", { defaultValue: "Updating over Bluetooth is slow; USB is faster." })}
         </p>
       )}

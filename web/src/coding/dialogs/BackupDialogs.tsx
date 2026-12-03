@@ -45,19 +45,19 @@ export function BackupDialog({
   return (
     <Modal title={t("xrpcode.coding.backup", "Back up to ZIP")} onClose={onClose}>
       {changes > 0 && onPullFirst && (
-        <p className="mb-2 text-sm">
+        <p className="banner banner-warning mb-2 items-center gap-2">
           {t("xrpcode.coding.backupRobotChanges", "{{n}} files changed on the robot.", { n: changes })}{" "}
           <Button disabled={busy} onClick={() => void onPullFirst().then(() => setChanges(0))}>
             {t("xrpcode.coding.pullFirst", "Pull first")}
           </Button>
         </p>
       )}
-      <label className="text-sm">
+      <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={includeSystem} onChange={(e) => setIncludeSystem(e.target.checked)} /> {t("xrpcode.coding.includeSystem", "Include system files (XRPLib)")}
       </label>
-      {progress && <p className="mt-2 text-xs">{progress}</p>}
+      {progress && <p className="mt-2 font-mono text-xs text-muted">{progress}</p>}
       <ErrorLine message={error} />
-      <div className="mt-4 flex justify-end gap-2">
+      <div className="mt-5 flex justify-end gap-2">
         <Button onClick={onClose}>{t("xrpcode.coding.cancel", "Cancel")}</Button>
         <Button primary disabled={busy} onClick={() => void run()}>
           {t("xrpcode.coding.backupNow", "Back up")}
@@ -104,21 +104,21 @@ export function RestoreDialog({ source, onDone, onClose }: { source: FileSource;
 
   return (
     <Modal title={t("xrpcode.coding.restore", "Restore from ZIP")} onClose={onClose}>
-      <input type="file" accept=".zip" data-testid="restore-input" onChange={(e) => void choose(e.target.files?.[0] ?? null)} />
+      <input className="input" type="file" accept=".zip" data-testid="restore-input" onChange={(e) => void choose(e.target.files?.[0] ?? null)} />
       {plan && (
-        <div className="mt-2 text-sm">
+        <div className="mt-3 rounded-lg border border-line bg-surface-2 p-3 text-sm">
           <p>{t("xrpcode.coding.restoreFiles", "{{n}} files will be restored.", { n: plan.paths.length })}</p>
           <p>{t("xrpcode.coding.restoreOverwrites", "{{n}} files will be overwritten.", { n: plan.overwrites.length })}</p>
-          <ul className="mt-1 max-h-40 overflow-auto font-mono text-xs">
+          <ul className="mt-1 max-h-40 overflow-auto font-mono text-xs text-muted">
             {plan.paths.map((p) => (
               <li key={p}>{p}</li>
             ))}
           </ul>
         </div>
       )}
-      {progress && <p className="mt-2 text-xs">{progress}</p>}
+      {progress && <p className="mt-2 font-mono text-xs text-muted">{progress}</p>}
       <ErrorLine message={error} />
-      <div className="mt-4 flex justify-end gap-2">
+      <div className="mt-5 flex justify-end gap-2">
         <Button onClick={onClose}>{t("xrpcode.coding.cancel", "Cancel")}</Button>
         <Button primary disabled={busy || !plan || plan.paths.length === 0} onClick={() => void restore()}>
           {t("xrpcode.coding.restoreNow", "Restore")}

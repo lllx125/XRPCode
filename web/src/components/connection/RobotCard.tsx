@@ -3,6 +3,7 @@
  * an Identify button (see `specs/connection.md` -> "RobotCard.tsx").
  */
 import type { RobotSummary } from "@xrpcode/core";
+import { Bot } from "lucide-react";
 import { useContext, useState } from "react";
 import { ThumbnailContext, useConnection } from "@/connection/react";
 import { useTranslation } from "@/site/i18n";
@@ -37,29 +38,30 @@ export function RobotCard({
   const session = connected && summary.id ? sessionFor(summary.id) : null;
 
   return (
-    <div className={"flex items-center gap-3 rounded-lg border p-3 " + (offline ? "opacity-50" : "")}>
-      <button className="flex flex-1 items-center gap-3 text-left" onClick={onClick} disabled={offline}>
+    <div className={"card card-interactive flex items-center gap-3 p-3 " + (offline ? "opacity-60" : "")}>
+      <button className="flex min-w-0 flex-1 items-center gap-4 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed" onClick={onClick} disabled={offline}>
         {thumbnail ? (
-          <img src={thumbnail} alt="" className="h-12 w-12 rounded object-cover" />
+          <img src={thumbnail} alt="" className="size-14 shrink-0 rounded-xl object-cover" />
         ) : (
-          <div aria-hidden className="flex h-12 w-12 items-center justify-center rounded bg-neutral-200 font-bold dark:bg-neutral-700">
-            XRP
+          // Placeholder tile: brand gradient with a robot glyph.
+          <div aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand to-brand-2 text-brand-fg shadow-sm">
+            <Bot className="size-7" />
           </div>
         )}
-        <div>
-          <div className="font-medium">{summary.name ?? "XRP"}</div>
-          <div className="text-xs opacity-70">
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-semibold">{summary.name ?? "XRP"}</div>
+          <div className="truncate text-xs text-muted">
             {[summary.model, summary.shortId].filter(Boolean).join(" · ")}
           </div>
-          <div className="text-xs">
-            {badge && <span className="mr-2 rounded bg-neutral-200 px-1 dark:bg-neutral-700">{badge}</span>}
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+            {badge && <span className="chip">{badge}</span>}
             {state}
           </div>
         </div>
       </button>
       {session && (
         <button
-          className="rounded border px-2 py-1 text-sm"
+          className="btn btn-secondary btn-sm shrink-0"
           disabled={identifying}
           onClick={async () => {
             setIdentifying(true);

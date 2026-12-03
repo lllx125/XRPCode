@@ -1,4 +1,4 @@
-import { Moon, Settings, Sun } from "lucide-react";
+import { BookOpen, Moon, Settings, Sun } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { AppGate } from "@/components/connection/AppGate";
@@ -15,21 +15,39 @@ export default function Home() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   return (
-    <div>
-      <header className="flex items-center justify-between border-b px-4 py-2">
-        <span className="text-lg font-bold">XRPCode</span>
-        <div className="flex items-center gap-4">
-          <Link to="/docs">{t("xrpcode.home.docs")}</Link>
-          <HelpMenu />
-          <button aria-label={t("xrpcode.topbar.settings")} onClick={() => setSettingsOpen(true)}>
-            <Settings size={20} />
-          </button>
-          <button aria-label={t("xrpcode.topbar.theme")} onClick={() => setTheme(resolved === "dark" ? "light" : "dark")}>
-            {resolved === "dark" ? <Sun size={20} /> : <Moon size={20} />}
-          </button>
+    <div className="hero-glow min-h-full">
+      <header className="app-header">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+          <span className="flex items-center gap-2.5 text-lg">
+            {/* Brand mark: a small gradient tile next to the wordmark. */}
+            <span
+              aria-hidden
+              className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-brand to-brand-2 text-[11px] font-black text-brand-fg shadow-soft"
+            >
+              X
+            </span>
+            <span className="logo">XRPCode</span>
+          </span>
+          <div className="flex items-center gap-1">
+            <Link to="/docs" className="nav-link">
+              <BookOpen size={16} aria-hidden />
+              {t("xrpcode.home.docs")}
+            </Link>
+            <HelpMenu />
+            <button className="icon-btn" aria-label={t("xrpcode.topbar.settings")} onClick={() => setSettingsOpen(true)}>
+              <Settings size={18} />
+            </button>
+            <button
+              className="icon-btn"
+              aria-label={t("xrpcode.topbar.theme")}
+              onClick={() => setTheme(resolved === "dark" ? "light" : "dark")}
+            >
+              {resolved === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+          </div>
         </div>
       </header>
-      <main className="p-4">
+      <main className="mx-auto max-w-5xl px-4 pt-10 pb-16 sm:pt-14">
         <AppGate>
           <ConnectionPanel />
         </AppGate>

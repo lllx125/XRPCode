@@ -1,6 +1,7 @@
 // Sign-in / setup card shown when the selected provider is not ready.
 import { useState } from "react";
 import type { ProviderInfo } from "@xrpcode/core";
+import { StepBadge } from "./StepBadge";
 import { agentClient } from "./agent-client";
 import { TerminalSetup } from "./TerminalSetup";
 
@@ -26,17 +27,21 @@ export function ProviderSetup({ provider, onChanged }: { provider: ProviderInfo;
     }
   };
 
-  const button = "rounded border px-3 py-1 disabled:opacity-50";
+  const button = "btn btn-secondary";
+  const primary = "btn btn-primary";
+  /** Onboarding card with a numbered step badge. */
+  const card = "card mx-auto my-8 max-w-xl space-y-4 p-6 [&_p]:text-muted";
 
   if (provider.id === "codex") {
     if (!provider.installed) {
       return (
-        <div className="space-y-3 p-4">
-          <h2 className="text-lg font-semibold">Install Codex</h2>
+        <div className={card}>
+          <h2 className="flex items-center gap-3 text-lg font-semibold text-fg">
+            <StepBadge n={1} />Install Codex</h2>
           <p>Codex is not installed on this computer. Run this command in a terminal, then check again.</p>
-          <code className="block select-all rounded bg-gray-100 p-2 dark:bg-gray-800">{CODEX_INSTALL}</code>
+          <code className="block select-all rounded-lg border border-line bg-surface-2 p-3 font-mono text-sm text-fg">{CODEX_INSTALL}</code>
           <p>
-            <a className="text-blue-600 underline" href="https://developers.openai.com/codex/cli" target="_blank" rel="noreferrer">
+            <a className="text-brand underline underline-offset-2" href="https://developers.openai.com/codex/cli" target="_blank" rel="noreferrer">
               Codex documentation
             </a>
           </p>
@@ -47,12 +52,13 @@ export function ProviderSetup({ provider, onChanged }: { provider: ProviderInfo;
       );
     }
     return (
-      <div className="space-y-3 p-4">
-        <h2 className="text-lg font-semibold">Sign in to Codex</h2>
+      <div className={card}>
+        <h2 className="flex items-center gap-3 text-lg font-semibold text-fg">
+            <StepBadge n={1} />Sign in to Codex</h2>
         {waiting && <p>Finish signing in in your browser, then come back here.</p>}
         <div className="flex flex-wrap gap-2">
           <button
-            className={button}
+            className={primary}
             disabled={busy}
             onClick={() =>
               act(async () => {
@@ -85,20 +91,21 @@ export function ProviderSetup({ provider, onChanged }: { provider: ProviderInfo;
               });
             }}
           >
-            <input type="password" aria-label="OpenAI API key" className="flex-1 rounded border px-2 py-1" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
-            <button className={button} disabled={busy || !apiKey.trim()}>
+            <input type="password" aria-label="OpenAI API key" className="input flex-1" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
+            <button className={primary} disabled={busy || !apiKey.trim()}>
               Save
             </button>
           </form>
         )}
-        {error && <p role="alert" className="text-red-600">{error}</p>}
+        {error && <p role="alert" className="banner banner-danger">{error}</p>}
       </div>
     );
   }
 
   return (
-    <div className="space-y-3 p-4">
-      <h2 className="text-lg font-semibold">Add your Anthropic API key</h2>
+    <div className={card}>
+      <h2 className="flex items-center gap-3 text-lg font-semibold text-fg">
+            <StepBadge n={1} />Add your Anthropic API key</h2>
       <p>
         The Claude chat needs an Anthropic API key. Anthropic bills the key's owner for what you use. If you have Claude Pro or Max, you
         can use your own Claude Code in a terminal instead (see the bottom of this page).
@@ -114,12 +121,12 @@ export function ProviderSetup({ provider, onChanged }: { provider: ProviderInfo;
           });
         }}
       >
-        <input type="password" aria-label="Anthropic API key" className="flex-1 rounded border px-2 py-1" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
-        <button className={button} disabled={busy || !apiKey.trim()}>
+        <input type="password" aria-label="Anthropic API key" className="input flex-1" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
+        <button className={primary} disabled={busy || !apiKey.trim()}>
           Save
         </button>
       </form>
-      {error && <p role="alert" className="text-red-600">{error}</p>}
+      {error && <p role="alert" className="banner banner-danger">{error}</p>}
       <TerminalSetup only="claude" />
     </div>
   );

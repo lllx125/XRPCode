@@ -47,12 +47,15 @@ export function Joystick({ state, axes, label, disabled }: { state: InputState; 
       onPointerCancel={up}
       className="relative w-full h-full select-none touch-none flex items-center justify-center"
     >
-      <div className="absolute rounded-full border-2 border-neutral-400 dark:border-neutral-500 bg-neutral-100 dark:bg-neutral-800 aspect-square h-full max-w-full" />
+      {/* Base: recessed disc with a ring and an inner guide ring. */}
+      <div className="absolute rounded-full border-2 border-line bg-surface-2 shadow-[inset_0_4px_12px_rgb(0_0_0/0.22),0_0_0_4px_var(--xc-surface)] aspect-square h-full max-w-full" />
+      <div aria-hidden className="absolute rounded-full border border-dashed border-muted/40 aspect-square h-[68%]" />
+      {/* Knob: gradient dome with a soft drop shadow. */}
       <div
-        className="absolute rounded-full bg-blue-600 aspect-square"
+        className="absolute rounded-full bg-gradient-to-br from-brand to-brand-2 shadow-[0_6px_14px_-2px_rgb(0_0_0/0.4),inset_0_2px_3px_rgb(255_255_255/0.35)] aspect-square"
         style={{ width: "34%", left: `${50 + knob.x * 33}%`, top: `${50 + knob.y * 33}%`, transform: "translate(-50%, -50%)" }}
       />
-      {label && <span className="absolute bottom-1 text-xs text-neutral-500">{label}</span>}
+      {label && <span className="absolute bottom-1 text-xs font-medium text-muted">{label}</span>}
     </div>
   );
 }

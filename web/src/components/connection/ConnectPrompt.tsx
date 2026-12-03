@@ -36,7 +36,7 @@ export function ConnectPrompt({ slug }: { slug: string }) {
     });
 
   return (
-    <div className="flex flex-col gap-3 p-3 text-sm">
+    <div className="flex flex-col gap-4 p-4 text-sm">
       {robots.length > 1 && (
         <div className="grid gap-3 sm:grid-cols-2">
           {robots.map((s, i) => (
@@ -46,23 +46,23 @@ export function ConnectPrompt({ slug }: { slug: string }) {
       )}
       <div className="flex flex-wrap items-center gap-2">
         {robot && (robot.best || mode === "robotPage") && (
-          <button className="rounded bg-blue-600 px-3 py-1 text-white" onClick={() => void run(() => connect(robot).then(() => undefined))}>
+          <button className="btn btn-primary" onClick={() => void run(() => connect(robot).then(() => undefined))}>
             {t("xrpcode.connection.connectRobot", "Connect to {{name}}", { name: robot.name ?? "XRP" })}
           </button>
         )}
         {mode === "browser" && direct.includes("usb") && (
-          <button className="rounded border px-3 py-1" onClick={() => void run(() => browser!.searchUsb())}>
+          <button className="btn btn-secondary" onClick={() => void run(() => browser!.searchUsb())}>
             {t("xrpcode.connection.searchUsb", "Search USB")}
           </button>
         )}
         {mode === "browser" && direct.includes("bluetooth") && (
-          <button className="rounded border px-3 py-1" onClick={() => void run(() => browser!.searchBluetooth())}>
+          <button className="btn btn-secondary" onClick={() => void run(() => browser!.searchBluetooth())}>
             {t("xrpcode.connection.searchBluetooth", "Search Bluetooth")}
           </button>
         )}
         {mode === "browser" && env.appSupported && (
           <button
-            className="rounded border px-3 py-1"
+            className="btn btn-secondary"
             onClick={() =>
               void run(async () => {
                 launchApp();
@@ -75,7 +75,7 @@ export function ConnectPrompt({ slug }: { slug: string }) {
         )}
       </div>
       {error && (
-        <p role="alert" className="text-red-600">
+        <p role="alert" className="banner banner-danger">
           {error}
         </p>
       )}

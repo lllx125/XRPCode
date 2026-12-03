@@ -16,9 +16,10 @@ export function RobotPicker({ robots }: { robots: RobotSummary[] }) {
   const sorted = [...robots].sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0));
 
   return (
-    <div className="mx-auto max-w-3xl p-4">
-      <h1 className="mb-4 text-xl font-semibold">{t("xrpcode.robot.pickerTitle")}</h1>
-      <div className="grid gap-3 sm:grid-cols-2">
+    <div className="mx-auto max-w-3xl p-6">
+      <h1 className="mb-5 text-2xl font-semibold tracking-tight text-fg">{t("xrpcode.robot.pickerTitle")}</h1>
+      {/* RobotCard is styled as .card .card-interactive by the connection module */}
+      <div className="grid gap-4 sm:grid-cols-2">
         {sorted.map((r, i) => (
           <RobotCard
             key={r.id ?? i}

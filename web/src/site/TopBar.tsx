@@ -13,6 +13,22 @@ import { useTheme } from "./theme";
 
 const ICONS: Record<string, ComponentType<{ size?: number }>> = { Code, Gamepad2, Bot, Sparkles, Cable };
 
+/** Chip and dot color per connection state (design-system modifiers). */
+const STATE_CHIP: Record<string, string> = {
+  connected: "chip-success",
+  running: "chip-brand",
+  connecting: "chip-warning",
+  switching: "chip-warning",
+  disconnected: "",
+};
+const STATE_DOT: Record<string, string> = {
+  connected: "dot-success",
+  running: "dot-brand animate-pulse",
+  connecting: "dot-warning animate-pulse",
+  switching: "dot-warning animate-pulse",
+  disconnected: "",
+};
+
 /** True below 640 px width: the subpage links then move to a bottom tab bar. */
 function useIsNarrow(): boolean {
   const query = "(max-width: 639px)";
@@ -69,9 +85,11 @@ export function TopBar({
         to={`${prefix}/${s.id}`}
         title={locked ? t("xrpcode.nav.needsApp") : undefined}
         className={({ isActive }) =>
-          "flex items-center gap-1 rounded px-2 py-1 " +
-          (narrow ? "flex-col text-xs " : "") +
-          (isActive ? "bg-blue-600 text-white" : "hover:bg-neutral-100 dark:hover:bg-neutral-800")
+          narrow
+            ? // Phone bottom tab: icon over label, brand color when active.
+              "flex flex-1 flex-col items-center gap-0.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors " +
+              (isActive ? "text-brand" : "text-muted hover:text-fg")
+            : "nav-link " + (isActive ? "nav-link-active" : "")
         }
       >
         <Icon size={narrow ? 22 : 16} />
@@ -83,33 +101,36 @@ export function TopBar({
 
   return (
     <>
-      <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <Link to="/" className="font-bold" title={t("xrpcode.topbar.home")}>
+      <header className="app-header flex h-14 items-center justify-between gap-3 px-3 sm:px-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link to="/" className="logo shrink-0 text-lg" title={t("xrpcode.topbar.home")}>
             XRPCode
           </Link>
-          <span className="truncate">
+          <span aria-hidden className="hidden h-5 w-px shrink-0 bg-line sm:block" />
+          <span className="min-w-12 truncate text-sm font-semibold">
             {name}
-            {summary?.shortId && <span className="ml-1 text-xs opacity-60">{summary.shortId}</span>}
+            {summary?.shortId && <span className="ml-1.5 font-mono text-xs font-normal text-muted">{summary.shortId}</span>}
           </span>
-          <span className="flex items-center gap-1 rounded-full border px-2 text-xs" data-testid="status-chip">
+          <span className={"chip " + (STATE_CHIP[state] ?? "")} data-testid="status-chip">
+            <span aria-hidden className={"dot " + (STATE_DOT[state] ?? "")} />
             {transport && <span>{t(`xrpcode.transport.${transport}`)}</span>}
             <span>{t(`xrpcode.state.${state}`)}</span>
           </span>
         </div>
-        {!narrow && <nav className="flex items-center gap-1">{links}</nav>}
-        <div className="flex items-center gap-3">
+        {!narrow && <nav className="flex items-center gap-1 rounded-xl border border-line bg-surface-2/60 p-1">{links}</nav>}
+        <div className="flex items-center gap-1">
           {control.listening && (
             <span
+              className="icon-btn text-brand hover:text-brand"
               data-testid="gamepad-indicator"
               title={control.gamepadName ? t("xrpcode.topbar.gamepad", { name: control.gamepadName }) : t("xrpcode.topbar.keyboard")}
             >
-              <Gamepad2 size={20} />
+              <Gamepad2 size={18} />
             </span>
           )}
           {running && (
             <button
-              className="flex items-center gap-1 rounded bg-red-600 px-2 py-1 text-white"
+              className="btn btn-danger btn-sm mr-1"
               // Always reachable, whatever subpage is open.
               onClick={() => void robot.session?.stop()}
             >
@@ -118,20 +139,21 @@ export function TopBar({
             </button>
           )}
           <HelpMenu />
-          <button aria-label={t("xrpcode.topbar.settings")} title={t("xrpcode.topbar.settings")} onClick={() => setSettingsOpen(true)}>
-            <Settings size={20} />
+          <button className="icon-btn" aria-label={t("xrpcode.topbar.settings")} title={t("xrpcode.topbar.settings")} onClick={() => setSettingsOpen(true)}>
+            <Settings size={18} />
           </button>
           <button
+            className="icon-btn"
             aria-label={t("xrpcode.topbar.theme")}
             title={t("xrpcode.topbar.theme")}
             onClick={() => setTheme(resolved === "dark" ? "light" : "dark")}
           >
-            {resolved === "dark" ? <Sun size={20} /> : <Moon size={20} />}
+            {resolved === "dark" ? <Sun size={18} /> : <Moon size={18} />}
           </button>
         </div>
       </header>
       {narrow && (
-        <nav data-testid="bottom-bar" className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t bg-white py-1 dark:bg-neutral-950">
+        <nav data-testid="bottom-bar" className="fixed inset-x-0 bottom-0 z-30 flex justify-around gap-1 border-t border-line bg-surface/85 px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] backdrop-blur-xl">
           {links}
         </nav>
       )}

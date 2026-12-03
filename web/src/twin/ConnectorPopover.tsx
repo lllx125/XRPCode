@@ -34,45 +34,45 @@ export function ConnectorPopover({ connector, note, motor, readOnly, onSave, onD
   const hint = codeHint(connector);
 
   return (
-    <div role="dialog" aria-label={connector.label} className="w-72 rounded-lg border bg-white p-3 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
+    <div role="dialog" aria-label={connector.label} className="card bg-surface/80 backdrop-blur-md w-72 max-w-full animate-pop-in p-3 text-sm shadow-pop">
       <div className="flex items-start justify-between">
         <div>
           <div className="font-semibold">{connector.label}</div>
-          <div className="text-xs text-neutral-500">{connector.kind}</div>
+          <div className="text-xs text-muted">{connector.kind}</div>
         </div>
-        <button type="button" aria-label="Close" onClick={onClose} className="px-1">
+        <button type="button" aria-label="Close" onClick={onClose} className="icon-btn h-7 w-7">
           x
         </button>
       </div>
-      {connector.pins.length > 0 && <div className="mt-1 text-xs text-neutral-500">Pins: {connector.pins.join(", ")}</div>}
+      {connector.pins.length > 0 && <div className="mt-1 text-xs text-muted">Pins: {connector.pins.join(", ")}</div>}
       {motor && <div className="mt-1 text-xs">Motor: {motor.label || motor.type}</div>}
-      {hint && <code className="mt-1 block rounded bg-neutral-100 p-1 text-xs dark:bg-neutral-800">{hint}</code>}
-      <label className="mt-2 block text-xs">
+      {hint && <code className="mt-2 block rounded-md bg-surface-2 px-2 py-1 font-mono text-xs">{hint}</code>}
+      <label className="label mt-2 block">
         Note
         <textarea
           value={text}
           maxLength={MAX_NOTE_CHARS}
           disabled={readOnly}
           onChange={(e) => setText(e.target.value)}
-          className="mt-0.5 w-full rounded border p-1 dark:border-neutral-700 dark:bg-neutral-800"
+          className="input mt-0.5"
           rows={3}
         />
-        <span className="text-neutral-500">{text.length}/{MAX_NOTE_CHARS}</span>
+        <span className="text-xs font-normal text-muted">{text.length}/{MAX_NOTE_CHARS}</span>
       </label>
-      <label className="mt-1 block text-xs">
+      <label className="label mt-2 block">
         Link (https:// or /docs/...)
         <input
           value={link}
           disabled={readOnly}
           onChange={(e) => setLink(e.target.value)}
-          className="mt-0.5 w-full rounded border p-1 dark:border-neutral-700 dark:bg-neutral-800"
+          className="input mt-0.5"
         />
       </label>
-      {linkBad && <p className="text-xs text-red-600">Use an https:// URL or a /docs/ path.</p>}
+      {linkBad && <p className="text-xs text-danger">Use an https:// URL or a /docs/ path.</p>}
       {note?.link && isValidLink(note.link) && (
         <a
           href={note.link}
-          className="text-xs underline"
+          className="mt-1 inline-block text-xs font-medium text-brand underline"
           // Site links stay in the tab; outside URLs open in a new one.
           {...(note.link.startsWith("/docs/") ? {} : { target: "_blank", rel: "noopener noreferrer" })}
         >
@@ -80,17 +80,17 @@ export function ConnectorPopover({ connector, note, motor, readOnly, onSave, onD
         </a>
       )}
       {!readOnly && (
-        <div className="mt-2 flex gap-2">
+        <div className="mt-3 flex gap-2">
           <button
             type="button"
             disabled={linkBad}
-            className="rounded bg-blue-600 px-2 py-1 text-white disabled:opacity-50"
+            className="btn btn-primary btn-sm"
             onClick={() => onSave(link.trim() ? { text, link: link.trim() } : { text })}
           >
             Save
           </button>
           {note && (
-            <button type="button" className="rounded border px-2 py-1" onClick={onDelete}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onDelete}>
               Delete note
             </button>
           )}

@@ -3,6 +3,7 @@
  * (see `specs/connection.md` -> "WifiSetupDialog.tsx").
  */
 import { isValidName, type RobotSession } from "@xrpcode/core";
+import { Lock, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useConnection } from "@/connection/react";
 import { restart } from "@/robot-setup/updates";
@@ -107,10 +108,10 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
     <Modal title={t("xrpcode.connection.wifiTitle", "Set up Wi-Fi")} onClose={onClose}>
       {ip !== null ? (
         <div className="flex flex-col gap-3">
-          <p>
+          <p className="banner banner-brand">
             {t("xrpcode.connection.wifiSaved", "Saved. The robot's address is {{ip}}. Restart the robot to use Wi-Fi.", { ip })}
           </p>
-          <button className="rounded bg-blue-600 px-3 py-2 text-white" disabled={busy} onClick={() => void restartRobot()}>
+          <button className="btn btn-primary" disabled={busy} onClick={() => void restartRobot()}>
             {t("xrpcode.connection.restart", "Restart robot")}
           </button>
         </div>
@@ -122,53 +123,54 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
             void save();
           }}
         >
-          <p className="text-sm opacity-80">
+          <p className="text-sm text-muted">
             {t(
               "xrpcode.connection.wifiNote",
               "2.4 GHz networks with a password or open networks only. eduroam and networks with a login page are not supported.",
             )}
           </p>
-          <ul className="max-h-32 overflow-auto text-sm">
-            {networks === null && <li>{t("xrpcode.connection.scanning", "Scanning...")}</li>}
+          <ul className="flex max-h-40 flex-col gap-1 overflow-auto rounded-lg border border-line bg-surface-2 p-1 text-sm">
+            {networks === null && <li className="px-2 py-1.5 text-muted">{t("xrpcode.connection.scanning", "Scanning...")}</li>}
             {networks?.map((n) => (
               <li key={n.ssid}>
-                <button type="button" className="w-full text-left underline" onClick={() => setSsid(n.ssid)}>
+                <button type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface" onClick={() => setSsid(n.ssid)}>
+                  {n.open ? <Wifi aria-hidden className="size-4 shrink-0 text-muted" /> : <Lock aria-hidden className="size-4 shrink-0 text-muted" />}
                   {n.ssid} ({n.rssi} dBm{n.open ? ", open" : ""})
                 </button>
               </li>
             ))}
           </ul>
-          <label className="flex flex-col text-sm">
+          <label className="label flex flex-col gap-1.5">
             {t("xrpcode.connection.ssid", "Network name (SSID)")}
-            <input className="rounded border px-2 py-1" value={ssid} onChange={(e) => setSsid(e.target.value)} />
+            <input className="input" value={ssid} onChange={(e) => setSsid(e.target.value)} />
           </label>
-          <label className="flex flex-col text-sm">
+          <label className="label flex flex-col gap-1.5">
             {t("xrpcode.connection.password", "Password (empty for open networks)")}
             <input
-              className="rounded border px-2 py-1"
+              className="input"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
-          <label className="flex flex-col text-sm">
+          <label className="label flex flex-col gap-1.5">
             {t("xrpcode.connection.robotName", "Robot name")}
-            <input className="rounded border px-2 py-1" value={name} onChange={(e) => setName(e.target.value)} />
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
             {!nameOk && (
-              <span className="text-xs text-red-600">
+              <span className="text-xs text-danger">
                 {t("xrpcode.connection.nameRules", "1-24 characters: a-z, 0-9 and -, starting and ending with a letter or digit.")}
               </span>
             )}
           </label>
           {error && (
-            <p role="alert" className="text-sm text-red-600">
+            <p role="alert" className="banner banner-danger">
               {error}
             </p>
           )}
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <button
               type="button"
-              className="rounded border px-3 py-1"
+              className="btn btn-secondary"
               onClick={() => {
                 if (robotId) dismissWifiSetup(robotId);
                 onClose();
@@ -176,7 +178,7 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
             >
               {t("xrpcode.connection.notNow", "Not now")}
             </button>
-            <button type="submit" className="rounded bg-blue-600 px-3 py-1 text-white disabled:opacity-50" disabled={busy || !nameOk || !ssid}>
+            <button type="submit" className="btn btn-primary" disabled={busy || !nameOk || !ssid}>
               {t("xrpcode.connection.save", "Save")}
             </button>
           </div>

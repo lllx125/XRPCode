@@ -5,6 +5,7 @@
 // user with `enterBootsel` when connected), (3) copy `firmware.uf2` to the BOOTSEL drive
 // (website: `showDirectoryPicker`; app: `POST /api/setup/firmware`), then reconnect and
 // (5) install the library files. Browsers without `showDirectoryPicker` get a download link.
+import { CheckCircle2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatSlug, type RobotSession } from "@xrpcode/core";
 import { backupToZip } from "@/coding/backup";
@@ -208,9 +209,9 @@ export function FirmwareWizard(props: FirmwareWizardProps) {
   const busy = phase.kind === "uf2" || (phase.kind === "libs" && !error);
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">{t("firmwareWizardTitle")}</h2>
+        <h2 className="text-xl font-semibold tracking-tight">{t("firmwareWizardTitle")}</h2>
         <Btn onClick={onCancel} disabled={busy}>
           {t("firmwareWizardExitWizard")}
         </Btn>
@@ -219,11 +220,11 @@ export function FirmwareWizard(props: FirmwareWizardProps) {
 
       {phase.kind === "backup" && (
         <>
-          <h3 className="font-semibold">{t("firmwareBackupPromptTitle")}</h3>
-          <p className="text-sm">{t("firmwareBackupPromptBody1")}</p>
-          <p className="text-sm">{t("firmwareBackupPromptBody2")}</p>
+          <h3 className="text-base font-semibold">{t("firmwareBackupPromptTitle")}</h3>
+          <p className="text-sm text-muted">{t("firmwareBackupPromptBody1")}</p>
+          <p className="text-sm text-muted">{t("firmwareBackupPromptBody2")}</p>
           {backupBusy && <Progress percent={percent} />}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Btn primary disabled={backupBusy} onClick={() => void backup()}>
               {t("firmwareBackupPromptBackupNow")}
             </Btn>
@@ -236,7 +237,7 @@ export function FirmwareWizard(props: FirmwareWizardProps) {
 
       {phase.kind === "step" && (
         <>
-          <p className="text-sm text-neutral-500">{t("firmwareWizardStepCounter", { step: phase.step })}</p>
+          <p className="chip chip-brand self-start">{t("firmwareWizardStepCounter", { step: phase.step })}</p>
           {phase.step === 1 && <StepView title={t("firmwareWizardStep1Title", ctx)} body={t("firmwareWizardStep1Body", ctx)} src={img(assets?.powerOff, boardId)} />}
           {phase.step === 2 && <StepView title={t("firmwareWizardStep2Title", ctx)} body={t("firmwareWizardStep2Body", ctx)} src={img(assets?.bootSel, boardId)} />}
           {phase.step === 3 && (
@@ -252,18 +253,18 @@ export function FirmwareWizard(props: FirmwareWizardProps) {
                   <Btn primary disabled={!appMode && !dir} onClick={() => void flash()}>
                     {t("firmwareWizardStartFlash")}
                   </Btn>
-                  {dir && <span className="text-sm text-green-700 dark:text-green-400">{t("firmwareWizardFolderReady")}</span>}
+                  {dir && <span className="chip chip-success"><span className="dot dot-success" aria-hidden />{t("firmwareWizardFolderReady")}</span>}
                 </div>
               ) : (
                 // Firefox, Safari, phones: no folder picker; the user copies the file by hand.
-                <div className="flex flex-col gap-2 text-sm">
+                <div className="card flex flex-col gap-3 p-4 text-sm">
                   <p>
                     {t("xrpcode.robotSetup.copyByHand", {
                       defaultValue: "Your browser cannot write to the drive. Download the file and copy it onto the {{drive}} drive yourself.",
                       drive: driveName(boardId),
                     })}
                   </p>
-                  <a className="text-blue-600 underline" href={uf2Url} download="firmware.uf2">
+                  <a className="btn btn-secondary self-start" href={uf2Url} download="firmware.uf2">
                     {t("xrpcode.robotSetup.downloadUf2", { defaultValue: "Download firmware.uf2" })}
                   </a>
                   <Btn onClick={() => void copyLibraries()}>{t("firmwareWizardNext")}</Btn>
@@ -283,16 +284,16 @@ export function FirmwareWizard(props: FirmwareWizardProps) {
 
       {phase.kind === "uf2" && (
         <>
-          <h3 className="font-semibold">{t("firmwareWizardUf2Title")}</h3>
+          <h3 className="text-base font-semibold">{t("firmwareWizardUf2Title")}</h3>
           <Progress percent={percent} />
-          <p className="text-sm">{t("firmwareWizardUf2Wait")}</p>
+          <p className="text-sm text-muted">{t("firmwareWizardUf2Wait")}</p>
         </>
       )}
 
       {phase.kind === "libs" && (
         <>
-          <h3 className="font-semibold">{t("firmwareWizardLibsTitle")}</h3>
-          <p className="text-sm">{t("firmwareWizardConnectBody")}</p>
+          <h3 className="text-base font-semibold">{t("firmwareWizardLibsTitle")}</h3>
+          <p className="text-sm text-muted">{t("firmwareWizardConnectBody")}</p>
           <Progress percent={percent} />
           {error && <Btn onClick={() => void copyLibraries()}>{t("firmwareWizardRetryLibrary")}</Btn>}
         </>
@@ -300,7 +301,10 @@ export function FirmwareWizard(props: FirmwareWizardProps) {
 
       {phase.kind === "success" && (
         <>
-          <h3 className="font-semibold">{t("firmwareWizardSuccessTitle")}</h3>
+          <h3 className="flex items-center gap-2 text-base font-semibold">
+            <CheckCircle2 aria-hidden className="size-5 text-success" />
+            {t("firmwareWizardSuccessTitle")}
+          </h3>
           <p className="text-sm">
             {phase.copiedLibs || libraryEntries.length === 0
               ? t("firmwareWizardSuccessBody")
@@ -322,10 +326,10 @@ export function FirmwareWizard(props: FirmwareWizardProps) {
 
 function StepView({ title, body, src }: { title: string; body: string; src?: string }) {
   return (
-    <div className="flex flex-col items-center gap-3">
-      <h3 className="text-center font-semibold">{title}</h3>
-      {src && <img src={src} alt="" className="max-h-72 w-full rounded object-contain" />}
-      <p className="text-center text-sm">{body}</p>
+    <div className="card flex flex-col items-center gap-4 p-5">
+      <h3 className="text-center text-base font-semibold">{title}</h3>
+      {src && <img src={src} alt="" className="max-h-72 w-full rounded-lg bg-surface-2 object-contain p-2" />}
+      <p className="text-center text-sm text-muted">{body}</p>
     </div>
   );
 }

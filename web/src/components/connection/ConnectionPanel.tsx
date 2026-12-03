@@ -11,6 +11,7 @@ import {
   type RobotSummary,
   type TransportKind,
 } from "@xrpcode/core";
+import { Bluetooth, Bot, Usb, Wifi, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { availableDirectTransports } from "@/connection/environment";
@@ -20,6 +21,9 @@ import { RobotCard } from "./RobotCard";
 import { WifiSetupDialog, isWifiSetupDismissed } from "./WifiSetupDialog";
 
 const ROWS: TransportKind[] = ["usb", "bluetooth", "wifi"];
+
+/** Icon of each transport row header. */
+const ROW_ICONS: Record<TransportKind, LucideIcon> = { usb: Usb, bluetooth: Bluetooth, wifi: Wifi };
 
 /** The row a robot is shown in: its best available transport, else the one it was last seen on. */
 function rowOf(s: RobotSummary, robotPage: boolean): TransportKind | null {
@@ -78,25 +82,29 @@ export function ConnectionPanel() {
   const robotPage = mode === "robotPage";
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
+    <div className="mx-auto flex max-w-3xl flex-col gap-8">
       {error && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="banner banner-danger">
           {error}
         </p>
       )}
       {busyRobot && (
-        <div role="alert" className="flex items-center gap-3 rounded border border-amber-400 p-3 text-sm">
+        <div role="alert" className="banner banner-warning items-center">
           <span>{t("xrpcode.connection.busy", "Controlled by another device")}</span>
-          <button className="rounded border px-2 py-1" onClick={() => void open(busyRobot.summary, busyRobot.transport, true)}>
+          <button className="btn btn-secondary btn-sm ml-auto" onClick={() => void open(busyRobot.summary, busyRobot.transport, true)}>
             {t("xrpcode.connection.takeOver", "Take over")}
           </button>
         </div>
       )}
       {ROWS.filter((row) => !robotPage || row === "wifi").map((row) => {
         const inRow = robots.filter((s) => rowOf(s, robotPage) === row);
+        const RowIcon = ROW_ICONS[row];
         return (
           <section key={row} aria-label={rowNames[row]}>
-            <h2 className="mb-2 font-semibold">{rowNames[row]}</h2>
+            <h2 className="section-title mb-3 flex items-center gap-2">
+              <RowIcon aria-hidden className="size-4" />
+              {rowNames[row]}
+            </h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {inRow.map((s) => (
                 <RobotCard
@@ -106,20 +114,26 @@ export function ConnectionPanel() {
                   onClick={() => void open(s, row)}
                 />
               ))}
+              {inRow.length === 0 && (
+                // Empty state: a dashed placeholder instead of a blank row.
+                <div aria-hidden className="flex items-center justify-center rounded-xl border border-dashed border-line py-6 text-muted sm:col-span-2">
+                  <Bot className="size-5" />
+                </div>
+              )}
             </div>
             {mode !== "app" && row === "usb" && direct.includes("usb") && (
-              <button className="mt-2 rounded border px-3 py-1" onClick={() => void search("usb")}>
+              <button className="btn btn-secondary mt-3" onClick={() => void search("usb")}>
                 {t("xrpcode.connection.searchUsb", "Search USB")}
               </button>
             )}
             {mode !== "app" && row === "bluetooth" && direct.includes("bluetooth") && (
-              <button className="mt-2 rounded border px-3 py-1" onClick={() => void search("bluetooth")}>
+              <button className="btn btn-secondary mt-3" onClick={() => void search("bluetooth")}>
                 {t("xrpcode.connection.searchBluetooth", "Search Bluetooth")}
               </button>
             )}
             {mode === "browser" && row === "wifi" && (
               <form
-                className="mt-2 flex flex-col gap-2"
+                className="card mt-3 flex flex-col gap-3 p-4"
                 onSubmit={(e) => {
                   e.preventDefault();
                   try {
@@ -129,24 +143,24 @@ export function ConnectionPanel() {
                   }
                 }}
               >
-                <label className="text-sm">
+                <label className="label flex flex-col gap-1.5">
                   {t("xrpcode.connection.robotAddress", "Robot name or address")}
                   <input
-                    className="ml-2 rounded border px-2 py-1"
+                    className="input w-full max-w-sm"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     placeholder="xrp-0c85e / 10.0.0.12"
                   />
                 </label>
-                <p className="text-xs opacity-70">
+                <p className="text-xs text-muted">
                   {t("xrpcode.connection.openPageNote", "Opens the robot's own page, served by the robot over Wi-Fi.")}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button type="submit" className="rounded border px-3 py-1">
+                  <button type="submit" className="btn btn-primary">
                     {t("xrpcode.connection.open", "Open")}
                   </button>
                   {browser?.recentRobotPages().map((r) => (
-                    <button key={r} type="button" className="text-sm underline" onClick={() => browser.openRobotPage(r)}>
+                    <button key={r} type="button" className="chip hover:bg-surface-2" onClick={() => browser.openRobotPage(r)}>
                       {r}
                     </button>
                   ))}

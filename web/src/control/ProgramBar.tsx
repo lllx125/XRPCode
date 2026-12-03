@@ -60,11 +60,11 @@ export function ProgramBar({ session, robotId }: { session: RobotSession | null;
 
   const disabled = !session;
   return (
-    <div className="px-3 py-1 text-sm">
+    <div className="border-b border-line bg-surface/60 px-3 py-2 text-sm">
       <div className="flex items-center gap-2">
         <select
           aria-label="Program"
-          className="border rounded px-2 py-1 bg-transparent min-w-0 flex-1"
+          className="input min-w-0 flex-1"
           disabled={disabled || running}
           value={selected}
           onChange={(e) => choose(e.target.value)}
@@ -76,20 +76,20 @@ export function ProgramBar({ session, robotId }: { session: RobotSession | null;
             <option key={f} value={f}>{f}</option>
           ))}
         </select>
-        <button type="button" aria-label="Refresh programs" className="p-1 rounded border" disabled={disabled || running} onClick={() => void refresh()}>
+        <button type="button" aria-label="Refresh programs" className="icon-btn border border-line bg-surface" disabled={disabled || running} onClick={() => void refresh()}>
           <RefreshCw size={16} />
         </button>
         {running ? (
-          <button type="button" className="flex items-center gap-1 px-2 py-1 rounded bg-red-600 text-white" onClick={() => void session?.stop()}>
+          <button type="button" className="btn btn-danger" onClick={() => void session?.stop()}>
             <Square size={14} /> Stop
           </button>
         ) : (
-          <button type="button" className="flex items-center gap-1 px-2 py-1 rounded bg-green-600 text-white disabled:opacity-50" disabled={disabled || !selected} onClick={() => void run()}>
+          <button type="button" className="btn btn-primary" disabled={disabled || !selected} onClick={() => void run()}>
             <Play size={14} /> Run
           </button>
         )}
       </div>
-      {output.length > 0 && <pre className="mt-1 text-xs text-neutral-500 whitespace-pre-wrap">{output.join("\n")}</pre>}
+      {output.length > 0 && <pre className="mt-2 rounded-lg bg-surface-2 px-3 py-2 font-mono text-xs text-muted whitespace-pre-wrap">{output.join("\n")}</pre>}
     </div>
   );
 }

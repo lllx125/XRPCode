@@ -128,28 +128,28 @@ export function FirmwareLoaderDialog({ onClose, autoInstallBoardId, skipUf2, ses
           key={e.id}
           type="button"
           onClick={() => pick(e, isProject)}
-          className="flex flex-col overflow-hidden rounded-lg border border-neutral-300 text-left hover:border-blue-500 dark:border-neutral-600"
+          className="card card-interactive flex flex-col overflow-hidden text-left"
         >
-          <img src={resolveFirmwareLoaderPublicPath(e.image)} alt="" className="h-40 w-full object-contain p-2" />
-          <span className="px-3 font-semibold">{e.name}</span>
-          <span className="px-3 pb-3 text-sm text-neutral-600 dark:text-neutral-400">{e.description}</span>
+          <img src={resolveFirmwareLoaderPublicPath(e.image)} alt="" className="h-40 w-full bg-surface-2 object-contain p-3" />
+          <span className="px-4 pt-3 font-semibold">{e.name}</span>
+          <span className="px-4 pb-4 pt-1 text-sm text-muted">{e.description}</span>
         </button>
       ))}
     </div>
   );
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={t("firmwareLoader")} className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
-      <header className="flex items-center justify-between gap-4 border-b border-neutral-300 px-4 py-2 dark:border-neutral-700">
-        <h1 className="text-lg font-semibold">{install ? t("firmwareWizardTitle") : (level?.title ?? t("firmwareLoader"))}</h1>
+    <div role="dialog" aria-modal="true" aria-label={t("firmwareLoader")} className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-bg text-fg">
+      <header className="flex items-center justify-between gap-4 border-b border-line bg-surface px-4 py-3 sm:px-6">
+        <h1 className="text-lg font-semibold tracking-tight">{install ? t("firmwareWizardTitle") : (level?.title ?? t("firmwareLoader"))}</h1>
         <Btn onClick={onClose} aria-label={t("firmwareLoaderClose")}>
           {t("firmwareLoaderClose")}
         </Btn>
       </header>
-      <main className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
+      <main className="flex flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-6">
         {error && <ErrorBanner>{t("firmwareLoaderLoadError")} {error}</ErrorBanner>}
-        {busy && !install && <p>{t("firmwareLoaderLoading")}</p>}
-        {unavailable && <p>{t("firmwareLoaderProjectUnavailable", { name: unavailable })}</p>}
+        {busy && !install && <p className="text-muted">{t("firmwareLoaderLoading")}</p>}
+        {unavailable && <p className="banner banner-warning">{t("firmwareLoaderProjectUnavailable", { name: unavailable })}</p>}
         {install ? (
           <FirmwareWizard
             boardId={install.boardId}
@@ -166,15 +166,15 @@ export function FirmwareLoaderDialog({ onClose, autoInstallBoardId, skipUf2, ses
           level &&
           !unavailable && (
             <>
-              {level.description && <p className="text-sm">{level.description}</p>}
+              {level.description && <p className="text-sm text-muted">{level.description}</p>}
               {level.boards.length > 0 && tiles(level.boards, false)}
               {level.projects.length > 0 && (
                 <>
-                  <h2 className="font-semibold">{t("firmwareLoaderProjectsHeading")}</h2>
+                  <h2 className="section-title">{t("firmwareLoaderProjectsHeading")}</h2>
                   {tiles(level.projects, true)}
                 </>
               )}
-              {level.boards.length === 0 && level.projects.length === 0 && <p>{t("firmwareLoaderNoOptions")}</p>}
+              {level.boards.length === 0 && level.projects.length === 0 && <p className="text-muted">{t("firmwareLoaderNoOptions")}</p>}
             </>
           )
         )}

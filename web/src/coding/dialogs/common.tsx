@@ -4,24 +4,22 @@ import { useTranslation } from "@/site/i18n";
 import { isSystemPath } from "@xrpcode/core";
 import { baseName, joinPath, parentOf, type FileSource } from "../file-source";
 
-export const inputClass =
-  "w-full rounded border border-neutral-300 bg-white px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-800";
+/** Text input / select styling: the shared `.input` design-system class. */
+export const inputClass = "input";
 
 export function Button({ primary, className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {
   return (
     <button
       {...props}
-      className={`rounded px-3 py-1 text-sm disabled:opacity-50 ${
-        primary ? "bg-blue-600 text-white hover:bg-blue-700" : "border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
-      } ${className}`}
+      className={`btn ${primary ? "btn-primary" : "btn-secondary"} ${className}`}
     />
   );
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="mb-3 block text-sm">
-      <span className="mb-1 block font-medium">{label}</span>
+    <label className="mb-3 block">
+      <span className="label mb-1 block">{label}</span>
       {children}
     </label>
   );
@@ -29,7 +27,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 
 export function ErrorLine({ message }: { message: string | null }) {
   return message ? (
-    <p role="alert" className="mb-2 text-sm text-red-600">
+    <p role="alert" className="banner banner-danger mb-2">
       {message}
     </p>
   ) : null;
@@ -39,7 +37,7 @@ export function ErrorLine({ message }: { message: string | null }) {
 export function Actions({ onClose, confirm, disabled, onConfirm }: { onClose: () => void; confirm: string; disabled?: boolean; onConfirm: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className="mt-4 flex justify-end gap-2">
+    <div className="mt-5 flex justify-end gap-2">
       <Button onClick={onClose}>{t("xrpcode.coding.cancel", "Cancel")}</Button>
       <Button primary disabled={disabled} onClick={onConfirm}>
         {confirm}
@@ -63,19 +61,19 @@ export function FolderPicker({ source, value, onChange }: { source: FileSource; 
     };
   }, [source, value]);
   return (
-    <div className="rounded border border-neutral-300 p-1 text-sm dark:border-neutral-700" aria-label={t("xrpcode.coding.folder", "Folder")}>
-      <div className="px-1 pb-1 font-mono text-xs">{value}</div>
+    <div className="rounded-lg border border-line bg-surface-2 p-1 text-sm" aria-label={t("xrpcode.coding.folder", "Folder")}>
+      <div className="px-1 pb-1 font-mono text-xs text-muted">{value}</div>
       <ul className="max-h-32 overflow-auto">
         {value !== "/" && (
           <li>
-            <button className="w-full px-1 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800" onClick={() => onChange(parentOf(value))}>
+            <button className="w-full rounded px-1.5 py-0.5 text-left hover:bg-brand-soft hover:text-brand" onClick={() => onChange(parentOf(value))}>
               ..
             </button>
           </li>
         )}
         {dirs.map((d) => (
           <li key={d}>
-            <button className="w-full px-1 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800" onClick={() => onChange(joinPath(value, d))}>
+            <button className="w-full rounded px-1.5 py-0.5 text-left hover:bg-brand-soft hover:text-brand" onClick={() => onChange(joinPath(value, d))}>
               {d}/
             </button>
           </li>

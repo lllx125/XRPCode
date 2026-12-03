@@ -21,13 +21,13 @@ export function PowerDialogs({ state, onResult }: PowerDialogsProps) {
   const title = off ? t("power-switch-title") : t("sad-battery-title");
   return (
     <Modal title={title} onClose={() => finish(false)}>
-      <p className="mb-3 text-sm">{off ? t("power-switch-alerts") : t("sad-battery-desc")}</p>
+      <p className="mb-4 text-sm text-muted">{off ? t("power-switch-alerts") : t("sad-battery-desc")}</p>
       <img
         src={off ? "/robot-setup/power-standard.jpg" : "/robot-setup/sad-battery.png"}
         alt={title}
-        className="mx-auto mb-4 max-h-64"
+        className="mx-auto mb-5 max-h-64 rounded-xl"
       />
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <Btn onClick={() => finish(false)}>{t("cancelButton")}</Btn>
         <Btn primary onClick={() => finish(true)}>
           {t("xrpcode.robotSetup.runAnyway", { defaultValue: "Run anyway" })}

@@ -30,7 +30,7 @@ export function DriversDialog({ session, onInstalled, onClose }: { session: Robo
   if (!session) {
     return (
       <Modal title={t("xrpcode.coding.drivers", "Drivers")} onClose={onClose}>
-        <p className="text-sm">{t("xrpcode.coding.driversLogin", "Connect to a robot to install drivers.")}</p>
+        <p className="text-sm text-muted">{t("xrpcode.coding.driversLogin", "Connect to a robot to install drivers.")}</p>
       </Modal>
     );
   }
@@ -57,9 +57,9 @@ export function DriversDialog({ session, onInstalled, onClose }: { session: Robo
 
   return (
     <Modal title={t("xrpcode.coding.drivers", "Drivers")} onClose={onClose}>
-      <ul className="max-h-72 overflow-auto text-sm">
+      <ul className="max-h-72 divide-y divide-line overflow-auto rounded-lg border border-line text-sm">
         {catalog.map((d) => (
-          <li key={d.name} className="flex items-center gap-2 py-0.5">
+          <li key={d.name} className="flex items-center gap-2 px-2 py-1.5 hover:bg-surface-2">
             <input
               type="checkbox"
               aria-label={d.friendlyName}
@@ -68,18 +68,18 @@ export function DriversDialog({ session, onInstalled, onClose }: { session: Robo
               onChange={(e) => setChecked((c) => new Set(e.target.checked ? [...c, d.name] : [...c].filter((n) => n !== d.name)))}
             />
             <span className="flex-1">
-              {d.friendlyName} <span className="text-neutral-500">({d.manufacturer}, v{d.version})</span>
+              {d.friendlyName} <span className="text-muted">({d.manufacturer}, v{d.version})</span>
             </span>
-            <a href={d.docUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline">
+            <a href={d.docUrl} target="_blank" rel="noreferrer" className="text-brand hover:underline">
               {t("xrpcode.coding.docs", "Docs")}
             </a>
-            <span>{installed.has(d.name) ? t("xrpcode.coding.installed", "Installed") : ""}</span>
+            <span className="chip chip-success empty:hidden">{installed.has(d.name) ? t("xrpcode.coding.installed", "Installed") : ""}</span>
           </li>
         ))}
       </ul>
-      {progress.length > 0 && <p className="mt-2 text-xs">{progress[progress.length - 1]}</p>}
+      {progress.length > 0 && <p className="mt-2 font-mono text-xs text-muted">{progress[progress.length - 1]}</p>}
       <ErrorLine message={error} />
-      <div className="mt-4 flex justify-end gap-2">
+      <div className="mt-5 flex justify-end gap-2">
         <Button onClick={onClose}>{t("xrpcode.coding.close", "Close")}</Button>
         <Button primary disabled={busy || checked.size === 0} onClick={() => void install()}>
           {t("xrpcode.coding.install", "Install")}

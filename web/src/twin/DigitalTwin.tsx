@@ -127,9 +127,9 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
   const missingModel = !!twin.model && custom.status === "missing";
 
   return (
-    <div className="relative h-full min-h-[24rem] w-full overflow-hidden">
+    <div className="relative h-full min-h-[24rem] w-full overflow-hidden bg-bg">
       {mounted && (
-        <Suspense fallback={<p className="p-4">Loading 3D model...</p>}>
+        <Suspense fallback={<p className="p-4 text-muted">Loading 3D model...</p>}>
           <Scene ref={scene} dark={resolved === "dark"}>
             <RobotModel
               robotId={robotId}
@@ -165,16 +165,16 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
         <StatusPanel robot={robot} />
       </div>
 
-      <div className="absolute right-3 top-3 flex flex-wrap items-center justify-end gap-2 text-sm">
+      <div className="absolute right-3 top-16 sm:top-3 max-w-[calc(100%-1.5rem)] card bg-surface/80 backdrop-blur-md flex flex-wrap items-center justify-end gap-1 p-1.5 text-sm">
         {!readOnly && (
           <>
-            <button type="button" className="rounded border bg-white px-2 py-1 dark:bg-neutral-900" onClick={() => setAddMotor(true)} disabled={noMap || twin.motors.length >= 4}>
+            <button type="button" className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setAddMotor(true)} disabled={noMap || twin.motors.length >= 4}>
               Add motor
             </button>
             {twin.model ? (
               <button
                 type="button"
-                className="rounded border bg-white px-2 py-1 dark:bg-neutral-900"
+                className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand"
                 onClick={() => {
                   update((t) => ({ ...t, model: null }));
                   if (robotId) void modelStore.deleteModel(robotId);
@@ -183,23 +183,23 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
                 Use standard model
               </button>
             ) : null}
-            <button type="button" className="rounded border bg-white px-2 py-1 dark:bg-neutral-900" onClick={() => setImporting(true)}>
+            <button type="button" className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setImporting(true)}>
               Import model
             </button>
             {twin.model && custom.status === "ready" && (
-              <button type="button" aria-pressed={placeBoard} className="rounded border bg-white px-2 py-1 dark:bg-neutral-900" onClick={() => setPlaceBoard((p) => !p)}>
+              <button type="button" aria-pressed={placeBoard} className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setPlaceBoard((p) => !p)}>
                 Place board
               </button>
             )}
           </>
         )}
-        <button type="button" className="rounded border bg-white px-2 py-1 dark:bg-neutral-900" onClick={() => scene.current?.resetView()}>
+        <button type="button" className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => scene.current?.resetView()}>
           Reset view
         </button>
         {!readOnly && (
           <button
             type="button"
-            className="rounded border bg-white px-2 py-1 dark:bg-neutral-900"
+            className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand"
             onClick={async () => {
               const blob = await scene.current?.capture();
               if (blob && robotId) await saveThumbnail(robotId, blob);
@@ -208,20 +208,20 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
             Save picture
           </button>
         )}
-        <button type="button" className="rounded border bg-white px-2 py-1 dark:bg-neutral-900" onClick={() => setNotesOpen((o) => !o)}>
+        <button type="button" className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setNotesOpen((o) => !o)}>
           Notes
         </button>
-        {!readOnly && <span role="status" className="rounded bg-white/80 px-2 py-1 dark:bg-neutral-900/80">{SAVE_LABEL[saved]}</span>}
+        {!readOnly && <span role="status" className="chip">{SAVE_LABEL[saved]}</span>}
       </div>
 
       {(error || mapError || noMap || missingModel || readOnly) && (
-        <div role="status" className="absolute left-1/2 top-3 max-w-md -translate-x-1/2 space-y-1 text-center text-sm">
-          {readOnly && <p className="rounded bg-white/90 p-2 dark:bg-neutral-900/90">Connect once to customize this robot.</p>}
-          {error && <p className="rounded bg-red-100 p-2 text-red-800">{error}</p>}
-          {mapError && <p className="rounded bg-red-100 p-2 text-red-800">Could not load the connector map.</p>}
-          {noMap && <p className="rounded bg-white/90 p-2 dark:bg-neutral-900/90">No connector map for this board yet.</p>}
+        <div role="status" className="absolute left-1/2 top-28 sm:top-16 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 space-y-2 text-center text-sm">
+          {readOnly && <p className="banner banner-brand rounded-xl border backdrop-blur-md">Connect once to customize this robot.</p>}
+          {error && <p className="banner banner-danger rounded-xl border backdrop-blur-md">{error}</p>}
+          {mapError && <p className="banner banner-danger rounded-xl border backdrop-blur-md">Could not load the connector map.</p>}
+          {noMap && <p className="banner rounded-xl border backdrop-blur-md">No connector map for this board yet.</p>}
           {missingModel && (
-            <p className="rounded bg-yellow-100 p-2 text-yellow-900">
+            <p className="banner banner-warning rounded-xl border backdrop-blur-md">
               This robot's custom model ({twin.model!.name}) is on another computer. Import it here to see it.
             </p>
           )}
@@ -229,7 +229,7 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
       )}
 
       {/* Selected connector or motor panel. */}
-      <div className="absolute bottom-10 left-1/2 -translate-x-1/2">
+      <div className="absolute bottom-10 left-1/2 max-w-[calc(100%-1.5rem)] -translate-x-1/2">
         {selectedConnector && (
           <ConnectorPopover
             connector={selectedConnector}
@@ -260,7 +260,7 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
 
       {notesOpen && <NotesDrawer twin={twin} byId={byId} onOpen={(id) => { setSelection({ kind: "connector", id }); setNotesOpen(false); }} onClose={() => setNotesOpen(false)} />}
 
-      <a href="/models/CREDITS.md" className="absolute bottom-2 right-3 text-xs underline">
+      <a href="/models/CREDITS.md" className="absolute bottom-2 right-3 text-xs text-muted underline hover:text-fg">
         Model credits
       </a>
 
@@ -293,18 +293,18 @@ function MotorMenu(props: {
 }) {
   const { motor, ports, readOnly } = props;
   return (
-    <div role="dialog" aria-label="Motor" className="w-72 rounded-lg border bg-white p-3 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
-      <div className="flex justify-between font-semibold">
+    <div role="dialog" aria-label="Motor" className="card bg-surface/80 backdrop-blur-md w-72 max-w-full animate-pop-in p-3 text-sm shadow-pop">
+      <div className="flex items-center justify-between font-semibold">
         {motor.type === "n20" ? "N20 motor" : "XRP motor"}
-        <button type="button" aria-label="Close" onClick={props.onClose}>x</button>
+        <button type="button" aria-label="Close" className="icon-btn h-7 w-7" onClick={props.onClose}>x</button>
       </div>
-      <label className="mt-2 block text-xs">
+      <label className="label mt-2 block">
         Name
-        <input value={motor.label} disabled={readOnly} onChange={(e) => props.onPatch({ label: e.target.value })} className="mt-0.5 w-full rounded border p-1 dark:bg-neutral-800" />
+        <input value={motor.label} disabled={readOnly} onChange={(e) => props.onPatch({ label: e.target.value })} className="input mt-0.5" />
       </label>
-      <label className="mt-1 block text-xs">
+      <label className="label mt-2 block">
         Port
-        <select value={motor.port ?? ""} disabled={readOnly} onChange={(e) => props.onPatch({ port: e.target.value || null })} className="mt-0.5 w-full rounded border p-1 dark:bg-neutral-800">
+        <select value={motor.port ?? ""} disabled={readOnly} onChange={(e) => props.onPatch({ port: e.target.value || null })} className="input mt-0.5">
           {ports.map((c) => (
             <option key={c.id} value={c.id}>{c.label}</option>
           ))}
@@ -313,12 +313,12 @@ function MotorMenu(props: {
       </label>
       <div className="mt-2 flex gap-2">
         {(["translate", "rotate"] as const).map((m) => (
-          <button key={m} type="button" aria-pressed={props.gizmoMode === m} className="rounded border px-2 py-1 text-xs" onClick={() => props.onGizmoMode(m)}>
+          <button key={m} type="button" aria-pressed={props.gizmoMode === m} className="btn btn-secondary btn-sm aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => props.onGizmoMode(m)}>
             {m === "translate" ? "Move" : "Rotate"}
           </button>
         ))}
         {!readOnly && (
-          <button type="button" className="ml-auto rounded border px-2 py-1 text-xs text-red-600" onClick={props.onDelete}>
+          <button type="button" className="btn btn-secondary btn-sm ml-auto text-danger" onClick={props.onDelete}>
             Delete
           </button>
         )}
@@ -330,17 +330,17 @@ function MotorMenu(props: {
 /** Keyboard and screen-reader access to every connector (and its note). */
 function NotesDrawer({ twin, byId, onOpen, onClose }: { twin: TwinFile; byId: Map<string, Connector>; onOpen(id: string): void; onClose(): void }) {
   return (
-    <aside aria-label="Notes" className="absolute bottom-0 right-0 top-12 w-72 overflow-auto border-l bg-white p-3 text-sm dark:border-neutral-700 dark:bg-neutral-900">
-      <div className="flex justify-between font-semibold">
-        Notes <button type="button" aria-label="Close notes" onClick={onClose}>x</button>
+    <aside aria-label="Notes" className="absolute bottom-0 right-0 top-12 w-72 max-w-full overflow-auto border-l border-line bg-surface/85 p-3 text-sm shadow-pop backdrop-blur-md animate-fade-in">
+      <div className="section-title flex items-center justify-between">
+        Notes <button type="button" aria-label="Close notes" className="icon-btn h-7 w-7" onClick={onClose}>x</button>
       </div>
       <ul className="mt-2 space-y-1">
         {[...byId.values()].map((c) => (
           <li key={c.id}>
-            <button type="button" className="w-full text-left underline" onClick={() => onOpen(c.id)}>
+            <button type="button" className="w-full rounded-md px-2 py-1 text-left font-medium hover:bg-surface-2" onClick={() => onOpen(c.id)}>
               {c.label}
             </button>
-            {twin.notes[c.id] && <div className="text-xs text-neutral-600 dark:text-neutral-400">{twin.notes[c.id].text}</div>}
+            {twin.notes[c.id] && <div className="px-2 text-xs text-muted">{twin.notes[c.id].text}</div>}
           </li>
         ))}
       </ul>

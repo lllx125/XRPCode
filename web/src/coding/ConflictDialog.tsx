@@ -66,10 +66,10 @@ export function ConflictDialog({ path, localText, session, onKeepMine, onUseRobo
 
   return (
     <Modal title={t("xrpcode.coding.conflictTitle", "Conflict: {{path}}", { path })} onClose={onClose}>
-      <p className="mb-2 text-sm">{t("xrpcode.coding.conflictHelp", "Left: your version. Right: the robot's version.")}</p>
-      <div ref={host} className="h-72 w-full" data-testid="conflict-diff" />
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-      <div className="mt-4 flex justify-end gap-2">
+      <p className="mb-2 text-sm text-muted">{t("xrpcode.coding.conflictHelp", "Left: your version. Right: the robot's version.")}</p>
+      <div ref={host} className="h-72 w-full overflow-hidden rounded-lg border border-line" data-testid="conflict-diff" />
+      {error && <p role="alert" className="banner banner-danger mt-2">{error}</p>}
+      <div className="mt-5 flex justify-end gap-2">
         <Button onClick={onClose}>{t("xrpcode.coding.cancel", "Cancel")}</Button>
         <Button onClick={() => void act(onUseRobot)}>{t("xrpcode.coding.useRobot", "Use robot version")}</Button>
         <Button primary onClick={() => void act(onKeepMine)}>

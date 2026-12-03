@@ -154,7 +154,7 @@ export function UploadFilesDialog({ source, folder, initialFiles = [], onDone, o
     });
   return (
     <Modal title={t("xrpcode.coding.uploadFiles", "Upload Files")} onClose={onClose}>
-      <p className="mb-2 text-sm">{t("xrpcode.coding.uploadTo", "Files go to {{folder}} (1 MB maximum each).", { folder })}</p>
+      <p className="mb-2 text-sm text-muted">{t("xrpcode.coding.uploadTo", "Files go to {{folder}} (1 MB maximum each).", { folder })}</p>
       <input type="file" multiple data-testid="upload-input" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
       <ErrorLine message={error} />
       <Actions onClose={onClose} confirm={t("xrpcode.coding.upload", "Upload")} disabled={files.length === 0} onConfirm={upload} />
@@ -187,14 +187,14 @@ export function ViewPythonDialog({ python, onClose }: { python: string; onClose:
   const { t } = useTranslation();
   return (
     <Modal title={t("xrpcode.coding.viewPython", "View Python")} onClose={onClose}>
-      <pre className="max-h-96 overflow-auto rounded bg-neutral-100 p-2 text-xs dark:bg-neutral-800" data-testid="python-view">
+      <pre className="max-h-96 overflow-auto rounded-lg border border-line bg-surface-2 p-3 font-mono text-xs" data-testid="python-view">
         {python}
       </pre>
-      <div className="mt-3 flex justify-end gap-2">
-        <button className="rounded border px-3 py-1 text-sm" onClick={() => void navigator.clipboard?.writeText(python)}>
+      <div className="mt-4 flex justify-end gap-2">
+        <button className="btn btn-secondary" onClick={() => void navigator.clipboard?.writeText(python)}>
           {t("xrpcode.coding.copyText", "Copy")}
         </button>
-        <button className="rounded border px-3 py-1 text-sm" onClick={onClose}>
+        <button className="btn btn-secondary" onClick={onClose}>
           {t("xrpcode.coding.close", "Close")}
         </button>
       </div>

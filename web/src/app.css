@@ -1,5 +1,16 @@
-/* Tailwind 4 entry (loaded by root.tsx). */
+/* Tailwind 4 entry (loaded by root.tsx). Design system: specs/site.md -> "web/src/app.css - design system". */
 @import "tailwindcss";
+
+/* Inter variable font, Latin subset only (bundled so it works offline and keeps the
+   robot-page CSS small; other scripts fall back to the system font). */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 /* fumadocs UI styles for /docs (specs/doc.md); @source lets Tailwind see fumadocs' class names. */
 @import "fumadocs-ui/css/neutral.css";
@@ -9,11 +20,283 @@
 /* Our theme provider sets class="dark" on <html> (specs/site.md -> theme.tsx). */
 @custom-variant dark (&:where(.dark, .dark *));
 
-html,
-body {
-  height: 100%;
+/* ---------------------------------------------------------------------------
+ * Semantic color tokens. Components use these (bg-surface, text-muted, ...)
+ * instead of raw palette colors so light and dark mode stay consistent.
+ * ------------------------------------------------------------------------- */
+:root {
+  --xc-bg: #f7f8fb;
+  --xc-surface: #ffffff;
+  --xc-surface-2: #f1f3f8;
+  --xc-line: #e3e6ee;
+  --xc-fg: #0f172a;
+  --xc-muted: #64748b;
+  --xc-brand: #6366f1;
+  --xc-brand-2: #8b5cf6;
+  --xc-brand-fg: #ffffff;
+  --xc-brand-soft: #eef0ff;
+  --xc-success: #059669;
+  --xc-success-soft: #e7f8f1;
+  --xc-warning: #b45309;
+  --xc-warning-soft: #fff6e5;
+  --xc-danger: #dc2626;
+  --xc-danger-soft: #fdecec;
+  --xc-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 16px -4px rgb(15 23 42 / 0.08);
+  --xc-shadow-lg: 0 24px 64px -16px rgb(15 23 42 / 0.28);
 }
 
-body {
-  @apply bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100;
+.dark {
+  --xc-bg: #0a0c12;
+  --xc-surface: #12151d;
+  --xc-surface-2: #1a1e29;
+  --xc-line: #262b38;
+  --xc-fg: #e7e9f0;
+  --xc-muted: #8b93a7;
+  --xc-brand: #818cf8;
+  --xc-brand-2: #a78bfa;
+  --xc-brand-fg: #0b0d14;
+  --xc-brand-soft: rgb(129 140 248 / 0.14);
+  --xc-success: #34d399;
+  --xc-success-soft: rgb(52 211 153 / 0.12);
+  --xc-warning: #fbbf24;
+  --xc-warning-soft: rgb(251 191 36 / 0.12);
+  --xc-danger: #f87171;
+  --xc-danger-soft: rgb(248 113 113 / 0.12);
+  --xc-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px -4px rgb(0 0 0 / 0.4);
+  --xc-shadow-lg: 0 24px 64px -16px rgb(0 0 0 / 0.7);
+}
+
+/* Docs (fumadocs) pick up the same accent. */
+:root,
+.dark {
+  --color-fd-primary: var(--xc-brand);
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", "Cascadia Code", "SF Mono", Menlo, monospace;
+
+  --color-bg: var(--xc-bg);
+  --color-surface: var(--xc-surface);
+  --color-surface-2: var(--xc-surface-2);
+  --color-line: var(--xc-line);
+  --color-fg: var(--xc-fg);
+  --color-muted: var(--xc-muted);
+  --color-brand: var(--xc-brand);
+  --color-brand-2: var(--xc-brand-2);
+  --color-brand-fg: var(--xc-brand-fg);
+  --color-brand-soft: var(--xc-brand-soft);
+  --color-success: var(--xc-success);
+  --color-success-soft: var(--xc-success-soft);
+  --color-warning: var(--xc-warning);
+  --color-warning-soft: var(--xc-warning-soft);
+  --color-danger: var(--xc-danger);
+  --color-danger-soft: var(--xc-danger-soft);
+
+  --shadow-soft: var(--xc-shadow);
+  --shadow-pop: var(--xc-shadow-lg);
+
+  --animate-fade-in: xc-fade-in 160ms ease-out;
+  --animate-pop-in: xc-pop-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@keyframes xc-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes xc-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Base
+ * ------------------------------------------------------------------------- */
+@layer base {
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    background: var(--xc-bg);
+    color: var(--xc-fg);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Every plain `border` uses the theme's line color. */
+  *,
+  ::before,
+  ::after {
+    border-color: var(--xc-line);
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--xc-brand) 28%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--xc-brand);
+    outline-offset: 2px;
+  }
+
+  /* Slim, themed scrollbars. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--xc-muted) 40%, transparent) transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Shared components
+ * ------------------------------------------------------------------------- */
+@layer components {
+  /* Buttons */
+  .btn {
+    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap transition-all duration-150 select-none active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-sm {
+    @apply gap-1 rounded-md px-2.5 py-1 text-xs;
+  }
+  .btn-primary {
+    color: var(--xc-brand-fg);
+    background: linear-gradient(135deg, var(--xc-brand), var(--xc-brand-2));
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.1),
+      0 4px 14px -4px color-mix(in srgb, var(--xc-brand) 60%, transparent),
+      inset 0 1px 0 rgb(255 255 255 / 0.18);
+  }
+  .btn-primary:hover {
+    filter: brightness(1.07);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.1),
+      0 6px 20px -4px color-mix(in srgb, var(--xc-brand) 70%, transparent),
+      inset 0 1px 0 rgb(255 255 255 / 0.18);
+  }
+  .btn-secondary {
+    @apply border border-line bg-surface text-fg shadow-soft hover:border-[color-mix(in_srgb,var(--xc-brand)_40%,var(--xc-line))] hover:bg-surface-2;
+  }
+  .btn-ghost {
+    @apply text-fg hover:bg-surface-2;
+  }
+  .btn-danger {
+    @apply bg-danger text-white shadow-soft hover:brightness-110 dark:text-[#1a0b0b];
+  }
+  .icon-btn {
+    @apply inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-fg disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  /* Surfaces */
+  .card {
+    @apply rounded-xl border border-line bg-surface shadow-soft;
+  }
+  .card-interactive {
+    @apply transition-all duration-200 hover:-translate-y-0.5 hover:border-[color-mix(in_srgb,var(--xc-brand)_45%,var(--xc-line))] hover:shadow-pop;
+  }
+
+  /* Forms */
+  .input {
+    @apply w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg shadow-[inset_0_1px_2px_rgb(0_0_0/0.04)] transition-colors duration-150 outline-none placeholder:text-muted/70 focus:border-brand focus:ring-3 focus:ring-brand/20 disabled:opacity-60;
+  }
+  .label {
+    @apply text-xs font-medium text-muted;
+  }
+
+  /* Chips and status dots */
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-muted;
+  }
+  .chip-brand {
+    @apply border-transparent bg-brand-soft text-brand;
+  }
+  .chip-success {
+    @apply border-transparent bg-success-soft text-success;
+  }
+  .chip-warning {
+    @apply border-transparent bg-warning-soft text-warning;
+  }
+  .chip-danger {
+    @apply border-transparent bg-danger-soft text-danger;
+  }
+  .dot {
+    @apply inline-block h-2 w-2 shrink-0 rounded-full bg-muted;
+  }
+  .dot-brand {
+    @apply bg-brand;
+  }
+  .dot-success {
+    @apply bg-success shadow-[0_0_0_3px_var(--xc-success-soft)];
+  }
+  .dot-warning {
+    @apply bg-warning shadow-[0_0_0_3px_var(--xc-warning-soft)];
+  }
+  .dot-danger {
+    @apply bg-danger shadow-[0_0_0_3px_var(--xc-danger-soft)];
+  }
+
+  /* Dialogs */
+  .dialog-backdrop {
+    @apply fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm;
+  }
+  .dialog {
+    @apply max-h-[85vh] w-full max-w-lg animate-pop-in overflow-auto rounded-2xl border border-line bg-surface p-6 text-fg shadow-pop;
+  }
+  .dialog-title {
+    @apply mb-4 text-lg font-semibold tracking-tight;
+  }
+
+  /* Header and navigation */
+  .app-header {
+    @apply sticky top-0 z-40 border-b border-line bg-surface/75 backdrop-blur-xl backdrop-saturate-150;
+  }
+  .logo {
+    @apply bg-gradient-to-br from-brand to-brand-2 bg-clip-text font-extrabold tracking-tight text-transparent;
+  }
+  .nav-link {
+    @apply inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-fg;
+  }
+  .nav-link-active {
+    @apply bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand;
+  }
+
+  /* Misc */
+  .section-title {
+    @apply text-xs font-semibold tracking-wider text-muted uppercase;
+  }
+  .kbd {
+    @apply inline-flex min-w-6 items-center justify-center rounded-md border border-b-2 border-line bg-surface-2 px-1.5 font-mono text-[11px] text-fg;
+  }
+  .banner {
+    @apply border-b border-line bg-surface-2 px-4 py-2 text-sm;
+  }
+  .banner-warning {
+    @apply border-[color-mix(in_srgb,var(--xc-warning)_25%,transparent)] bg-warning-soft text-fg;
+  }
+  .banner-danger {
+    @apply border-[color-mix(in_srgb,var(--xc-danger)_25%,transparent)] bg-danger-soft text-fg;
+  }
+  .banner-brand {
+    @apply border-[color-mix(in_srgb,var(--xc-brand)_25%,transparent)] bg-brand-soft text-fg;
+  }
+  .hero-glow {
+    background:
+      radial-gradient(60rem 28rem at 50% -8rem, color-mix(in srgb, var(--xc-brand) 16%, transparent), transparent 70%),
+      radial-gradient(40rem 20rem at 85% -6rem, color-mix(in srgb, var(--xc-brand-2) 12%, transparent), transparent 70%);
+  }
 }

@@ -54,11 +54,12 @@ export function PressButton({ state, input, values, label, mode = "hold", color,
       onPointerCancel={up}
       onContextMenu={(e) => e.preventDefault()}
       className={
-        "select-none touch-none border text-sm font-medium " +
-        (round ? "rounded-full " : "rounded-lg ") +
+        // Tactile key: raised and softly shadowed at rest, brand gradient and sunken while pressed.
+        "select-none touch-none border text-sm font-semibold transition-all duration-100 disabled:cursor-not-allowed " +
+        (round ? "rounded-full " : "rounded-xl ") +
         (pressed
-          ? "bg-blue-600 text-white border-blue-700 "
-          : "bg-neutral-200 dark:bg-neutral-700 border-neutral-400 dark:border-neutral-500 ") +
+          ? "scale-[0.96] border-transparent bg-gradient-to-br from-brand to-brand-2 text-brand-fg shadow-[inset_0_2px_6px_rgb(0_0_0/0.25),0_0_18px_-2px_var(--xc-brand)] "
+          : "border-line bg-surface text-fg shadow-[0_3px_0_var(--xc-line),0_6px_14px_-6px_rgb(0_0_0/0.3)] hover:border-brand/50 ") +
         (className ?? "")
       }
       style={{ ...(pressed || !color ? {} : { backgroundColor: color }), ...style }}

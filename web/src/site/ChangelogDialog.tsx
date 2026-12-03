@@ -11,11 +11,11 @@ export function ChangelogDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   return (
     <Modal title={t("xrpcode.changelog.title")} onClose={onClose}>
-      <div className="prose prose-sm dark:prose-invert">
+      <div className="max-h-[60vh] overflow-y-auto pr-1 text-sm leading-relaxed text-fg [&_a]:text-brand [&_h1]:mb-2 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:mb-1 [&_h2]:mt-4 [&_h2]:text-base [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:font-semibold [&_li]:my-0.5 [&_ul]:list-disc [&_ul]:pl-5 [&_p]:my-2 [&_code]:rounded [&_code]:bg-surface-2 [&_code]:px-1 [&_code]:font-mono">
         <ReactMarkdown
           components={{
             a: ({ children, href }) => (
-              <a href={href} target="_blank" rel="noreferrer" className="text-blue-600 underline">
+              <a href={href} target="_blank" rel="noreferrer" className="text-brand underline underline-offset-2 hover:opacity-80">
                 {children}
               </a>
             ),
@@ -25,7 +25,7 @@ export function ChangelogDialog({ onClose }: { onClose: () => void }) {
         </ReactMarkdown>
       </div>
       <div className="mt-4 flex justify-end">
-        <button className="rounded border px-3 py-1" onClick={onClose}>
+        <button className="btn btn-secondary" onClick={onClose}>
           {t("xrpcode.changelog.close")}
         </button>
       </div>

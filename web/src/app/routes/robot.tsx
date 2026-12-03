@@ -16,14 +16,23 @@ function NotConnectedBanner({ slug }: { slug: string }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   return (
-    <div className="border-b bg-amber-50 px-3 py-1 text-sm dark:bg-amber-950">
+    <div className="banner banner-warning">
       <div className="flex items-center gap-2">
+        <span aria-hidden className="dot dot-warning" />
         <span>{t("xrpcode.robot.notConnected")} —</span>
-        <button className="underline" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
+        <button
+          className="font-semibold text-brand underline-offset-4 hover:underline"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((e) => !e)}
+        >
           {t("xrpcode.robot.connect")}
         </button>
       </div>
-      {expanded && <ConnectPrompt slug={slug} />}
+      {expanded && (
+        <div className="mt-3 pb-1">
+          <ConnectPrompt slug={slug} />
+        </div>
+      )}
     </div>
   );
 }

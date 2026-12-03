@@ -12,9 +12,11 @@ export default function Agent() {
   if (mode !== "app") {
     return (
       <div className="mx-auto max-w-xl p-6">
-        <p className="mb-4 text-lg">{t("xrpcode.robot.agentNeedsApp")}</p>
+        <div className="card p-6">
+        <p className="mb-4 text-lg text-fg">{t("xrpcode.robot.agentNeedsApp")}</p>
         {/* AppGate shows download / launch / skip; its child is what "skip" reveals. */}
         <AppGate>{null}</AppGate>
+        </div>
       </div>
     );
   }

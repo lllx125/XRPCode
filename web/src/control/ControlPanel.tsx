@@ -136,31 +136,32 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
   const keyMap = buildKeyMap(layoutKeys);
 
   return (
-    <div ref={root} className="flex flex-col h-full min-h-0 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100">
-      <header className="flex items-center gap-3 px-3 py-2 border-b border-neutral-300 dark:border-neutral-700 text-sm">
-        <h1 className="font-semibold truncate">{view.kind === "layout" && view.layout.title ? view.layout.title : "Control"}</h1>
-        <span className={control.listening ? "text-green-600" : "text-neutral-500"}>
+    <div ref={root} className="flex flex-col h-full min-h-0 bg-bg text-fg">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 border-b border-line bg-surface/80 backdrop-blur text-sm">
+        <h1 className="font-semibold tracking-tight truncate">{view.kind === "layout" && view.layout.title ? view.layout.title : "Control"}</h1>
+        <span className={"chip " + (control.listening ? "chip-success" : "")}>
+          <span aria-hidden className={"dot " + (control.listening ? "dot-success" : "")} />
           {control.listening ? "Robot is listening" : "Run a program that uses the gamepad"}
         </span>
         {control.gamepadName && (
-          <span className="flex items-center gap-1 text-neutral-500 truncate" title={control.gamepadName}>
+          <span className="chip chip-brand truncate" title={control.gamepadName}>
             <Gamepad2 size={14} /> {control.gamepadName}
           </span>
         )}
         <div className="ml-auto flex items-center gap-2 relative">
           {isMobileDevice() && (
-            <button type="button" className="px-2 py-1 rounded bg-blue-600 text-white" onClick={() => root.current && void enterControlMode(root.current)}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => root.current && void enterControlMode(root.current)}>
               Start controller
             </button>
           )}
-          <button type="button" aria-label="Keyboard" aria-pressed={legend} className="p-1 rounded border" onClick={() => setLegend((v) => !v)}>
+          <button type="button" aria-label="Keyboard" aria-pressed={legend} className="icon-btn border border-line bg-surface" onClick={() => setLegend((v) => !v)}>
             <Keyboard size={16} />
           </button>
-          <button type="button" aria-label="Menu" className="p-1 rounded border" onClick={() => setMenuOpen((v) => !v)}>
+          <button type="button" aria-label="Menu" className="icon-btn border border-line bg-surface" onClick={() => setMenuOpen((v) => !v)}>
             <MoreVertical size={16} />
           </button>
           {menuOpen && (
-            <div role="menu" className="absolute right-0 top-full mt-1 z-10 w-60 rounded border bg-white dark:bg-neutral-800 shadow text-left">
+            <div role="menu" className="card absolute right-0 top-full mt-1 z-10 w-60 overflow-hidden p-1 shadow-pop text-left">
               <MenuItem disabled={!connected || busy} onClick={() => { setMenuOpen(false); setReloadTick((n) => n + 1); }}>Reload layout</MenuItem>
               <MenuItem onClick={() => { setMenuOpen(false); edit(); }}>Edit layout</MenuItem>
               <MenuItem disabled={!connected || busy} onClick={() => void createFromDefault()}>Create from default</MenuItem>
@@ -176,32 +177,32 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
       </header>
 
       {legend && (
-        <div className="px-3 py-1 text-xs text-neutral-500 border-b flex flex-wrap gap-x-3" aria-label="Keyboard legend">
-          {describeKeys(keyMap).map((s) => <span key={s}>{s}</span>)}
+        <div className="px-3 py-1.5 text-xs text-muted border-b border-line flex flex-wrap gap-x-3 gap-y-1" aria-label="Keyboard legend">
+          {describeKeys(keyMap).map((s) => <span key={s} className="kbd">{s}</span>)}
         </div>
       )}
-      {notice && <div role="alert" className="px-3 py-1 text-sm bg-red-100 text-red-800">{notice}</div>}
+      {notice && <div role="alert" className="banner banner-danger">{notice}</div>}
       {view.kind === "layout" && view.warnings.length > 0 && !bannerDismissed && (
-        <div role="status" className="flex items-start gap-2 px-3 py-1 text-sm bg-yellow-100 text-yellow-900">
+        <div role="status" className="banner banner-warning flex items-start gap-2">
           <ul className="flex-1 list-disc pl-4">{view.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
           <button type="button" aria-label="Dismiss warnings" onClick={() => setBannerDismissed(true)}><X size={14} /></button>
         </div>
       )}
 
       <ProgramBar session={session} robotId={robotId} />
-      {!connected && <p className="px-3 py-1 text-sm text-neutral-500">Connect to control the robot</p>}
+      {!connected && <p className="px-3 py-1 text-sm text-muted">Connect to control the robot</p>}
 
       {view.kind === "layout" && <PanelCanvas layout={view.layout} state={state} values={values} disabled={!connected} />}
       {view.kind === "empty" && (
-        <div className="flex-1 flex flex-col items-center justify-center gap-2 text-neutral-500">
+        <div className="flex-1 flex flex-col items-center justify-center gap-2 text-muted">
           <p>This robot has no control panel.</p>
-          <button type="button" className="px-3 py-1 rounded border" disabled={!connected || busy} onClick={() => void createFromDefault()}>Create one</button>
+          <button type="button" className="btn btn-secondary" disabled={!connected || busy} onClick={() => void createFromDefault()}>Create one</button>
         </div>
       )}
       {view.kind === "error" && (
         <div className="flex-1 flex flex-col items-center justify-center gap-2 p-4 text-center">
-          <p role="alert" className="text-red-600">{view.error}</p>
-          <button type="button" className="px-3 py-1 rounded bg-blue-600 text-white" onClick={edit}>Edit layout</button>
+          <p role="alert" className="text-danger">{view.error}</p>
+          <button type="button" className="btn btn-primary" onClick={edit}>Edit layout</button>
         </div>
       )}
     </div>
@@ -210,7 +211,7 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
 
 function MenuItem({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
-    <button type="button" role="menuitem" disabled={disabled} onClick={onClick} className="block w-full text-left px-3 py-1.5 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-700 disabled:opacity-40">
+    <button type="button" role="menuitem" disabled={disabled} onClick={onClick} className="block w-full rounded-md text-left px-3 py-1.5 text-sm hover:bg-surface-2 disabled:opacity-40">
       {children}
     </button>
   );

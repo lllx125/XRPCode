@@ -47,16 +47,18 @@ export function Dpad({ state, inputs = DEFAULT_INPUTS, values, disabled }: { sta
       onPointerMove={(e) => pointer.current === e.pointerId && move(e)}
       onPointerUp={up}
       onPointerCancel={up}
-      className="w-full h-full grid grid-cols-3 grid-rows-3 select-none touch-none"
+      className="w-full h-full grid grid-cols-3 grid-rows-3 select-none touch-none gap-0.5"
     >
+      {/* Center hub of the cross (decorative). */}
+      <div aria-hidden className="col-start-2 row-start-2 m-0.5 rounded-full bg-surface-2 shadow-[inset_0_1px_3px_rgb(0_0_0/0.25)]" />
       {inputs.map((name, i) => (
         <div
           key={name}
           className={
-            "flex items-center justify-center rounded border text-xs " + CELLS[i] + " " +
+            "flex items-center justify-center rounded-lg border text-xs transition-all duration-100 " + CELLS[i] + " " +
             ((values[inputIndex(name)] ?? 0) > 0.5
-              ? "bg-blue-600 text-white border-blue-700"
-              : "bg-neutral-200 dark:bg-neutral-700 border-neutral-400 dark:border-neutral-500")
+              ? "border-transparent bg-gradient-to-br from-brand to-brand-2 text-brand-fg shadow-[inset_0_2px_5px_rgb(0_0_0/0.25),0_0_14px_-2px_var(--xc-brand)]"
+              : "border-line bg-surface text-fg shadow-[0_3px_0_var(--xc-line),0_5px_10px_-6px_rgb(0_0_0/0.3)]")
           }
         >
           {ARROWS[i]}

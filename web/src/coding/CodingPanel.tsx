@@ -2,6 +2,7 @@
 // editor tabs (Python or Blockly), console, File / View menus, Run / Stop and, in the
 // local app, the workspace sync toolbar.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Play, Save, Square } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import type { FileStatus } from "@xrpcode/core";
 import { useConnection } from "@/connection/react";
@@ -58,9 +59,9 @@ export function CodingPanel({ robot }: { robot: CurrentRobot }) {
   const phone = usePhone();
   if (phone) {
     return (
-      <div className="p-6 text-sm">
+      <div className="p-6 text-sm text-muted">
         <p className="mb-2">{t("xrpcode.coding.phone", "Coding is done on a laptop. On a phone, use the Control page to drive and run programs.")}</p>
-        <Link className="text-blue-600 underline" to={subpageHref(robot.slug, "control")}>
+        <Link className="text-brand hover:underline" to={subpageHref(robot.slug, "control")}>
           {t("xrpcode.coding.openControl", "Open Control")}
         </Link>
       </div>
@@ -249,23 +250,23 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
   const conflictText = conflictPath ? tabs.find((x) => x.path === conflictPath)?.text ?? "" : "";
 
   if (!source || !ctx) {
-    return <p className="p-6 text-sm">{t("xrpcode.coding.connectToSee", "Connect to see the robot's files.")}</p>;
+    return <p className="p-6 text-sm text-muted">{t("xrpcode.coding.connectToSee", "Connect to see the robot's files.")}</p>;
   }
 
   const menuItem = (label: string, fn: () => void, disabled = false) => (
     <li key={label}>
-      <button role="menuitem" disabled={disabled} className="w-full whitespace-nowrap px-3 py-1 text-left hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-800" onClick={closeMenuThen(fn)}>
+      <button role="menuitem" disabled={disabled} className="w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-brand-soft hover:text-brand disabled:opacity-40" onClick={closeMenuThen(fn)}>
         {label}
       </button>
     </li>
   );
   const dropdown = (id: "file" | "view", label: string, items: ReactNode) => (
     <div className="relative">
-      <button className="px-2 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-800" aria-haspopup="menu" aria-expanded={menu === id} onClick={() => setMenu(menu === id ? null : id)}>
+      <button className="btn btn-ghost btn-sm" aria-haspopup="menu" aria-expanded={menu === id} onClick={() => setMenu(menu === id ? null : id)}>
         {label}
       </button>
       {menu === id && (
-        <ul role="menu" className="absolute left-0 top-full z-30 rounded border bg-white py-1 text-sm shadow dark:bg-neutral-900">
+        <ul role="menu" className="card absolute left-0 top-full z-30 mt-1 min-w-44 py-1 text-sm shadow-lg">
           {items}
         </ul>
       )}
@@ -273,9 +274,9 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
   );
 
   return (
-    <div className="flex h-full flex-col text-sm">
+    <div className="flex h-full flex-col bg-bg text-sm text-fg">
       {/* Toolbar */}
-      <div className="flex items-center gap-1 border-b border-neutral-300 px-2 dark:border-neutral-700">
+      <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface px-2 py-1.5">
         {dropdown(
           "file",
           t("xrpcode.coding.file", "File"),
@@ -300,39 +301,44 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
             {menuItem(t("xrpcode.coding.decreaseFont", "Decrease Font"), decFont)}
           </>,
         )}
-        <button className="px-2 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-800" onClick={save} title="Ctrl+S">
+        <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+        <button className="btn btn-secondary btn-sm" onClick={save} title="Ctrl+S">
+          <Save size={14} aria-hidden />
           {t("xrpcode.coding.save", "Save")}
         </button>
         {running ? (
-          <button className="px-2 py-1 text-red-600" onClick={stop}>
+          <button className="btn btn-danger btn-sm" onClick={stop}>
+            <Square size={14} aria-hidden />
             {t("xrpcode.coding.stop", "Stop")}
           </button>
         ) : (
-          <button className="px-2 py-1 disabled:opacity-40" disabled={!session} title={session ? "F5" : t("xrpcode.coding.connectToRun", "Connect the robot to run")} onClick={run}>
+          <button className="btn btn-primary btn-sm" disabled={!session} title={session ? "F5" : t("xrpcode.coding.connectToRun", "Connect the robot to run")} onClick={run}>
+            <Play size={14} aria-hidden />
             {t("xrpcode.coding.run", "Run")}
           </button>
         )}
         {appMode && robotId && (
           <>
-            <button className="px-2 py-1" onClick={() => void guarded(async () => (await workspaceClient.upload(robotId), loadStatuses(true)))}>
+            <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+            <button className="btn btn-secondary btn-sm" onClick={() => void guarded(async () => (await workspaceClient.upload(robotId), loadStatuses(true)))}>
               {t("xrpcode.coding.uploadAll", "Upload all")}
             </button>
-            <button className="px-2 py-1" onClick={() => void guarded(async () => (await workspaceClient.pull(robotId), setRefreshKey((k) => k + 1), loadStatuses(true)))}>
+            <button className="btn btn-secondary btn-sm" onClick={() => void guarded(async () => (await workspaceClient.pull(robotId), setRefreshKey((k) => k + 1), loadStatuses(true)))}>
               {t("xrpcode.coding.pull", "Pull")}
             </button>
-            <button className="px-2 py-1" onClick={() => void guarded(() => workspaceClient.openFolder(robotId))}>
+            <button className="btn btn-secondary btn-sm" onClick={() => void guarded(() => workspaceClient.openFolder(robotId))}>
               {t("xrpcode.coding.openFolder", "Open folder")}
             </button>
-            <span className="ml-2 text-xs text-neutral-500" data-testid="sync-summary">
+            <span className="ml-2 text-xs text-muted" data-testid="sync-summary">
               {t("xrpcode.coding.syncSummary", "{{up}} to upload, {{down}} to pull, {{c}} conflicts", { up: summary.toUpload, down: summary.toPull, c: summary.conflicts })}
             </span>
           </>
         )}
       </div>
       {notice && (
-        <div role="alert" className="flex items-center justify-between bg-amber-100 px-2 py-1 text-amber-900">
+        <div role="alert" className="banner banner-warning flex items-center justify-between rounded-none">
           <span>{noticeText(notice, t)}</span>
-          <button onClick={() => setNotice(null)} aria-label={t("xrpcode.coding.close", "Close")}>
+          <button className="icon-btn" onClick={() => setNotice(null)} aria-label={t("xrpcode.coding.close", "Close")}>
             ×
           </button>
         </div>
@@ -340,7 +346,7 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
 
       {/* Body: tree | (tabs + editor / console) */}
       <div className="flex min-h-0 flex-1">
-        <aside className="w-60 shrink-0 resize-x overflow-auto border-r border-neutral-300 dark:border-neutral-700">
+        <aside className="w-60 shrink-0 resize-x overflow-auto border-r border-line bg-surface">
           <FileTree
             source={source}
             statuses={appMode ? statuses : undefined}
@@ -354,22 +360,22 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
             onPullOne={appMode && robotId && session ? (p) => void guarded(async () => (await workspaceClient.pull(robotId, [p]), await reloadFromSource(p), loadStatuses(true))) : undefined}
           />
         </aside>
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className="flex min-w-0 flex-1 flex-col bg-bg">
           <EditorTabs tabs={tabs} activePath={activePath} onSelect={(p) => store().setActive(robotKey, p)} onClose={(p) => store().closeTab(robotKey, p)} />
           <div className="min-h-0 flex-[7]">
-            <Suspense fallback={<p className="p-2">{t("xrpcode.coding.loading", "Loading editor…")}</p>}>
+            <Suspense fallback={<p className="p-2 text-muted">{t("xrpcode.coding.loading", "Loading editor…")}</p>}>
               {active?.kind === "blocks" ? (
                 <BlocklyEditor key={active.path} path={active.path} robotKey={robotKey} text={active.text} fontSize={fontSize} onChange={(text) => store().setText(robotKey, active.path, text)} />
               ) : active?.kind === "binary" ? (
-                <p className="p-3 text-neutral-500">{active.note}</p>
+                <p className="p-4 text-muted">{active.note}</p>
               ) : active ? (
                 <PythonEditor key={active.path} path={active.path} text={active.text} language={languageForPath(active.path)} fontSize={fontSize} onSave={save} onRun={run} onChange={(text) => store().setText(robotKey, active.path, text)} />
               ) : (
-                <p className="p-3 text-neutral-500">{t("xrpcode.coding.noTab", "Open a file from the tree, or create one with File > New File.")}</p>
+                <p className="p-4 text-muted">{t("xrpcode.coding.noTab", "Open a file from the tree, or create one with File > New File.")}</p>
               )}
             </Suspense>
           </div>
-          <div className="min-h-[8rem] flex-[3] resize-y overflow-hidden border-t border-neutral-300 dark:border-neutral-700">
+          <div className="min-h-[8rem] flex-[3] resize-y overflow-hidden border-t border-line">
             <Suspense fallback={null}><Console robotKey={robotKey} session={session} /></Suspense>
           </div>
         </main>

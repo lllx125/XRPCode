@@ -1,5 +1,6 @@
 // The robot page's Agent subpage: provider choice, chat list, the selected chat, terminal setup.
 import { useCallback, useEffect, useState } from "react";
+import { Sparkles } from "lucide-react";
 import type { AgentProviderId, Chat, ProviderInfo } from "@xrpcode/core";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { agentClient } from "./agent-client";
@@ -54,20 +55,21 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
     }
   };
 
-  if (!robotId) return <p className="p-4">Select a robot to chat with the agent.</p>;
+  if (!robotId) return <p className="p-6 text-muted">Select a robot to chat with the agent.</p>;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b p-2">
-        <select aria-label="Provider" className="rounded border px-2 py-1" value={provider} onChange={(e) => setProvider(e.target.value as AgentProviderId)}>
+    <div className="flex h-full min-h-0 flex-col bg-bg">
+      {/* Toolbar: provider, new chat, chat picker, delete */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2.5">
+        <select aria-label="Provider" className="input w-auto" value={provider} onChange={(e) => setProvider(e.target.value as AgentProviderId)}>
           <option value="codex">Codex</option>
           <option value="claude">Claude</option>
         </select>
-        <button className="rounded border px-2 py-1" disabled={!ready} onClick={create}>
+        <button className="btn btn-primary btn-sm" disabled={!ready} onClick={create}>
           New chat
         </button>
         {chats.length > 0 && (
-          <select aria-label="Chat" className="rounded border px-2 py-1" value={chatId ?? ""} onChange={(e) => setChatId(e.target.value || null)}>
+          <select aria-label="Chat" className="input w-auto max-w-[16rem]" value={chatId ?? ""} onChange={(e) => setChatId(e.target.value || null)}>
             {chats.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.title || "New chat"}
@@ -76,23 +78,30 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
           </select>
         )}
         {chatId && (
-          <button className="rounded border px-2 py-1" onClick={() => remove(chatId)}>
+          <button className="btn btn-ghost btn-sm" onClick={() => remove(chatId)}>
             Delete chat
           </button>
         )}
       </div>
-      {error && <p role="alert" className="p-2 text-red-600">{error}</p>}
+      {error && <p role="alert" className="banner banner-danger m-3">{error}</p>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {info && !ready ? (
           <ProviderSetup provider={info} onChanged={loadProviders} />
         ) : chatId ? (
           <ChatView slug={robot.slug} chatId={chatId} />
         ) : (
-          <p className="p-4">Start a new chat to ask the agent to write code or drive the robot.</p>
+          <div className="mx-auto flex max-w-md flex-col items-center px-6 py-16 text-center">
+            <div aria-hidden="true" className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-brand to-brand-2 text-brand-fg">
+              <Sparkles size={22} />
+            </div>
+            <p className="text-muted">Start a new chat to ask the agent to write code or drive the robot.</p>
+          </div>
         )}
       </div>
-      <div className="p-3">
-        <TerminalSetup />
+      <div className="border-t border-line bg-surface p-4">
+        <div className="mx-auto max-w-3xl">
+          <TerminalSetup />
+        </div>
       </div>
     </div>
   );

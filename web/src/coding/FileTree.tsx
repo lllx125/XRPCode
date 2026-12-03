@@ -1,6 +1,7 @@
 // File manager (specs/coding-panel.md -> "FileTree.tsx"): lazy folder listing, context
 // menu, sync badges in app mode and the storage bar.
 import { useCallback, useEffect, useState } from "react";
+import { ChevronDown, ChevronRight, File as FileIcon, Folder, FolderOpen } from "lucide-react";
 import { isSystemPath, type DirEntry, type FileStatus, type RobotSession } from "@xrpcode/core";
 import { Modal } from "@/site/Modal";
 import { useTranslation } from "@/site/i18n";
@@ -79,7 +80,7 @@ export function FileTree(props: FileTreeProps) {
             <div
               role="treeitem"
               aria-expanded={isDir ? expanded.has(path) : undefined}
-              className={`flex cursor-pointer items-center gap-1 px-1 py-0.5 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800 ${system ? "text-neutral-400" : ""}`}
+              className={`mx-1 flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-1 text-sm hover:bg-surface-2 ${system ? "text-muted" : "text-fg"}`}
               style={{ paddingLeft: depth * 12 + 4 }}
               onClick={() => (isDir ? toggle(path) : props.onOpen(path))}
               onContextMenu={(e) => {
@@ -97,11 +98,16 @@ export function FileTree(props: FileTreeProps) {
                   : undefined
               }
             >
-              <span>{isDir ? (expanded.has(path) ? "▾" : "▸") : ""}</span>
+              <span className="flex w-4 shrink-0 justify-center text-muted" aria-hidden>
+                {isDir ? (expanded.has(path) ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : null}
+              </span>
+              <span className={`shrink-0 ${isDir ? "text-brand" : "text-muted"}`} aria-hidden>
+                {isDir ? expanded.has(path) ? <FolderOpen size={15} /> : <Folder size={15} /> : <FileIcon size={15} />}
+              </span>
               <span className="flex-1 truncate">{entry.name}</span>
               {system && <span title={t("xrpcode.coding.readOnly", "Read-only")}>{"🔒"}</span>}
               {status && BADGES[status] && (
-                <span className="text-xs" title={status} data-testid={`status-${path}`}>
+                <span className="chip chip-brand" title={status} data-testid={`status-${path}`}>
                   {BADGES[status]}
                 </span>
               )}
@@ -119,23 +125,23 @@ export function FileTree(props: FileTreeProps) {
 
   return (
     <div className="flex h-full flex-col" onClick={() => setMenu(null)}>
-      <div className="flex items-center justify-between border-b border-neutral-300 px-2 py-0.5 text-xs dark:border-neutral-700">
-        <span className="font-medium">{t("xrpcode.coding.files", "Files")}</span>
-        <button onClick={refresh}>{t("xrpcode.coding.refresh", "Refresh")}</button>
+      <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
+        <span className="section-title">{t("xrpcode.coding.files", "Files")}</span>
+        <button className="btn btn-ghost btn-sm" onClick={refresh}>{t("xrpcode.coding.refresh", "Refresh")}</button>
       </div>
-      <ul role="tree" className="min-h-0 flex-1 overflow-auto" onContextMenu={(e) => e.target === e.currentTarget && e.preventDefault()}>
+      <ul role="tree" className="min-h-0 flex-1 overflow-auto py-1" onContextMenu={(e) => e.target === e.currentTarget && e.preventDefault()}>
         {renderDir("/", 0)}
       </ul>
       {session && <StorageBar session={session} refreshKey={refreshKey + version} />}
 
       {menu && (
-        <ul role="menu" className="fixed z-40 rounded border bg-white py-1 text-sm shadow dark:bg-neutral-900" style={{ left: menu.x, top: menu.y }}>
+        <ul role="menu" className="card fixed z-40 min-w-40 py-1 text-sm shadow-lg" style={{ left: menu.x, top: menu.y }}>
           {(() => {
             const system = isSystemPath(menu.path);
             const folder = folderOf(menu.path, menu.isDir);
             const item = (label: string, fn: () => void, disabled = false) => (
               <li key={label}>
-                <button role="menuitem" disabled={disabled} className="w-full px-3 py-0.5 text-left hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-800" onClick={fn}>
+                <button role="menuitem" disabled={disabled} className="w-full px-3 py-1 text-left hover:bg-brand-soft hover:text-brand disabled:opacity-40" onClick={fn}>
                   {label}
                 </button>
               </li>
@@ -230,9 +236,9 @@ function StorageBar({ session, refreshKey }: { session: RobotSession; refreshKey
   const pct = Math.round((used / space.total) * 100);
   const kb = (n: number) => `${Math.round(n / 1024)} KB`;
   return (
-    <div className="border-t border-neutral-300 p-1 text-xs dark:border-neutral-700" title={t("xrpcode.coding.storage", "Storage")}>
-      <div className="h-1.5 w-full rounded bg-neutral-200 dark:bg-neutral-700">
-        <div data-testid="storage-fill" className={`h-full rounded ${pct > 90 ? "bg-red-600" : "bg-blue-600"}`} style={{ width: `${pct}%` }} />
+    <div className="border-t border-line bg-surface px-3 py-2 text-xs text-muted" title={t("xrpcode.coding.storage", "Storage")}>
+      <div className="mb-1 h-1.5 w-full overflow-hidden rounded bg-surface-2">
+        <div data-testid="storage-fill" className={`h-full rounded ${pct > 90 ? "bg-danger" : "bg-brand"}`} style={{ width: `${pct}%` }} />
       </div>
       <span>
         {kb(used)} / {kb(space.total)}

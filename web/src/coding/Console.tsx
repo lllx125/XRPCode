@@ -93,18 +93,18 @@ export function Console({ robotKey, session }: { robotKey: string; session: Robo
   };
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2 border-b border-neutral-300 px-2 py-0.5 text-xs dark:border-neutral-700">
-        <span className="font-medium">{t("xrpcode.coding.console", "Console")}</span>
-        <button className="hover:underline" onClick={() => useCodingStore.getState().clearConsole(robotKey)}>
+    <div className="flex h-full flex-col bg-surface">
+      <div className="flex items-center gap-2 border-b border-line bg-surface px-3 py-1">
+        <span className="section-title">{t("xrpcode.coding.console", "Console")}</span>
+        <button className="btn btn-ghost btn-sm" onClick={() => useCodingStore.getState().clearConsole(robotKey)}>
           {t("xrpcode.coding.clear", "Clear")}
         </button>
-        <button className="hover:underline" onClick={copyAll}>
+        <button className="btn btn-ghost btn-sm" onClick={copyAll}>
           {t("xrpcode.coding.copyAll", "Copy all")}
         </button>
-        {!session && <span className="text-neutral-500">{t("xrpcode.coding.consoleOffline", "Not connected")}</span>}
+        {!session && <span className="chip chip-warning ml-auto">{t("xrpcode.coding.consoleOffline", "Not connected")}</span>}
       </div>
-      <div ref={host} className="min-h-0 flex-1" data-testid="console" />
+      <div ref={host} className="min-h-0 flex-1 px-2 py-1" data-testid="console" />
     </div>
   );
 }

@@ -150,30 +150,30 @@ export function UpdatePrompt(props: UpdatePromptProps = {}) {
     <Modal title={t("update")} onClose={close}>
       {view === "prompt" && (
         <div className="flex flex-col gap-3 text-sm">
-          <p>{t("update-desc")}</p>
+          <p className="text-muted">{t("update-desc")}</p>
           {reason === "xpp" && (
-            <p className="font-medium">
+            <p className="banner banner-warning font-medium">
               {t("xrpcode.robotSetup.xppTooOld", { defaultValue: "This robot's XRPLib is too old for the Control Panel." })}
             </p>
           )}
           {mpNeeded && <p>{t("update-MP")}</p>}
           {libNeeded && <p>{t("update-lib")}</p>}
           {mpNeeded && (
-            <p>
+            <p className="rounded-lg bg-surface-2 px-3 py-2 font-mono text-xs">
               {t("current-mp-version")} {check.micropython.installed} / {t("available-mp-version")} {check.micropython.latest}
             </p>
           )}
           {libNeeded && (
-            <p>
+            <p className="rounded-lg bg-surface-2 px-3 py-2 font-mono text-xs">
               {t("current-lib-version")} {check.xrplib.installed ?? "None"} / {t("available-lib-version")} {check.xrplib.latest}
             </p>
           )}
-          {needUsb && <p>{t("updateAvailableNeedUsb")}</p>}
+          {needUsb && <p className="banner banner-warning">{t("updateAvailableNeedUsb")}</p>}
           {!mpNeeded && libNeeded && bluetooth && (
-            <p>{t("xrpcode.robotSetup.slowBluetooth", { defaultValue: "Updating over Bluetooth is slow; USB is faster." })}</p>
+            <p className="text-xs text-muted">{t("xrpcode.robotSetup.slowBluetooth", { defaultValue: "Updating over Bluetooth is slow; USB is faster." })}</p>
           )}
           {error && <ErrorBanner>{error}</ErrorBanner>}
-          <div className="flex justify-end gap-2">
+          <div className="mt-1 flex flex-wrap justify-end gap-2">
             <Btn onClick={close}>{t("xrpcode.robotSetup.later", { defaultValue: "Later" })}</Btn>
             <Btn primary disabled={needUsb || (!mpNeeded && !libNeeded)} onClick={() => void updateNow()}>
               {t("xrpcode.robotSetup.updateNow", { defaultValue: "Update now" })}

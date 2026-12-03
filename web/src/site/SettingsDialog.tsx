@@ -22,11 +22,11 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal title={t("xrpcode.settings.title")} onClose={onClose}>
-      <label className="mb-3 block">
-        <span className="mb-1 block text-sm">{t("xrpcode.settings.language")}</span>
+      <label className="mb-4 block">
+        <span className="label mb-1.5 block">{t("xrpcode.settings.language")}</span>
         <select
           aria-label={t("xrpcode.settings.language")}
-          className="w-full rounded border px-2 py-1 dark:bg-neutral-800"
+          className="input w-full"
           value={language}
           onChange={(e) => setLanguage(e.target.value)}
         >
@@ -37,11 +37,11 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           ))}
         </select>
       </label>
-      <label className="mb-4 block">
-        <span className="mb-1 block text-sm">{t("xrpcode.settings.theme")}</span>
+      <label className="mb-5 block">
+        <span className="label mb-1.5 block">{t("xrpcode.settings.theme")}</span>
         <select
           aria-label={t("xrpcode.settings.theme")}
-          className="w-full rounded border px-2 py-1 dark:bg-neutral-800"
+          className="input w-full"
           value={themeChoice}
           onChange={(e) => setThemeChoice(e.target.value as ThemeChoice)}
         >
@@ -51,10 +51,10 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         </select>
       </label>
       <div className="flex justify-end gap-2">
-        <button className="rounded border px-3 py-1" onClick={onClose}>
+        <button className="btn btn-secondary" onClick={onClose}>
           {t("xrpcode.settings.cancel")}
         </button>
-        <button className="rounded bg-blue-600 px-3 py-1 text-white" onClick={save}>
+        <button className="btn btn-primary" onClick={save}>
           {t("xrpcode.settings.save")}
         </button>
       </div>

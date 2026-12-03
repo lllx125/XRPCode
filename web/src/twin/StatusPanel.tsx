@@ -8,8 +8,8 @@ import { SERVICE_VERSION } from "@/xrp-local/install";
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return (
     <div className="flex justify-between gap-3">
-      <dt className="text-neutral-500">{k}</dt>
-      <dd className="text-right">{v}</dd>
+      <dt className="text-muted">{k}</dt>
+      <dd className="text-right font-medium">{v}</dd>
     </div>
   );
 }
@@ -50,12 +50,12 @@ export function StatusPanel({ robot }: { robot: CurrentRobot }) {
   const updateAvailable = info?.service != null && info.service !== SERVICE_VERSION;
 
   return (
-    <section aria-label="Robot status" className="w-64 rounded-lg border bg-white/90 p-3 text-xs shadow dark:border-neutral-700 dark:bg-neutral-900/90">
-      <button type="button" className="flex w-full items-center justify-between font-semibold" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        Status <span>{open ? "-" : "+"}</span>
+    <section aria-label="Robot status" className="card bg-surface/80 backdrop-blur-md w-64 max-w-[calc(100vw-1.5rem)] p-3 text-xs">
+      <button type="button" className="flex w-full items-center justify-between text-sm font-semibold" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="flex items-center gap-2"><span aria-hidden className={"dot " + (connection ? "dot-success" : "")} />Status</span> <span>{open ? "-" : "+"}</span>
       </button>
       {open && (
-        <dl className="mt-2 space-y-1">
+        <dl className="mt-2 space-y-1.5 border-t border-line pt-2">
           <Row k="Connection" v={connection ? `${connection.state} via ${connection.transport}` : "not connected"} />
           {connection && summary?.transports[connection.transport]?.detail && (
             <Row k="Port" v={summary.transports[connection.transport]!.detail} />
@@ -67,7 +67,7 @@ export function StatusPanel({ robot }: { robot: CurrentRobot }) {
           {info?.wifi.ip && <Row k="IP" v={info.wifi.ip} />}
           {status?.wifi.rssi != null && <Row k="Signal" v={`${status.wifi.rssi} dBm`} />}
           {overWifi && (
-            <button type="button" className="underline" onClick={refresh}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={refresh}>
               Refresh
             </button>
           )}

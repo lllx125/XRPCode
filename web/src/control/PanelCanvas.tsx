@@ -36,9 +36,9 @@ export function PanelCanvas({ layout, state, values, disabled }: { layout: Panel
   const tooSmall = size !== null && cell < MIN_CELL_PX;
 
   return (
-    <div ref={box} className="flex-1 min-h-0 flex items-center justify-center overflow-hidden touch-none">
+    <div ref={box} className="flex-1 min-h-0 flex items-center justify-center overflow-hidden touch-none p-2">
       {tooSmall ? (
-        <p className="text-neutral-500 text-sm">Rotate your phone or enlarge the window</p>
+        <p className="text-muted text-sm">Rotate your phone or enlarge the window</p>
       ) : (
         <div
           data-testid="panel-canvas"

@@ -30,44 +30,44 @@ export function TerminalSetup({ only, workspace }: { only?: "codex" | "claude"; 
   };
   const copy = (text: string) => void navigator.clipboard?.writeText(text).catch(() => undefined);
 
-  if (!info) return error ? <p role="alert" className="text-red-600">{error}</p> : null;
+  if (!info) return error ? <p role="alert" className="banner banner-danger">{error}</p> : null;
   const clis = (only ? [only] : (["codex", "claude"] as const)).filter((c): c is "codex" | "claude" => !!c);
   return (
-    <section className="space-y-3 border-t pt-3">
-      <h3 className="font-semibold">Use your own Codex or Claude Code in a terminal</h3>
+    <section className="space-y-3">
+      <h3 className="section-title">Use your own Codex or Claude Code in a terminal</h3>
       {clis.map((cli) => (
-        <div key={cli} className="space-y-1">
+        <div key={cli} className="card space-y-2 p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <strong>{NAMES[cli]}</strong>
-            <span className="text-sm text-gray-600 dark:text-gray-400">
+            <strong className="text-fg">{NAMES[cli]}</strong>
+            <span className="chip text-sm">
               {!info[cli].installed ? "not installed" : info[cli].registered ? "XRPCode added" : "XRPCode not added"}
             </span>
             {info[cli].installed &&
               (info[cli].registered ? (
-                <button className="rounded border px-2 py-0.5" disabled={busy} onClick={() => change(cli, false)}>
+                <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => change(cli, false)}>
                   Remove
                 </button>
               ) : (
-                <button className="rounded border px-2 py-0.5" disabled={busy} onClick={() => change(cli, true)}>
+                <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => change(cli, true)}>
                   Add XRPCode to {NAMES[cli]}
                 </button>
               ))}
           </div>
           <div className="flex items-center gap-2">
-            <code className="flex-1 select-all overflow-x-auto rounded bg-gray-100 p-1 text-sm dark:bg-gray-800">{info.commands[cli]}</code>
-            <button className="rounded border px-2 py-0.5" onClick={() => copy(info.commands[cli])}>
+            <code className="flex-1 select-all overflow-x-auto rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 font-mono text-xs text-fg">{info.commands[cli]}</code>
+            <button className="btn btn-secondary btn-sm" onClick={() => copy(info.commands[cli])}>
               Copy
             </button>
           </div>
         </div>
       ))}
-      <p className="text-sm text-gray-600 dark:text-gray-400">
+      <p className="text-sm text-muted">
         The XRPCode app must be running while the tools are used. Start the CLI inside the robot's workspace folder
         {workspace ? (
           <>
             {" "}
-            <code>{workspace}</code>{" "}
-            <button className="underline" onClick={() => copy(workspace)}>
+            <code className="rounded bg-surface-2 px-1 font-mono">{workspace}</code>{" "}
+            <button className="text-brand underline" onClick={() => copy(workspace)}>
               (copy)
             </button>
           </>
@@ -76,7 +76,7 @@ export function TerminalSetup({ only, workspace }: { only?: "codex" | "claude"; 
         )}
         .
       </p>
-      {error && <p role="alert" className="text-red-600">{error}</p>}
+      {error && <p role="alert" className="banner banner-danger">{error}</p>}
     </section>
   );
 }
