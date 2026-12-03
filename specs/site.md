@@ -18,6 +18,8 @@ Decision (2026-11-20, issue #25): **Vite instead of Next.js**, like XRPWeb, so X
 - `web/src/app/routes.ts` (route table)
 - `web/src/app/routes/app-providers.tsx` (pathless layout route: robot providers for `/` and `/:slug/*`)
 - `web/src/app/routes/home.tsx` (home page `/`)
+- `web/src/app/routes/download.tsx` (Download page `/download`)
+- `web/src/site/SiteHeader.tsx` (header of the home and Download pages)
 - `web/src/app/routes/robot.tsx` (robot shell `/:slug`: resolves the robot, top bar)
 - `web/src/app/routes/robot-index.tsx` (redirect to the default subpage)
 - `web/src/app/routes/code.tsx`, `control.tsx`, `twin.tsx`, `agent.tsx`, `connection.tsx` (subpages)
@@ -99,6 +101,9 @@ Tests: `tests/web/site/*.test.ts(x)`.
   4. `agent` "Agent" (`needsApp: true`)
   5. `connection` "Connection"
 - `DEFAULT_SUBPAGE: SubpageId = "code"`.
+- `PHONE_QUERY = "(max-width: 639px), (pointer: coarse) and (max-height: 500px)"`: a phone in portrait (narrow) or landscape (touch screen, short).
+- `isPhone(): boolean`: `window.matchMedia?.(PHONE_QUERY).matches`, `false` without `matchMedia`.
+- `defaultSubpage(): SubpageId`: `"control"` on a phone (phones drive and run programs, no coding), otherwise `DEFAULT_SUBPAGE`.
 - `RESERVED_PATHS = ["docs", "download", "robot-page", "xrpweb", "firmware-loader", "assets", "llms.mdx", "llms.txt", "llms-full.txt", "docs-index.json", "api"]`. A robot whose bare name equals one of these is still reachable by its full slug (React Router ranks static routes above `:slug`, and static files win on Vercel). `ConnectionPanel` always links to the full slug.
 - `subpageHref(slug, id) -> string`: `"/" + slug + "/" + id`.
 
@@ -106,7 +111,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 - React Router route config:
   - Doc's routes (`docs/*`, `llms.txt`, `llms-full.txt`, `llms.mdx/*`, `docs-index.json`, `api/search`; see `specs/doc.md`), outside the robot providers.
-  - `layout("routes/app-providers.tsx", [index("routes/home.tsx"), route(":slug", "routes/robot.tsx", [index("routes/robot-index.tsx"), route("code", "routes/code.tsx"), route("control", …), route("twin", …), route("agent", …), route("connection", …), route("*", "routes/not-found.tsx")])])`
+  - `layout("routes/app-providers.tsx", [index("routes/home.tsx"), route("download", "routes/download.tsx"), route(":slug", "routes/robot.tsx", [index("routes/robot-index.tsx"), route("code", "routes/code.tsx"), route("control", …), route("twin", …), route("agent", …), route("connection", …), route("*", "routes/not-found.tsx")])])`
   - `route("*", "routes/not-found.tsx")`
 
 ### web/src/app/root.tsx
@@ -123,7 +128,16 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 ### web/src/app/routes/home.tsx
 
-- Renders the site header (logo, **Docs** link to `/docs`, theme toggle) and `<AppGate><ConnectionPanel /></AppGate>`.
+- Renders the site header and `<AppGate><ConnectionPanel /></AppGate>`.
+- `SiteHeader` (exported from `web/src/site/SiteHeader.tsx`, also used by the Download page): brand mark `<img src="/icon.svg">` (28 px) + "XRPCode" wordmark linking to `/`; right side: **Download** link to `/download` (`Download` icon + "Download", label hidden below 640 px) hidden in app mode (`useConnection().mode === "app"`), **Docs** link to `/docs`, theme toggle.
+
+### web/src/app/routes/download.tsx - Download page
+
+- Own page at `/download` (static route, ranks above `:slug`), with `SiteHeader`. Content in a centered card:
+  - The brand icon (64 px), title "xrpVibe", text "The xrpVibe desktop app connects XRPCode to your robots over USB, Bluetooth and Wi-Fi, runs your coding agent and keeps your project folder in sync."
+  - Buttons **Download for Windows** (`/download/windows`) and **Download for macOS** (`/download/macos`); the one matching `useConnection().env.os` is `btn-primary`, the other `btn-secondary` (Windows first when the OS is neither). Below: "All releases" link to `https://github.com/lllx125/XRPCode/releases`.
+  - In app mode: a line "xrpVibe v{version} is running." (`useConnection().app?.version`) above the buttons.
+  - On a phone (`env.mobile || isPhone()`): a note "xrpVibe runs on Windows and macOS laptops. On this phone you can still drive and run programs on your robot from the website." above the buttons.
 
 ### web/src/site/RobotContext.tsx
 
@@ -141,12 +155,12 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 ### web/src/app/routes/robot-index.tsx
 
-- `<Navigate to={subpageHref(slug, DEFAULT_SUBPAGE)} replace />`.
+- `<Navigate to={subpageHref(slug, defaultSubpage())} replace />` (Control on a phone, Code otherwise).
 
 ### Subpage route modules
 
 - Each default-exports a one-line component, e.g. `code.tsx`: `export default function Code() { return <CodingPanel robot={useCurrentRobot()} /> }`. Heavy modules are code-split by route (React Router lazy-loads each route module), so Monaco only loads on `/code` and three.js only on `/twin`.
-- `agent.tsx`: when `useConnection().mode !== "app"`, shows "The agent needs the XRPCode app" with the AppGate actions instead of `<AgentChat>`.
+- `agent.tsx`: in app mode `<AgentChat>`. Otherwise: on a phone (`env.mobile || isPhone()`) a card "The agent works on a laptop. Open XRPCode on a laptop with the xrpVibe app to chat with your coding agent." (phones only drive and run programs); else `<Navigate to="/download" replace />`.
 - `connection.tsx`: `<ConnectionTab robotId>` when `robotId` is known, else `<ConnectPrompt slug>`.
 - Unknown subpages (`/:slug/foo`) → `not-found.tsx`.
 
@@ -155,7 +169,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 - `<TopBar robot: CurrentRobot>`:
   - Left: XRPCode logo (link to `/`), robot name and short id, a status chip: transport badge (USB / Wi-Fi / Bluetooth) and state (`connected`, `running`, `switching`, `disconnected`).
   - Center: one `<NavLink>` per entry of `SUBPAGES`, the current one highlighted (`isActive`). Entries with `needsApp` show a small lock icon outside app mode but stay clickable.
-  - Right: a **gamepad icon** while `useControl().listening` (XRPWeb shows the same indicator while a program reads the gamepad; tooltip = gamepad name or "Keyboard"); **Stop** button, visible while `session.running`; calls `session.stop()` (always reachable, whatever subpage is open); theme toggle. No Help or Settings buttons.
+  - Right: a **gamepad icon** while `useControl().listening` (XRPWeb shows the same indicator while a program reads the gamepad; tooltip = gamepad name or "Keyboard"); **Stop** button, visible while `session.running`; calls `session.stop()` (always reachable, whatever subpage is open); **Download** link to `/download` (`Download` icon; label "Get xrpVibe" hidden below 640 px; title "Download the xrpVibe app") when `showDownload` (prop, default `!appMode`; the robot-page bundle passes `false` since its links point to the robot); theme toggle. No Help or Settings buttons.
 - Below 640 px width the subpage links move to a fixed bottom tab bar (icons + labels); the robot name and Stop stay in the top bar.
 - Subpages are switched with client navigation, so module state that lives in providers above the page (connections, Coding Panel's open editors, see Coding Panel) is kept.
 
@@ -210,6 +224,7 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 ### tests/web/site/routes.test.ts
 
 - `subpageHref("alice-0c85e", "code") === "/alice-0c85e/code"`; `SUBPAGES` order and `DEFAULT_SUBPAGE`.
+- `defaultSubpage()` is `"control"` when `matchMedia(PHONE_QUERY)` matches (mocked) and `"code"` otherwise or without `matchMedia`.
 - With `createRoutesStub` (React Router testing) and the real route table: `/docs/x` reaches Doc's route, not `:slug`; `/alice-0c85e` redirects to `/alice-0c85e/code`; `/alice-0c85e/foo` and `/a/b/c` render not-found.
 
 ### tests/web/site/vercel-config.test.ts
@@ -225,7 +240,12 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 
 ### tests/web/site/topbar.test.tsx
 
-- The current subpage link is highlighted; Stop is visible only while `session.running` and calls `stop()`; at 375 px width (mocked `matchMedia`) the bottom tab bar is used; the Agent entry shows the lock icon in browser mode; the gamepad icon shows only while `useControl().listening` (mocked); there is no Help or Settings button; the theme toggle with stored `system` and a light OS sets `dark`, a second click sets `light`.
+- The Download link to `/download` shows in browser mode and not in app mode; the current subpage link is highlighted; Stop is visible only while `session.running` and calls `stop()`; at 375 px width (mocked `matchMedia`) the bottom tab bar is used; the Agent entry shows the lock icon in browser mode; the gamepad icon shows only while `useControl().listening` (mocked); there is no Help or Settings button; the theme toggle with stored `system` and a light OS sets `dark`, a second click sets `light`.
+
+### tests/web/site/download.test.tsx
+
+- `/download` renders both download buttons with `/download/windows` and `/download/macos`, the one for `env.os` (mocked `useConnection`, `os: "macos"`) is primary; in app mode it shows the running version; with `env.mobile` the laptop note shows.
+- `agent.tsx` in browser mode on a laptop navigates to `/download`; with `env.mobile` it shows the laptop message instead.
 
 ### tests/web/site/robot-page.test.tsx
 

@@ -1,6 +1,6 @@
 # Agent
 
-Lets users work on their XRP with their own coding agent (**Codex** or **Claude Code**), running locally inside the XRPCode app with the user's own account. The agent can:
+Lets users work on their XRP with their own coding agent (**Codex** or **Claude Code**), running locally inside the xrpVibe app with the user's own account. The agent can:
 
 - edit the robot's program files (the Coding Panel's local workspace mirror, then upload),
 - run and stop programs on the robot, read their output (this is how it "runs the robot"),

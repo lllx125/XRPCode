@@ -1,6 +1,6 @@
 # Builds the desktop app installers when a tag `app-v*` is pushed and attaches
 # them to the GitHub release for that tag (versioned names plus fixed names, so
-# the website can link to ".../releases/latest/download/XRPCode-Setup.exe").
+# the website can link to ".../releases/latest/download/xrpVibe-Setup.exe").
 name: app-release
 
 on:
@@ -16,11 +16,11 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            installer: app/release/XRPCode-Setup-*.exe
-            fixed: XRPCode-Setup.exe
+            installer: app/release/xrpVibe-Setup-*.exe
+            fixed: xrpVibe-Setup.exe
           - os: macos-latest
-            installer: app/release/XRPCode-*.dmg
-            fixed: XRPCode.dmg
+            installer: app/release/xrpVibe-*.dmg
+            fixed: xrpVibe.dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

@@ -62,7 +62,7 @@ export function TerminalSetup({ only, workspace }: { only?: "codex" | "claude"; 
         </div>
       ))}
       <p className="text-sm text-muted">
-        The XRPCode app must be running while the tools are used. Start the CLI inside the robot's workspace folder
+        The xrpVibe app must be running while the tools are used. Start the CLI inside the robot's workspace folder
         {workspace ? (
           <>
             {" "}

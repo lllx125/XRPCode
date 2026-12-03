@@ -14,6 +14,7 @@ export default [
   // Robot providers stay mounted across `/` and every robot subpage.
   layout("routes/app-providers.tsx", [
     index("routes/home.tsx"),
+    route("download", "routes/download.tsx"),
     route(":slug", "routes/robot.tsx", [
       index("routes/robot-index.tsx"),
       route("code", "routes/code.tsx"),

@@ -2,7 +2,7 @@
   "name": "@xrpcode/app",
   "version": "0.1.0",
   "private": true,
-  "description": "XRPCode desktop app (background Electron app hosting the local API)",
+  "description": "xrpVibe desktop app (background Electron app hosting the local API)",
   "author": "Cornell Cup Robotics",
   "main": "dist/main.js",
   "scripts": {

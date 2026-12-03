@@ -33,6 +33,11 @@ beforeEach(() => {
 });
 
 describe("main", () => {
+  it("keeps the pre-rename data folder (userData = <appData>/XRPCode)", async () => {
+    const { app } = await runMain();
+    expect(app.setPath).toHaveBeenCalledWith("userData", expect.stringMatching(/electron-mock[\\/]appData[\\/]XRPCode$/));
+  });
+
   it("quits without starting the server when the lock fails", async () => {
     const { app } = await runMain((e) => e.app.requestSingleInstanceLock.mockReturnValue(false));
     expect(app.quit).toHaveBeenCalled();
@@ -51,7 +56,7 @@ describe("main", () => {
   it("shows an error box and exits with 1 when the port is taken", async () => {
     server.start.mockRejectedValue(Object.assign(new Error("in use"), { code: "EADDRINUSE" }));
     const { app, dialog } = await runMain();
-    expect(dialog.showErrorBox).toHaveBeenCalledWith("XRPCode", "Port 47823 is used by another program.");
+    expect(dialog.showErrorBox).toHaveBeenCalledWith("xrpVibe", "Port 47823 is used by another program.");
     expect(app.exit).toHaveBeenCalledWith(1);
   });
 

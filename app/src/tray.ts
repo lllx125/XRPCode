@@ -32,7 +32,7 @@ export function createTray(deps: TrayDeps): Tray {
   const image = nativeImage.createFromPath(join(__dirname, "..", "assets", iconFile));
   if (process.platform === "darwin") image.setTemplateImage(true);
   const tray = new Tray(image);
-  tray.setToolTip("XRPCode");
+  tray.setToolTip("xrpVibe");
 
   const buildMenu = () => {
     const robots = deps.manager.summaries();

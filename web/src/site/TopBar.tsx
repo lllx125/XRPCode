@@ -1,4 +1,4 @@
-import { Bot, Cable, Code, Gamepad2, Lock, Sparkles, Square } from "lucide-react";
+import { Bot, Cable, Code, Download, Gamepad2, Lock, Sparkles, Square } from "lucide-react";
 import type { ComponentType } from "react";
 import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
@@ -52,6 +52,7 @@ export function TopBar({
   appMode = false,
   subpageIds,
   basePath,
+  showDownload = !appMode,
 }: {
   robot: CurrentRobot;
   appMode?: boolean;
@@ -59,6 +60,8 @@ export function TopBar({
   subpageIds?: SubpageId[];
   /** URL prefix of the links (default `/<slug>`; the robot page uses hash routes with "" ). */
   basePath?: string;
+  /** Show the Download link (default: outside app mode; the robot page passes false). */
+  showDownload?: boolean;
 }) {
   const { t } = useTranslation();
   const control = useControl();
@@ -133,6 +136,12 @@ export function TopBar({
               <Square size={14} />
               {t("xrpcode.topbar.stop")}
             </button>
+          )}
+          {showDownload && (
+            <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the xrpVibe app")}>
+              <Download size={16} aria-hidden />
+              {!narrow && <span>{t("xrpcode.download.get", "Get xrpVibe")}</span>}
+            </Link>
           )}
           <ThemeToggle />
         </div>

@@ -431,7 +431,7 @@ Browser-only connection management, used when the app is not available.
     - **Launch XRPCode**: `launchApp()`, then `waitForApp()`. On success, switch to `app` mode; on timeout, show "App didn't start" with the download link.
     - **Continue without the app**: sets the skip flag.
   - A short note explains Chrome's one-time "local network access" prompt.
-  - A small "Use the XRPCode app" link in the panel header clears the skip flag.
+  - A small "Use the xrpVibe app" link in the panel header clears the skip flag.
 
 ### web/src/components/connection/ConnectionPanel.tsx
 
@@ -493,8 +493,8 @@ Browser-only connection management, used when the app is not available.
 ### web/src/components/connection/AppUpdateBanner.tsx
 
 - `<AppUpdateBanner>`: rendered by Site on the home page (under the header) and in the robot shell (under the top bar). Renders nothing unless `mode === "app"` and `app` is known.
-  - `isOlderVersion(app.version, MIN_APP_VERSION)`: a `banner banner-warning`, not dismissible: "This website needs XRPCode app v{min} or newer (you have v{version}). Update the app to keep using it." with a **Download** link (`app.update?.url`, else the GitHub releases page `https://github.com/lllx125/XRPCode/releases`, new tab).
-  - Else, when `app.update` is set and `localStorage["xrpcode.appUpdateDismissed"] !== app.update.version`: a `banner banner-brand`: "XRPCode app v{update} is available (you have v{version})." with **Download** (`app.update.url`, new tab) and a close button that stores the version in that key (storage errors ignored), so the banner returns only for a newer release.
+  - `isOlderVersion(app.version, MIN_APP_VERSION)`: a `banner banner-warning`, not dismissible: "This website needs xrpVibe app v{min} or newer (you have v{version}). Update the app to keep using it." with a **Download** link (`app.update?.url`, else the GitHub releases page `https://github.com/lllx125/XRPCode/releases`, new tab).
+  - Else, when `app.update` is set and `localStorage["xrpcode.appUpdateDismissed"] !== app.update.version`: a `banner banner-brand`: "xrpVibe app v{update} is available (you have v{version})." with **Download** (`app.update.url`, new tab) and a close button that stores the version in that key (storage errors ignored), so the banner returns only for a newer release.
 
 ### web/src/components/connection/ConnectPrompt.tsx
 

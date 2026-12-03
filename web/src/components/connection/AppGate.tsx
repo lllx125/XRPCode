@@ -1,5 +1,5 @@
 /**
- * Shown on `/` before the Connection Panel: offers the XRPCode app (download /
+ * Shown on `/` before the Connection Panel: offers the xrpVibe app (download /
  * launch) or lets the visitor continue in the browser (see `specs/connection.md`
  * -> "AppGate.tsx").
  */
@@ -47,7 +47,7 @@ export function AppGate({ children }: { children?: ReactNode }) {
               setSkipped(false);
             }}
           >
-            {t("xrpcode.connection.useApp", "Use the XRPCode app")}
+            {t("xrpcode.connection.useApp", "Use the xrpVibe app")}
           </button>
         </div>
         {children}
@@ -79,7 +79,7 @@ export function AppGate({ children }: { children?: ReactNode }) {
       <p className="text-sm text-muted">
         {t(
           "xrpcode.connection.gateText",
-          "The XRPCode app connects to your robot over USB, Bluetooth and Wi-Fi and unlocks the agent.",
+          "The xrpVibe app connects to your robot over USB, Bluetooth and Wi-Fi and unlocks the agent.",
         )}
       </p>
       <a className="btn btn-primary" href={`/download/${platform}`}>

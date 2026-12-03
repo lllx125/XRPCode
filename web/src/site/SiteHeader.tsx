@@ -1,0 +1,38 @@
+// Header of the site pages outside a robot: home `/` and Download `/download`
+// (specs/site.md -> "web/src/app/routes/home.tsx").
+import { BookOpen, Download } from "lucide-react";
+import { Link } from "react-router";
+import { useConnection } from "@/connection/react";
+import { useTranslation } from "@/site/i18n";
+import { ThemeToggle } from "@/site/theme";
+
+export function SiteHeader() {
+  const { t } = useTranslation();
+  const { mode } = useConnection();
+
+  return (
+    <header className="app-header">
+      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+        <Link to="/" className="flex items-center gap-2.5 text-lg">
+          {/* Brand mark: the XRPCode icon next to the wordmark. */}
+          <img src="/icon.svg" alt="" aria-hidden className="h-7 w-7" />
+          <span className="logo">XRPCode</span>
+        </Link>
+        <div className="flex items-center gap-1">
+          {/* The app is already installed and running in app mode: no download link. */}
+          {mode !== "app" && (
+            <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the xrpVibe app")}>
+              <Download size={16} aria-hidden />
+              <span className="hidden sm:inline">{t("xrpcode.download.link", "Download")}</span>
+            </Link>
+          )}
+          <Link to="/docs" className="nav-link">
+            <BookOpen size={16} aria-hidden />
+            {t("xrpcode.home.docs")}
+          </Link>
+          <ThemeToggle />
+        </div>
+      </div>
+    </header>
+  );
+}

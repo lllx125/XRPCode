@@ -66,7 +66,7 @@ describe("createServer", () => {
     const mcp = await server.fastify.inject({ method: "POST", url: "/mcp", headers: { host: HOST_HEADER, "content-type": "application/json" }, payload: "{}" });
     expect(mcp.body).toBe("mcp-ok");
     const root = await server.fastify.inject({ url: "/", headers: { host: HOST_HEADER } });
-    expect(root.body).toContain("XRPCode is running");
+    expect(root.body).toContain("xrpVibe is running");
     await server.stop();
   });
 

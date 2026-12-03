@@ -154,7 +154,7 @@ export async function createServer(settings: Settings, modules?: ServerModules):
     reply
       .type("text/html")
       .send(
-        '<!doctype html><title>XRPCode</title><p>XRPCode is running. Open <a href="https://xrpcode.cornellcuprobotics.com">xrpcode.cornellcuprobotics.com</a></p>',
+        '<!doctype html><title>xrpVibe</title><p>xrpVibe is running. Open <a href="https://xrpcode.cornellcuprobotics.com">xrpcode.cornellcuprobotics.com</a></p>',
       ),
   );
 

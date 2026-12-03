@@ -1,6 +1,6 @@
 # App shell
 
-The downloadable XRPCode desktop app (Windows and macOS): a background **Electron** app (main process only, no windows) that hosts the local HTTP API used by the website, owns robot connections (through Connection), runs the agent bridge (through Agent) and the local workspaces (through Coding Panel). The shell itself has almost no logic: it wires the modules together, secures the local server, and handles installation, single instance, the tray icon, start at login and the `xrpcode://` URL scheme.
+The downloadable desktop app **xrpVibe** (Windows and macOS; renamed from "XRPCode app" in issue #74, the website stays XRPCode): a background **Electron** app (main process only, no windows) that hosts the local HTTP API used by the website, owns robot connections (through Connection), runs the agent bridge (through Agent) and the local workspaces (through Coding Panel). The shell itself has almost no logic: it wires the modules together, secures the local server, and handles installation, single instance, the tray icon, start at login and the `xrpcode://` URL scheme.
 
 Decision (2026-11-20, issue #26): the app is TypeScript on Electron, so it shares the robot connection code (`core/`) with the website and needs no second implementation. Electron gives single-instance locking, URL-scheme registration, start-at-login, the tray and installers out of the box. The website stays the only UI; the app never opens a window.
 
@@ -48,7 +48,7 @@ Tests: `tests/app/electron-mock.ts` (the `app` project aliases `electron` to it)
 
 ### app/src/paths.ts
 
-- `dataDir()`: Electron `app.getPath("userData")` (`%APPDATA%\XRPCode`, `~/Library/Application Support/XRPCode`); `logDir()`: `app.getPath("logs")`. Created on first use.
+- `dataDir()`: Electron `app.getPath("userData")`, pinned by `main.ts` to `<appData>/XRPCode` (`%APPDATA%\XRPCode`, `~/Library/Application Support/XRPCode`) so settings, robots, chats and links survive the rename to xrpVibe; `logDir()`: `app.getPath("logs")`. Created on first use.
 - `workspacesDir()`: `Settings.workspacesDir` or `os.homedir() + "/XRPCode"` (visible to the user; the parent of the **default** project folders that the Coding Panel creates for robots with no linked folder; links to other folders are stored in `dataDir()/workspaces.json`).
 - `setPathsForTests(root)`: redirects all three to a temp folder (tests do not load Electron).
 
@@ -95,7 +95,7 @@ The local server accepts requests only from the XRPCode website (any local progr
   - Builds, in this order: `KnownRobotStore()`, `Discovery(store, onChange)`, `ConnectionManager(store, discovery, settings.clientId)`, `WorkspaceManager(manager, workspacesDir(), dataDir())`, `createAgent({manager, workspaces, settings})`.
   - Registers: `connectionRoutes` at `/api/connection`, `setupRoutes` at `/api/setup`, `workspaceRoutes(workspaces, {openPath, pickFolder})` at `/api/workspace` (`pickFolder` = Electron `dialog.showOpenDialog({properties: ["openDirectory", "createDirectory"]})` → first path or `null`; after `app.focus({steal: true})`; passed by the real `ServerModules` in `server.ts`, absent with injected test modules), `agent.routes` at `/api/agent`, and `/mcp` (all methods) handed to `agent.mcpHandler(request.raw, reply.raw, request.body)` with `reply.hijack()` (Fastify has already parsed the JSON body).
   - `GET /api/health` → `{"app": "xrpcode", "version": <package version>, "client_id": settings.clientId, "update": updates.latest() ?? null}`.
-  - `GET /` → a small HTML page "XRPCode is running. Open xrpcode.cornellcuprobotics.com" with a link (for users who open the port by hand).
+  - `GET /` → a small HTML page "xrpVibe is running. Open xrpcode.cornellcuprobotics.com" with a link (for users who open the port by hand).
   - `start()`: `discovery.start()`, `updates.startCheck()`, `fastify.listen({host: HOST, port: PORT})` (rejects with `EADDRINUSE` if the port is taken).
   - `stop()`: in this order, each with a 5 s timeout: `agent.close()`, `workspaces.close()`, `manager.disconnect` for each connected robot, `discovery.stop()`, `fastify.close()`.
 - Logging: pino through `pino-roll` to `logDir()/xrpcode.<n>.log` (pino-roll adds the file number; 1 MB × 3 files), level `info` (`debug` when `XRPCODE_DEBUG=1`). Request bodies are never logged (they can hold Wi-Fi passwords inside `exec` code, file contents or API keys); a test checks the log after such calls.
@@ -104,11 +104,12 @@ The local server accepts requests only from the XRPCode website (any local progr
 
 The Electron main process; there are no `BrowserWindow`s.
 
-1. `app.requestSingleInstanceLock()`; if it fails, another XRPCode is running: `app.quit()` (the running one receives `second-instance`).
+0. `app.setPath("userData", join(app.getPath("appData"), "XRPCode"))` (keeps the pre-rename data folder; must run before anything reads `userData`, including the single-instance lock).
+1. `app.requestSingleInstanceLock()`; if it fails, another xrpVibe is running: `app.quit()` (the running one receives `second-instance`).
 2. `second-instance` (with its `argv`) and macOS `open-url`: if the start came from the URL scheme (an argument starting with `xrpcode://`), do nothing (the website is already open and polling); otherwise open the website (`shell.openExternal(WEBSITE_ORIGIN)`). The URL content is ignored in v1 (`xrpcode://open` only starts the app).
 3. `app.setAsDefaultProtocolClient("xrpcode")` (Windows: per-user registry entry; macOS: declared in `Info.plist` by electron-builder, see packaging).
 4. `const {settings, firstRun} = await loadSettings()`. When packaged: `app.setLoginItemSettings({openAtLogin: settings.autostart})`.
-5. `createServer(settings)` and `start()`. On `EADDRINUSE`: `dialog.showErrorBox("XRPCode", "Port 47823 is used by another program.")` and `app.exit(1)`.
+5. `createServer(settings)` and `start()`. On `EADDRINUSE`: `dialog.showErrorBox("xrpVibe", "Port 47823 is used by another program.")` (other start errors: `"xrpVibe could not start: <message>"`) and `app.exit(1)`.
 6. `createTray(...)`.
 7. On first run: open the website. Otherwise the app starts silently (also at login), so no start option is needed.
 8. `window-all-closed` does nothing (there are no windows); `before-quit` waits for `server.stop()`.
@@ -116,6 +117,7 @@ The Electron main process; there are no `BrowserWindow`s.
 ### app/src/tray.ts
 
 - `createTray(deps: {manager; settings; saveSettings; onQuit})` with Electron `Tray` and `Menu`:
+  - Tooltip "xrpVibe".
   - Icon `assets/icon.png` (macOS: `assets/iconTemplate.png`, a template image for the menu bar).
   - Menu: **Open XRPCode** (opens the website), **Robots** submenu (read-only list from `manager.summaries()`: name, transport, state; rebuilt on manager events, at most every 2 s), **Open projects folder** (`shell.openPath(workspacesDir())`), **Start at login** (checkbox → `settings.autostart`, `setLoginItemSettings`), **Update available: vX** (only when `updates.latest()` is newer; opens the release page), **Open log folder**, **Quit**.
 
@@ -126,14 +128,14 @@ The Electron main process; there are no `BrowserWindow`s.
 
 ### Packaging (`app/electron-builder.yml`)
 
-- `appId: edu.cornell.cuprobotics.xrpcode`, `productName: XRPCode`, `protocols: [{name: XRPCode, schemes: [xrpcode]}]`, `asarUnpack: ["**/*.node", "node_modules/@anthropic-ai/claude-agent-sdk/**"]` (native modules of `serialport` and `@stoprocent/noble`, rebuilt for Electron by electron-builder; the Claude Agent SDK's bundled CLI, which Agent runs as a child process).
-- Windows: target `nsis` with `oneClick: true`, `perMachine: false` (per-user, no admin), `runAfterFinish: true`, Start-menu entry; `artifactName: XRPCode-Setup-${version}.exe`.
-- macOS: target `dmg`, arch `universal` (if merging the native modules fails, build `arm64` only and record an issue for Intel Macs); `artifactName: XRPCode-${version}.dmg`; `extendInfo`: `LSUIElement: true` (menu-bar app, no Dock icon), `NSBluetoothAlwaysUsageDescription: "XRPCode uses Bluetooth to connect to your XRP robots."`, `NSLocalNetworkUsageDescription: "XRPCode connects to XRP robots on your local network."`.
-- `.github/workflows/app-release.yml`: on a tag `app-v*`, builds on `windows-latest` and `macos-latest`: `pnpm install`, `pnpm test --project app`, `pnpm --filter @xrpcode/app dist --publish never`; uploads the installer and dmg to the GitHub release for that tag, plus copies under fixed names `XRPCode-Setup.exe` and `XRPCode.dmg` (so the website can link to the latest release without an API call). Only app releases are published as GitHub releases, so "latest" is always the newest app.
+- `appId: edu.cornell.cuprobotics.xrpcode`, `productName: xrpVibe`, `protocols: [{name: xrpVibe, schemes: [xrpcode]}]` (the `appId` and the `xrpcode://` scheme are unchanged so installs upgrade in place), `asarUnpack: ["**/*.node", "node_modules/@anthropic-ai/claude-agent-sdk/**"]` (native modules of `serialport` and `@stoprocent/noble`, rebuilt for Electron by electron-builder; the Claude Agent SDK's bundled CLI, which Agent runs as a child process).
+- Windows: target `nsis` with `oneClick: true`, `perMachine: false` (per-user, no admin), `runAfterFinish: true`, Start-menu entry; `artifactName: xrpVibe-Setup-${version}.exe`.
+- macOS: target `dmg`, arch `universal` (if merging the native modules fails, build `arm64` only and record an issue for Intel Macs); `artifactName: xrpVibe-${version}.dmg`; `extendInfo`: `LSUIElement: true` (menu-bar app, no Dock icon), `NSBluetoothAlwaysUsageDescription: "xrpVibe uses Bluetooth to connect to your XRP robots."`, `NSLocalNetworkUsageDescription: "xrpVibe connects to XRP robots on your local network."`.
+- `.github/workflows/app-release.yml`: on a tag `app-v*`, builds on `windows-latest` and `macos-latest`: `pnpm install`, `pnpm test --project app`, `pnpm --filter @xrpcode/app dist --publish never`; uploads the installer and dmg to the GitHub release for that tag, plus copies under fixed names `xrpVibe-Setup.exe` and `xrpVibe.dmg` (so the website can link to the latest release without an API call). Only app releases are published as GitHub releases, so "latest" is always the newest app.
 
 ### Download links (`web/vercel.json` redirects)
 
-- `{ "source": "/download/windows", "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/XRPCode-Setup.exe", "permanent": false }` and `{ "source": "/download/macos", "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/XRPCode.dmg", "permanent": false }` (`302`; GitHub redirects to the newest release's asset). Before the first release, GitHub answers 404; the AppGate also links to the releases page as a fallback ("All releases").
+- `{ "source": "/download/windows", "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/xrpVibe-Setup.exe", "permanent": false }` and `{ "source": "/download/macos", "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/xrpVibe.dmg", "permanent": false }` (`302`; GitHub redirects to the newest release's asset). Before the first release, GitHub answers 404; the AppGate and the Download page also link to the releases page as a fallback ("All releases").
 - Any other `/download/<x>` reaches the SPA fallback → not-found.
 
 ## Tests
@@ -161,6 +163,7 @@ The Electron main process; there are no `BrowserWindow`s.
 
 ### tests/app/shell/main.test.ts (`electron` mocked)
 
+- `userData` is pinned to `<appData>/XRPCode` (`app.setPath`) before anything else, so data from before the xrpVibe rename is kept.
 - When the single-instance lock fails, the app quits without starting the server. `second-instance` without a URL opens the website; with `xrpcode://open` it does not. `EADDRINUSE` shows the error box and exits with 1. First run opens the website; a later run does not. `setLoginItemSettings` follows `settings.autostart` when packaged.
 
 ### tests/web/download.test.ts

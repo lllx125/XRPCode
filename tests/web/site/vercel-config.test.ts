@@ -14,7 +14,7 @@ describe("vercel.json", () => {
 
   it("redirects /download/windows with a 302 (permanent: false); /download/linux matches nothing", () => {
     const m = matchVercelRule(config.redirects, "/download/windows");
-    expect(m?.rule.destination).toBe("https://github.com/lllx125/XRPCode/releases/latest/download/XRPCode-Setup.exe");
+    expect(m?.rule.destination).toBe("https://github.com/lllx125/XRPCode/releases/latest/download/xrpVibe-Setup.exe");
     expect(m?.rule.permanent).toBe(false);
     expect(matchVercelRule(config.redirects, "/download/linux")).toBeNull();
   });

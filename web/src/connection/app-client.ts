@@ -1,5 +1,5 @@
 /**
- * Everything the website says to the local XRPCode app (see
+ * Everything the website says to the local xrpVibe app (see
  * `specs/connection.md` -> "app-client.ts"). Coding Panel's `WorkspaceClient`
  * and Agent's `AgentClient` use `appRequest` / `appSocket` too, so errors and
  * reconnects behave the same everywhere.
@@ -57,7 +57,7 @@ export async function appRequest<T>(path: string, init: AppRequestInit = {}): Pr
   try {
     res = await fetch(APP_BASE_URL + path, { method: init.method ?? "GET", headers, body, signal: controller.signal });
   } catch {
-    throw new RobotError("app_unreachable", "The XRPCode app is not reachable");
+    throw new RobotError("app_unreachable", "The xrpVibe app is not reachable");
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -70,7 +70,7 @@ export async function appRequest<T>(path: string, init: AppRequestInit = {}): Pr
       /* not JSON */
     }
     if (parsed && typeof parsed.code === "string") throw robotErrorFromJson({ code: parsed.code, message: parsed.message });
-    throw new RobotError("app_error", `The XRPCode app answered HTTP ${res.status}`);
+    throw new RobotError("app_error", `The xrpVibe app answered HTTP ${res.status}`);
   }
   if (res.status === 204) return undefined as T;
   const type = res.headers.get("content-type") ?? "";

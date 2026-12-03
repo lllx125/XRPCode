@@ -1,5 +1,6 @@
 // Electron main process. There are no windows: the app is a background service
 // with a tray icon; the website is the UI.
+import { join } from "node:path";
 import { app, dialog, shell } from "electron";
 import { WEBSITE_ORIGIN, PORT, createServer, type AppServer } from "./server.js";
 import { loadSettings, saveSettings } from "./settings.js";
@@ -12,6 +13,10 @@ const URL_SCHEME = "xrpcode";
 const isSchemeStart = (args: string[]) => args.some((a) => a.startsWith(`${URL_SCHEME}://`));
 
 async function main(): Promise<void> {
+  // 0. Keep the data folder from before the rename to xrpVibe (settings, robots, chats,
+  //    folder links). Electron derives `userData` from the product name, so pin it.
+  app.setPath("userData", join(app.getPath("appData"), "XRPCode"));
+
   // 1. Only one instance; a second start just pokes the first one.
   if (!app.requestSingleInstanceLock()) {
     app.quit();
@@ -45,9 +50,9 @@ async function main(): Promise<void> {
     await server.start();
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") {
-      dialog.showErrorBox("XRPCode", `Port ${PORT} is used by another program.`);
+      dialog.showErrorBox("xrpVibe", `Port ${PORT} is used by another program.`);
     } else {
-      dialog.showErrorBox("XRPCode", `XRPCode could not start: ${(e as Error).message}`);
+      dialog.showErrorBox("xrpVibe", `xrpVibe could not start: ${(e as Error).message}`);
     }
     app.exit(1);
     return;

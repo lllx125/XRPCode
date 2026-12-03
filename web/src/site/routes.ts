@@ -23,6 +23,19 @@ export const SUBPAGES: Subpage[] = [
 
 export const DEFAULT_SUBPAGE: SubpageId = "code";
 
+/** A phone: portrait (narrow) or landscape (touch screen with little height). */
+export const PHONE_QUERY = "(max-width: 639px), (pointer: coarse) and (max-height: 500px)";
+
+/** True on a phone (see `PHONE_QUERY`); false where `matchMedia` is unavailable. */
+export function isPhone(): boolean {
+  return typeof window !== "undefined" && !!window.matchMedia?.(PHONE_QUERY).matches;
+}
+
+/** Subpage a robot opens on: Control on a phone (phones drive, they don't code), else Code. */
+export function defaultSubpage(): SubpageId {
+  return isPhone() ? "control" : DEFAULT_SUBPAGE;
+}
+
 /**
  * First URL segments that belong to the site, not to a robot. A robot whose bare name
  * equals one of these is still reachable by its full slug (`name-shortid`).

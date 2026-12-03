@@ -1,24 +1,32 @@
-import { AppGate } from "@/components/connection/AppGate";
+import { Navigate } from "react-router";
 import { AgentChat } from "@/agent/AgentChat";
 import { useConnection } from "@/connection/react";
 import { useTranslation } from "@/site/i18n";
+import { isPhone } from "@/site/routes";
 import { useCurrentRobot } from "@/site/RobotContext";
 
-/** The agent runs only in the local app; in the browser show the download/launch actions. */
+/**
+ * The agent runs only in the xrpVibe app. In the browser, phones get a "use a laptop"
+ * message (phones only drive and run programs); laptops go to the Download page.
+ */
 export default function Agent() {
   const robot = useCurrentRobot();
-  const { mode } = useConnection();
+  const { mode, env } = useConnection();
   const { t } = useTranslation();
-  if (mode !== "app") {
+  if (mode === "app") return <AgentChat robot={robot} />;
+  if (env?.mobile || isPhone()) {
     return (
       <div className="mx-auto max-w-xl p-6">
         <div className="card p-6">
-        <p className="mb-4 text-lg text-fg">{t("xrpcode.robot.agentNeedsApp")}</p>
-        {/* AppGate shows download / launch / skip; its child is what "skip" reveals. */}
-        <AppGate>{null}</AppGate>
+          <p className="text-lg text-fg">
+            {t(
+              "xrpcode.robot.agentOnLaptop",
+              "The agent works on a laptop. Open XRPCode on a laptop with the xrpVibe app to chat with your coding agent.",
+            )}
+          </p>
         </div>
       </div>
     );
   }
-  return <AgentChat robot={robot} />;
+  return <Navigate to="/download" replace />;
 }

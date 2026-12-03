@@ -6,7 +6,7 @@
       "twin": "Robot",
       "agent": "Agent",
       "connection": "Connection",
-      "needsApp": "Needs the XRPCode app"
+      "needsApp": "Needs the xrpVibe app"
     },
     "topbar": {
       "stop": "Stop",
@@ -36,7 +36,6 @@
       "expand": "Show options",
       "collapse": "Hide options",
       "pickerTitle": "Several robots match this address",
-      "agentNeedsApp": "The agent needs the XRPCode app",
       "notFound": "Page not found",
       "notFoundText": "There is nothing at this address. Docs index for assistants: /llms.txt",
       "goHome": "Back to home"

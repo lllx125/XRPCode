@@ -187,7 +187,7 @@ describe("AppUpdateBanner", () => {
   it("an app older than MIN_APP_VERSION gets a required banner without a close button", () => {
     conn = base({ mode: "app", app: { version: "0.0.1", clientId: "c", update: null } });
     render(<AppUpdateBanner />);
-    expect(screen.getByRole("alert").textContent).toContain("needs XRPCode app");
+    expect(screen.getByRole("alert").textContent).toContain("needs xrpVibe app");
     expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
     expect(screen.getByRole("link", { name: "Download" }).getAttribute("href")).toContain("/releases");
   });

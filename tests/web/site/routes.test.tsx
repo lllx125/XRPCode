@@ -25,7 +25,7 @@ vi.mock("@/vendor/xrpweb/locales/es/blockly.json", () => ({ default: {} }));
 
 import routeConfig from "../../../web/src/app/routes";
 import { useRobot } from "./mock-modules";
-import { DEFAULT_SUBPAGE, SUBPAGES, subpageHref } from "../../../web/src/site/routes";
+import { DEFAULT_SUBPAGE, PHONE_QUERY, SUBPAGES, defaultSubpage, subpageHref } from "../../../web/src/site/routes";
 import { ThemeProvider } from "../../../web/src/site/theme";
 
 describe("site routes helpers", () => {
@@ -72,6 +72,22 @@ async function renderAt(path: string) {
     </ThemeProvider>,
   );
 }
+
+describe("defaultSubpage", () => {
+  it("is Control on a phone and Code otherwise", () => {
+    const original = window.matchMedia;
+    // A phone: the query matches.
+    window.matchMedia = ((q: string) => ({ matches: q === PHONE_QUERY })) as never;
+    expect(defaultSubpage()).toBe("control");
+    // A laptop: nothing matches.
+    window.matchMedia = (() => ({ matches: false })) as never;
+    expect(defaultSubpage()).toBe("code");
+    // No matchMedia at all (old browsers, some test setups).
+    window.matchMedia = undefined as never;
+    expect(defaultSubpage()).toBe("code");
+    window.matchMedia = original;
+  });
+});
 
 describe("route table", () => {
   it("sends /docs/x to Doc's route, not :slug", async () => {

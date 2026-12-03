@@ -40,7 +40,7 @@ function RobotPageLayout() {
       <ControlBridge robot={current}>
         {/* Same full-height column as the site's robot shell (specs/site.md). */}
         <div className="flex h-dvh flex-col">
-          <TopBar robot={current} subpageIds={["control", "connection"]} basePath="" />
+          <TopBar robot={current} subpageIds={["control", "connection"]} basePath="" showDownload={false} />
           <UpdatePrompt />
           <div className="min-h-0 flex-1 overflow-auto pb-16 sm:pb-0">
             <Outlet />

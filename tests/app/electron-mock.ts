@@ -16,6 +16,7 @@ export const app = {
   quit: vi.fn(),
   exit: vi.fn(),
   getPath: vi.fn((name: string) => `/tmp/electron-mock/${name}`),
+  setPath: vi.fn(),
   on: vi.fn((event: string, cb: Handler) => {
     handlers.set(event, [...(handlers.get(event) ?? []), cb]);
     return app;

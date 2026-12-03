@@ -1,5 +1,5 @@
 appId: edu.cornell.cuprobotics.xrpcode
-productName: XRPCode
+productName: xrpVibe
 # App / installer icon (the brand icon, see specs/site.md -> "Brand icon").
 icon: assets/icon-512.png
 directories:
@@ -15,12 +15,12 @@ asarUnpack:
   - node_modules/@anthropic-ai/claude-agent-sdk/**
 # Registers xrpcode:// (Windows registry entry / macOS Info.plist).
 protocols:
-  - name: XRPCode
+  - name: xrpVibe
     schemes:
       - xrpcode
 win:
   target: nsis
-  artifactName: XRPCode-Setup-${version}.exe
+  artifactName: xrpVibe-Setup-${version}.exe
 nsis:
   oneClick: true
   perMachine: false # per-user install, no admin rights
@@ -30,8 +30,8 @@ mac:
   target:
     - target: dmg
       arch: universal
-  artifactName: XRPCode-${version}.dmg
+  artifactName: xrpVibe-${version}.dmg
   extendInfo:
     LSUIElement: true # menu-bar app, no Dock icon
-    NSBluetoothAlwaysUsageDescription: XRPCode uses Bluetooth to connect to your XRP robots.
-    NSLocalNetworkUsageDescription: XRPCode connects to XRP robots on your local network.
+    NSBluetoothAlwaysUsageDescription: xrpVibe uses Bluetooth to connect to your XRP robots.
+    NSLocalNetworkUsageDescription: xrpVibe connects to XRP robots on your local network.

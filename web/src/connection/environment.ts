@@ -12,7 +12,7 @@ export interface Environment {
   webBluetooth: boolean;
   /** True when this page was served by the robot itself (`http://<robot>/`). */
   onRobotPage: boolean;
-  /** True when the XRPCode desktop app can be used from this device. */
+  /** True when the xrpVibe desktop app can be used from this device. */
   appSupported: boolean;
 }
 

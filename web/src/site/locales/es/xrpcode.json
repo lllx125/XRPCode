@@ -6,7 +6,7 @@
       "twin": "Robot",
       "agent": "Agente",
       "connection": "Conexión",
-      "needsApp": "Necesita la aplicación XRPCode"
+      "needsApp": "Necesita la aplicación xrpVibe"
     },
     "topbar": {
       "stop": "Detener",
@@ -36,7 +36,6 @@
       "expand": "Mostrar opciones",
       "collapse": "Ocultar opciones",
       "pickerTitle": "Varios robots coinciden con esta dirección",
-      "agentNeedsApp": "El agente necesita la aplicación XRPCode",
       "notFound": "Página no encontrada",
       "notFoundText": "No hay nada en esta dirección. Índice de documentos para asistentes: /llms.txt",
       "goHome": "Volver al inicio"

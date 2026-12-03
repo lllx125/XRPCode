@@ -51,6 +51,15 @@ beforeEach(() => {
 });
 
 describe("TopBar", () => {
+  it("links to the Download page in browser mode only", async () => {
+    const { unmount } = renderBar(robot(false));
+    expect(await screen.findByRole("link", { name: /Get xrpVibe/ })).toHaveAttribute("href", "/download");
+    unmount();
+    renderBar(robot(false), "/alice-0c85e/twin", true);
+    await screen.findByRole("link", { name: "Robot" });
+    expect(screen.queryByRole("link", { name: /Get xrpVibe/ })).toBeNull();
+  });
+
   it("highlights the current subpage link", async () => {
     renderBar(robot(false));
     const twin = await screen.findByRole("link", { name: "Robot" });
