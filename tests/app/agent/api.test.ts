@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentEvent, Chat } from "@xrpcode/core";
 
 // esbuild bundles instructions.md as text; Vitest cannot load it, so stand in for it.
-vi.mock("../../../app/src/agent/instructions.md", () => ({ default: "Robot {name} {slug} {model}. Skip {systemPaths}." }));
+vi.mock("../../../app/src/agent/instructions.md", () => ({ default: "Robot {name} {slug} {model}. Skip {systemPaths}. Root {syncRoot}." }));
 
 import { errorHandler } from "../../../app/src/errors";
 import { agentRoutes } from "../../../app/src/agent/api";
@@ -60,7 +60,11 @@ beforeEach(async () => {
   const approvals = new ApprovalBroker(store);
   const summary = { id: ROBOT, shortId: "a1b2c", name: "alice", model: "XRP", transports: {}, best: null, connection: null, running: null, lastSeen: 1 };
   const manager = { summaries: () => [summary], session: () => null, onSession: () => () => undefined };
-  const workspaces = { path: async () => "/tmp/ws/alice", workspace: async () => ({}) as never };
+  const workspaces = {
+    path: async () => "/tmp/ws/alice",
+    syncDir: async () => "/tmp/ws/alice",
+    info: async () => ({ path: "/tmp/ws/alice", syncRoot: "." }),
+    workspace: async () => ({}) as never };
   const providers = { codex, claude } as never;
   const bridge = new AgentBridge(store, providers, approvals, workspaces, manager);
   const integrations = new Integrations({ codexPath: () => null, find: async () => null });
@@ -114,12 +118,14 @@ describe("agent routes", () => {
   it("a message starts the provider chat in the workspace and stores the history", async () => {
     const chat = await newChat();
     expect((await post(`/chats/${chat.id}/messages`, { text: "hello" })).statusCode).toBe(202);
-    await settle();
+    // Wait for the whole turn (a fixed delay is too short on a loaded test run).
+    await vi.waitFor(async () => {
+      const detail = (await get(`/chats/${chat.id}`)).json();
+      expect(detail.events.map((e: AgentEvent) => e.type)).toEqual(["user", "assistant", "turn_end"]);
+      expect(detail.chat.providerSession).toBe("sess-codex");
+    });
     expect(codex.started[0]).toMatchObject({ cwd: "/tmp/ws/alice", mcpUrl: expect.stringContaining(`/mcp?chat=${chat.id}`) });
     expect(codex.started[0].instructions).toContain("alice");
-    const detail = (await get(`/chats/${chat.id}`)).json();
-    expect(detail.events.map((e: AgentEvent) => e.type)).toEqual(["user", "assistant", "turn_end"]);
-    expect(detail.chat.providerSession).toBe("sess-codex");
   });
 
   it("a second message while a turn runs is 409", async () => {
@@ -130,8 +136,14 @@ describe("agent routes", () => {
     expect(second.statusCode).toBe(409);
     expect(second.json().code).toBe("turn_running");
     expect((await post(`/chats/${chat.id}/interrupt`)).statusCode).toBe(204);
-    await settle();
-    expect((await post(`/chats/${chat.id}/messages`, { text: "three" })).statusCode).toBe(202);
+    // The turn ends asynchronously after the interrupt (history writes first); under a
+    // loaded test run that can take longer than one `settle()`, so wait up to 2 s.
+    let third = 409;
+    for (let i = 0; i < 100 && third === 409; i++) {
+      await settle();
+      third = (await post(`/chats/${chat.id}/messages`, { text: "three" })).statusCode;
+    }
+    expect(third).toBe(202);
   });
 
   it("approval decisions reach the provider that asked", async () => {
@@ -171,8 +183,9 @@ describe("agent routes", () => {
 
 describe("buildInstructions", () => {
   it("fills the template variables", () => {
-    const text = buildInstructions({ name: "alice", slug: "alice-a1b2c", model: "XRP" });
+    const text = buildInstructions({ name: "alice", slug: "alice-a1b2c", model: "XRP", syncRoot: "robot" });
     expect(text).toContain("Robot alice alice-a1b2c XRP.");
+    expect(text).toContain("Root robot.");
     expect(text).not.toContain("{");
   });
 });

@@ -7,7 +7,7 @@ import pino from "pino";
 import pkg from "../package.json";
 import { APP_NAME, HOST, PORT } from "./constants.js";
 import { errorHandler } from "./errors.js";
-import { logDir, workspacesDir } from "./paths.js";
+import { dataDir, logDir, workspacesDir } from "./paths.js";
 import { securityHook } from "./security.js";
 import type { Settings } from "./settings.js";
 import * as updates from "./updates.js";
@@ -45,6 +45,17 @@ export interface ServerModules {
   workspaceRoutes(workspaces: WorkspacesLike): FastifyPluginAsync;
 }
 
+/**
+ * The OS folder chooser (Electron `dialog`), used by the Coding Panel's "Choose..." button.
+ * The app has no window, so it is brought to the front first; resolves to `null` when cancelled.
+ */
+async function electronPickFolder(): Promise<string | null> {
+  const { app, dialog } = await import("electron");
+  app.focus({ steal: true });
+  const r = await dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory"] });
+  return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0];
+}
+
 /** Loads the real modules lazily (they are written by other modules' owners). */
 async function defaultModules(): Promise<ServerModules> {
   const [conn, api, setup, ws, agent] = await Promise.all([
@@ -63,11 +74,11 @@ async function defaultModules(): Promise<ServerModules> {
         discovery as InstanceType<typeof conn.Discovery>,
         clientId,
       ),
-    createWorkspaces: (manager, root) => new ws.WorkspaceManager(manager as InstanceType<typeof conn.ConnectionManager>, root),
+    createWorkspaces: (manager, root) => new ws.WorkspaceManager(manager as InstanceType<typeof conn.ConnectionManager>, root, dataDir()),
     createAgent: (deps) => agent.createAgent(deps),
     connectionRoutes: (m) => api.connectionRoutes(m as InstanceType<typeof conn.ConnectionManager>),
     setupRoutes: () => setup.setupRoutes(),
-    workspaceRoutes: (w) => wsApi.workspaceRoutes(w as InstanceType<typeof ws.WorkspaceManager>),
+    workspaceRoutes: (w) => wsApi.workspaceRoutes(w as InstanceType<typeof ws.WorkspaceManager>, { pickFolder: electronPickFolder }),
   };
   return real;
 }

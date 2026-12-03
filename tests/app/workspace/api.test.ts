@@ -14,19 +14,22 @@ const ID = "bd545c596a4d500a";
 let app: FastifyInstance;
 let opened: string[];
 
-async function setup() {
+async function setup(withPicker = false) {
   const root = await tempDir();
   const conns = new FakeConnections();
   conns.robots = [{ id: ID, name: "alpha", shortId: "d500a" }];
   const robot = await makeRobot({ "/main.py": "print(1)\n" });
   conns.sessions.set(ID, robot.session);
-  const manager = new WorkspaceManager(conns, root);
+  const manager = new WorkspaceManager(conns, root, await tempDir());
   opened = [];
   app = Fastify();
   await app.register(websocket);
   app.setErrorHandler(errorHandler);
   app.addContentTypeParser("application/octet-stream", { parseAs: "buffer" }, (_r, body, done) => done(null, body));
-  await app.register(workspaceRoutes(manager, { openPath: async (p) => void opened.push(p) }), { prefix: "/api/workspace" });
+  await app.register(
+    workspaceRoutes(manager, { openPath: async (p) => void opened.push(p), pickFolder: withPicker ? async () => "/picked" : undefined }),
+    { prefix: "/api/workspace" },
+  );
   return { root, robot, manager };
 }
 
@@ -40,7 +43,7 @@ describe("workspace routes", () => {
   it("returns the documented shapes", async () => {
     const { root, manager } = await setup();
     const info = await app.inject({ url: url() });
-    expect(info.json()).toEqual({ path: join(root, "alpha-d500a"), robotConnected: true });
+    expect(info.json()).toEqual({ path: join(root, "alpha-d500a"), syncRoot: ".", isDefault: true, robotConnected: true, sharedWith: [] });
 
     const put = await app.inject({ method: "PUT", url: url("/file?path=lib/a.py"), headers: { "content-type": "application/octet-stream" }, payload: Buffer.from("abc") });
     expect(put.statusCode).toBe(204);
@@ -62,6 +65,24 @@ describe("workspace routes", () => {
     expect((await app.inject({ method: "DELETE", url: url("/file?path=d") })).statusCode).toBe(204);
     expect((await app.inject({ method: "POST", url: url("/open-folder") })).statusCode).toBe(204);
     expect(opened).toEqual([join(root, "alpha-d500a")]);
+    manager.close();
+  });
+
+  it("pick-folder, link and delete-on-robot", async () => {
+    const { manager } = await setup(true);
+    expect((await app.inject({ method: "POST", url: "/api/workspace/pick-folder" })).json()).toEqual({ path: "/picked" });
+    const repo = await tempDir();
+    const linked = await app.inject({ method: "POST", url: url("/link"), payload: { path: repo, syncRoot: "robot", create: false } });
+    expect(linked.json()).toMatchObject({ path: repo, syncRoot: "robot", isDefault: false });
+    expect((await app.inject({ method: "POST", url: url("/link"), payload: { path: join(repo, "nope") } })).statusCode).toBe(404);
+    const del = await app.inject({ method: "POST", url: url("/delete-on-robot"), payload: { paths: ["main.py"] } });
+    expect(del.json()).toEqual({ done: ["main.py"], conflicts: [], errors: {} });
+    manager.close();
+  });
+
+  it("pick-folder without a picker is 501", async () => {
+    const { manager } = await setup();
+    expect((await app.inject({ method: "POST", url: "/api/workspace/pick-folder" })).statusCode).toBe(501);
     manager.close();
   });
 

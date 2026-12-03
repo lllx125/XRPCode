@@ -5,12 +5,15 @@
  */
 import type { FastifyPluginAsync } from "fastify";
 import type { WebSocket } from "@fastify/websocket";
+import type { WorkspaceEvent } from "@xrpcode/core";
 import { HttpError } from "../errors.js";
 import type { WorkspaceManager } from "./manager.js";
 
 export interface WorkspaceRoutesOptions {
   /** Opens a folder in the OS file manager; default is Electron's `shell.openPath` (injected for tests). */
   openPath?: (path: string) => Promise<unknown>;
+  /** Shows the OS folder chooser; resolves to the chosen folder or `null` (injected by `main.ts`). */
+  pickFolder?: () => Promise<string | null>;
 }
 
 /** Electron's `shell.openPath`, loaded only when the route is used. */
@@ -31,9 +34,26 @@ export function workspaceRoutes(manager: WorkspaceManager, opts: WorkspaceRoutes
   return async (fastify) => {
     type P = { Params: { robotId: string } };
 
-    fastify.get<P>("/:robotId", async (req) => {
-      const ws = await manager.workspace(req.params.robotId);
-      return { path: ws.root, robotConnected: ws.robotConnected };
+    // Registered before `/:robotId/...` routes; a static segment wins over a parameter anyway.
+    fastify.post("/pick-folder", async () => {
+      if (!opts.pickFolder) throw new HttpError(501, "not_supported", "No folder chooser in this app");
+      return { path: await opts.pickFolder() };
+    });
+
+    fastify.get<P>("/:robotId", async (req) => manager.info(req.params.robotId));
+
+    fastify.post<P & { Body: { path?: string; syncRoot?: string; create?: boolean } }>("/:robotId/link", async (req) => {
+      const { path, syncRoot, create } = req.body ?? {};
+      if (typeof path !== "string") throw new HttpError(400, "bad_request", "path is required");
+      return manager.link(req.params.robotId, { folder: path, syncRoot, create: create === true });
+    });
+
+    fastify.post<P & { Body: { paths?: string[] } }>("/:robotId/delete-on-robot", async (req) => {
+      const paths = req.body?.paths;
+      if (!Array.isArray(paths) || paths.some((p) => typeof p !== "string")) {
+        throw new HttpError(400, "bad_request", "paths is required");
+      }
+      return (await manager.workspace(req.params.robotId)).deleteOnRobot(paths);
     });
 
     fastify.get<P>("/:robotId/files", async (req) => {
@@ -80,9 +100,9 @@ export function workspaceRoutes(manager: WorkspaceManager, opts: WorkspaceRoutes
       return ws.status(req.query.refresh === "1");
     });
 
-    fastify.post<P & { Body: { paths?: string[] } }>("/:robotId/pull", async (req) => {
+    fastify.post<P & { Body: { paths?: string[]; force?: boolean } }>("/:robotId/pull", async (req) => {
       const ws = await manager.workspace(req.params.robotId);
-      return ws.pull(req.body?.paths);
+      return ws.pull(req.body?.paths, req.body?.force === true);
     });
 
     fastify.post<P & { Body: { paths?: string[]; force?: boolean } }>("/:robotId/upload", async (req) => {
@@ -95,18 +115,30 @@ export function workspaceRoutes(manager: WorkspaceManager, opts: WorkspaceRoutes
       return reply.status(204).send();
     });
 
-    // The watcher runs only while this socket is open.
+    // The watcher runs only while this socket is open. When the robot is linked to
+    // another folder, a `linked` event is sent and the watcher moves to the new folder.
     fastify.get<P>("/:robotId/events", { websocket: true }, async (socket: WebSocket, req) => {
+      const robotId = req.params.robotId;
       let ws;
       try {
-        ws = await manager.workspace(req.params.robotId);
+        ws = await manager.workspace(robotId);
       } catch {
         socket.close(1008, "unknown_robot");
         return;
       }
-      const off = ws.watch((e) => {
+      const send = (e: WorkspaceEvent) => {
         if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(e));
+      };
+      let offWatch = ws.watch(send);
+      const offLinked = manager.onLinked(robotId, (info, next) => {
+        offWatch();
+        offWatch = next.watch(send);
+        send({ type: "linked", info });
       });
+      const off = () => {
+        offWatch();
+        offLinked();
+      };
       // The client may have left while the workspace was being resolved.
       if (socket.readyState !== socket.OPEN) off();
       else socket.on("close", off);

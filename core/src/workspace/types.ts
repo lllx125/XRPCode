@@ -62,7 +62,24 @@ export interface SyncResult {
   errors: Record<string, string>;
 }
 
+/**
+ * The project folder a robot is linked to (issue #31).
+ * The robot's `/` maps to `join(path, syncRoot)`, the "sync directory".
+ */
+export interface WorkspaceInfo {
+  /** Absolute path of the linked folder (typically a Git repository root). */
+  path: string;
+  /** POSIX path relative to `path` whose content is the robot's files; `"."` = the whole folder. */
+  syncRoot: string;
+  /** True when `path` is the default folder `workspacesDir()/<slug>` the app created. */
+  isDefault: boolean;
+  robotConnected: boolean;
+  /** Ids of the other robots linked to the same folder. */
+  sharedWith: string[];
+}
+
 /** Pushed by the app over the workspace WebSocket. */
 export type WorkspaceEvent =
   | { type: "changed"; paths: string[] }
-  | { type: "status"; files: FileStatus[] };
+  | { type: "status"; files: FileStatus[] }
+  | { type: "linked"; info: WorkspaceInfo };

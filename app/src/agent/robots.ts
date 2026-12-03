@@ -29,8 +29,12 @@ export interface WorkspacePort {
 /** What Agent needs from `WorkspaceManager`. */
 export interface WorkspacesPort {
   workspace(robotId: string): Promise<WorkspacePort>;
-  /** The workspace folder (created if missing). */
+  /** The linked project folder, i.e. the repo root (default folder created if missing). */
   path(robotId: string): Promise<string>;
+  /** The sync directory: `join(path, syncRoot)`, whose files are the robot's files. */
+  syncDir(robotId: string): Promise<string>;
+  /** The link: folder, sync root and whether other robots share it. */
+  info(robotId: string): Promise<{ path: string; syncRoot: string }>;
 }
 
 const ROBOT_ID = /^[0-9a-f]{16}$/;

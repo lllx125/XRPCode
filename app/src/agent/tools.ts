@@ -202,12 +202,13 @@ export class XrpTools {
         name: "workspace_status",
         kind: "read",
         description:
-          "The workspace folder (where you edit the robot's files) and the sync state of every file: synced, local_changed, robot_changed, conflict, local_only, robot_only. refresh=true scans the robot first.",
+          "The robot's linked project folder (`path`), its sync root (`syncRoot`, relative to `path`; only files under it are robot files) and the absolute sync directory (`syncDir`), plus the sync state of every file (paths relative to syncDir): synced, local_changed, robot_changed, conflict, local_only, robot_only. refresh=true scans the robot first.",
         input: { robot: robotArg, refresh: z.boolean().optional().describe("Scan the robot first (default false)") },
         handler: async (a) => {
           const id = resolveRobot(mgr, a.robot);
           const ws = await this.workspaces.workspace(id);
-          return { path: await this.workspaces.path(id), files: await ws.status(a.refresh ?? false) };
+          const info = await this.workspaces.info(id);
+          return { path: info.path, syncRoot: info.syncRoot, syncDir: await this.workspaces.syncDir(id), files: await ws.status(a.refresh ?? false) };
         },
       },
       {

@@ -2,9 +2,9 @@
 // editor tabs (Python or Blockly), console, File / View menus, Run / Stop and, in the
 // local app, the workspace sync toolbar.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Laptop, Play, Save, Square } from "lucide-react";
+import { FolderGit2, Laptop, Play, Save, Square } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
-import type { FileStatus } from "@xrpcode/core";
+import type { FileStatus, WorkspaceInfo } from "@xrpcode/core";
 import { useConnection } from "@/connection/react";
 import { PowerDialogs } from "@/robot-setup/PowerDialogs";
 import { useTranslation } from "@/site/i18n";
@@ -13,6 +13,8 @@ import { subpageHref } from "@/site/routes";
 import { pluginManagerFor } from "./blockly/plugins";
 import { pythonOnly } from "./blockly/setup";
 import { BackupDialog, RestoreDialog } from "./dialogs/BackupDialogs";
+import { LinkFolderDialog } from "./dialogs/LinkFolderDialog";
+import { SyncDialog } from "./dialogs/SyncDialog";
 import { DriversDialog } from "./dialogs/DriversDialog";
 import { ConfirmDialog, NewFileDialog, SaveAsDialog, UploadFilesDialog, ViewPythonDialog } from "./dialogs/FileDialogs";
 import { deleteDraft, isDraftStale, loadDraft, saveDraft } from "./drafts";
@@ -49,6 +51,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 type Dialog =
   | { kind: "newFile" | "upload" | "drivers" | "backup" | "restore" | "saveAs" | "viewPython" }
   | { kind: "conflict"; paths: string[] }
+  | { kind: "linkFolder" }
+  | { kind: "sync"; first: boolean }
   | { kind: "draft"; path: string; draftText: string; fileText: string };
 
 function usePhone(): boolean {
@@ -101,6 +105,7 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [statuses, setStatuses] = useState<Map<string, FileStatus>>(new Map());
+  const [info, setInfo] = useState<WorkspaceInfo | null>(null);
   const [running, setRunning] = useState(!!session?.running);
   const powerResolve = useRef<((ok: boolean) => void) | null>(null);
   const [power, setPower] = useState<"switch_off" | "battery_low" | null>(null);
@@ -174,8 +179,10 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
   useEffect(() => {
     if (!appMode || !robotId) return;
     void loadStatuses().catch(() => undefined);
+    void workspaceClient.info(robotId).then(setInfo, () => undefined);
     return workspaceClient.subscribe(robotId, (e) => {
-      if (e.type === "status") setStatuses(new Map(e.files.map((f) => [f.path.startsWith("/") ? f.path : "/" + f.path, f])));
+      if (e.type === "linked") onLinked(e.info);
+      else if (e.type === "status") setStatuses(new Map(e.files.map((f) => [f.path.startsWith("/") ? f.path : "/" + f.path, f])));
       else {
         // An agent changed files on disk: refresh the tree and reload clean tabs.
         setRefreshKey((k) => k + 1);
@@ -188,7 +195,19 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
         }
       }
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onLinked only uses stable setters and refs
   }, [appMode, robotId, robotKey, loadStatuses, store]);
+
+  /**
+   * The robot now points at another folder (this client linked it, or another window did):
+   * open tabs may not exist there, so close them all, refresh the tree and the statuses.
+   */
+  function onLinked(next: WorkspaceInfo) {
+    setInfo(next);
+    for (const tab of store().robots[robotKey]?.tabs ?? []) store().closeTab(robotKey, tab.path);
+    setRefreshKey((k) => k + 1);
+    void loadStatuses().catch(() => undefined);
+  }
 
   const summary = useMemo(() => {
     const all = [...statuses.values()];
@@ -344,17 +363,37 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
         {appMode && robotId && (
           <>
             <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+            {info && (
+              <button
+                className="btn btn-secondary btn-sm"
+                title={info.path}
+                data-testid="folder-chip"
+                onClick={() => setDialog({ kind: "linkFolder" })}
+              >
+                <FolderGit2 size={14} aria-hidden />
+                {baseName(info.path) || info.path}
+                {info.syncRoot !== "." && `/${info.syncRoot}`}
+                {info.sharedWith.length > 0 && (
+                  <span className="text-xs text-muted">
+                    {t("xrpcode.coding.sharedWith", "shared with {{n}} other robots", { n: info.sharedWith.length })}
+                  </span>
+                )}
+              </button>
+            )}
             <button className="btn btn-secondary btn-sm" onClick={() => void guarded(async () => (await workspaceClient.upload(robotId), loadStatuses(true)))}>
               {t("xrpcode.coding.uploadAll", "Upload all")}
             </button>
             <button className="btn btn-secondary btn-sm" onClick={() => void guarded(async () => (await workspaceClient.pull(robotId), setRefreshKey((k) => k + 1), loadStatuses(true)))}>
               {t("xrpcode.coding.pull", "Pull")}
             </button>
+            <button className="btn btn-secondary btn-sm" onClick={() => setDialog({ kind: "sync", first: false })}>
+              {t("xrpcode.coding.sync", "Sync…")}
+            </button>
             <button className="btn btn-secondary btn-sm" onClick={() => void guarded(() => workspaceClient.openFolder(robotId))}>
               {t("xrpcode.coding.openFolder", "Open folder")}
             </button>
             <span className="ml-2 text-xs text-muted" data-testid="sync-summary">
-              {t("xrpcode.coding.syncSummary", "{{up}} to upload, {{down}} to pull, {{c}} conflicts", { up: summary.toUpload, down: summary.toPull, c: summary.conflicts })}
+              {t("xrpcode.coding.syncSummary", "{{up}} to upload · {{down}} to pull · {{c}} conflicts", { up: summary.toUpload, down: summary.toPull, c: summary.conflicts })}
             </span>
           </>
         )}
@@ -458,6 +497,32 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
           onClose={() => setDialog(null)}
         />
         </Suspense>
+      )}
+      {dialog?.kind === "linkFolder" && robotId && (
+        <LinkFolderDialog
+          robotId={robotId}
+          slug={slug}
+          info={info}
+          onLinked={(next) => {
+            onLinked(next);
+            setDialog({ kind: "sync", first: true });
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "sync" && robotId && (
+        <SyncDialog
+          robotId={robotId}
+          session={session}
+          first={dialog.first}
+          onChanged={() => {
+            // Reload open tabs from the folder (pull may have changed them) and refresh the tree.
+            setRefreshKey((k) => k + 1);
+            for (const tab of store().robots[robotKey]?.tabs ?? []) if (!tab.dirty) void reloadFromSource(tab.path).catch(() => undefined);
+            void loadStatuses().catch(() => undefined);
+          }}
+          onClose={() => setDialog(null)}
+        />
       )}
       {dialog?.kind === "draft" && (
         <ConfirmDialog

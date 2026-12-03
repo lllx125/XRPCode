@@ -18,7 +18,7 @@ export interface SocketLike {
 const LOST_MEMORY_NOTE = "Earlier messages are shown above but the agent no longer remembers them";
 
 /** Fills the `{name}` style variables of `instructions.md`. */
-export function buildInstructions(info: { name: string; slug: string; model: string }): string {
+export function buildInstructions(info: { name: string; slug: string; model: string; syncRoot: string }): string {
   const vars: Record<string, string> = { ...info, systemPaths: SYSTEM_PATHS.join(", ") };
   return instructionsTemplate.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m);
 }
@@ -76,7 +76,8 @@ export class AgentBridge {
     const s = this.manager.summaries().find((r) => r.id === chat.robotId);
     const name = s?.name ?? "robot";
     const slug = s?.name && s.shortId ? formatSlug(s.name, s.shortId) : shortIdFromId(chat.robotId);
-    const instructions = buildInstructions({ name, slug, model: s?.model ?? "XRP" });
+    const { syncRoot } = await this.workspaces.info(chat.robotId);
+    const instructions = buildInstructions({ name, slug, model: s?.model ?? "XRP", syncRoot });
     const mcpUrl = `http://127.0.0.1:${PORT}/mcp?chat=${chat.id}`;
     const before = chat.providerSession;
     const session = await provider.startChat(chat, cwd, instructions, mcpUrl);

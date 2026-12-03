@@ -1,7 +1,8 @@
 /**
- * `.xrpcode/sync.json` of one workspace: the last-synced hash ("base") of each
- * file and what the last robot scan saw (see `specs/coding-panel.md` ->
- * "app/src/workspace/syncdb.ts").
+ * Sync state of one robot, stored at `dataDir()/sync/<robotId>.json` (never inside the
+ * user's folder): the last-synced hash ("base") of each file and what the last robot
+ * scan saw (see `specs/coding-panel.md` -> "app/src/workspace/syncdb.ts").
+ * The state belongs to one (folder, syncRoot) pair: bases from another folder mean nothing.
  */
 import { readJsonFile, writeJsonFile } from "../json-file.js";
 
@@ -21,8 +22,11 @@ export interface SyncEntry {
 }
 
 interface SyncFile {
-  version: 1;
+  version: 2;
   robotId: string;
+  /** The linked folder and sync root this state was computed for. */
+  folder: string;
+  syncRoot: string;
   files: Record<string, SyncEntry>;
   robotScannedAt: number | null;
 }
@@ -35,21 +39,34 @@ export class SyncDb {
   constructor(
     private readonly path: string,
     robotId: string,
+    private readonly folder: string,
+    private readonly syncRoot: string,
   ) {
     this.robotId = robotId;
   }
 
-  /** Reads the file; a missing or corrupt file (moved to `.bad` by `readJsonFile`) gives an empty db. */
+  /**
+   * Reads the file; a missing or corrupt file (moved to `.bad` by `readJsonFile`), an old
+   * version, or a state recorded for another folder / sync root gives an empty db.
+   */
   async load(): Promise<void> {
     const data = await readJsonFile<Partial<SyncFile> | null>(this.path, null);
-    if (!data || data.version !== 1 || typeof data.files !== "object" || data.files === null) return;
+    if (!data || data.version !== 2 || typeof data.files !== "object" || data.files === null) return;
+    if (data.folder !== this.folder || data.syncRoot !== this.syncRoot) return;
     this.robotId = data.robotId ?? this.robotId;
     this.files = data.files;
     this.robotScannedAt = data.robotScannedAt ?? null;
   }
 
   async save(): Promise<void> {
-    const out: SyncFile = { version: 1, robotId: this.robotId, files: this.files, robotScannedAt: this.robotScannedAt };
+    const out: SyncFile = {
+      version: 2,
+      robotId: this.robotId,
+      folder: this.folder,
+      syncRoot: this.syncRoot,
+      files: this.files,
+      robotScannedAt: this.robotScannedAt,
+    };
     await writeJsonFile(this.path, out);
   }
 

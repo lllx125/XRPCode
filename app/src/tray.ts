@@ -43,7 +43,7 @@ export function createTray(deps: TrayDeps): Tray {
         label: "Robots",
         submenu: robots.length ? robots.map((r) => ({ label: robotLabel(r), enabled: false })) : [{ label: "No robots found", enabled: false }],
       },
-      { label: "Open workspaces folder", click: () => void shell.openPath(workspacesDir()) },
+      { label: "Open projects folder", click: () => void shell.openPath(workspacesDir()) },
       {
         label: "Start at login",
         type: "checkbox",

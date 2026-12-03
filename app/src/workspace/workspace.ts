@@ -1,11 +1,13 @@
 /**
- * One robot's local workspace mirror (see `specs/coding-panel.md` ->
+ * One robot's view of its linked project folder (see `specs/coding-panel.md` ->
  * "app/src/workspace/workspace.ts").
  *
- * Paths in this class are workspace-relative with `/` separators (`lib/foo.py`);
- * the robot path of a file is the same string with a leading `/`.
- * The robot filesystem stays the source of truth: nothing is deleted on either
- * side, and a file edited on both sides is a conflict that needs a decision.
+ * The robot's `/` maps to the "sync directory" `join(folder, syncRoot)` (`root` below).
+ * Paths in this class are relative to that directory with `/` separators (`lib/foo.py`);
+ * the robot path of a file is the same string with a leading `/`. Paths matched by the
+ * `IgnoreRules` (dot files, `README.md`, `.xrpignore` patterns...) are not robot files.
+ * Nothing is deleted on either side automatically, and a file edited on both sides is a
+ * conflict that needs a decision.
  */
 import { createHash } from "node:crypto";
 import { watch as fsWatch, type FSWatcher } from "node:fs";
@@ -24,11 +26,9 @@ import {
 } from "@xrpcode/core";
 import { HttpError } from "../errors.js";
 import { writeFileAtomic } from "../json-file.js";
+import { IGNORE_FILE, IgnoreRules } from "./ignore.js";
 import { HASH_BATCH, parseLines, snippetHash, snippetWalk } from "./snippets.js";
 import { SyncDb } from "./syncdb.js";
-
-/** Folder (inside the workspace) with the app's own bookkeeping; never shown or synced. */
-export const META_DIR = ".xrpcode";
 /** A robot scan younger than this is trusted by `upload` (no re-hash of the robot file). */
 const FRESH_SCAN_MS = 5_000;
 /** `fs.watch` events are batched for this long into one `changed` event. */
@@ -36,15 +36,9 @@ const WATCH_BATCH_MS = 200;
 
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
-/** True for names the app never lists, syncs or reports (`.xrpcode/`, atomic-write `*.tmp`). */
-function isHidden(rel: string): boolean {
-  return rel === META_DIR || rel.startsWith(META_DIR + "/") || rel.endsWith(".tmp");
-}
-
 /**
  * Turns a client-supplied relative path into an absolute one below `root`.
- * Rejects `..` segments, absolute and drive paths and the `.xrpcode/` folder with
- * `HttpError(400, "invalid_path")`. `""` and `"."` mean the root itself.
+ * Rejects `..` segments and absolute and drive paths with `HttpError(400, "invalid_path")`. `""` and `"."` mean the root itself.
  */
 export function resolveInside(root: string, path: string): { abs: string; rel: string } {
   const bad = () => new HttpError(400, "invalid_path", `Invalid path: ${path}`);
@@ -53,7 +47,6 @@ export function resolveInside(root: string, path: string): { abs: string; rel: s
   const segments = path.split(/[\\/]+/).filter((s) => s !== "" && s !== ".");
   if (segments.includes("..")) throw bad();
   const rel = segments.join("/");
-  if (isHidden(rel)) throw bad();
   const abs = resolve(root, ...segments);
   // Defence in depth: the joined path must still be inside the root.
   if (abs !== resolve(root) && !abs.startsWith(resolve(root) + sep)) throw bad();
@@ -61,24 +54,42 @@ export function resolveInside(root: string, path: string): { abs: string; rel: s
 }
 
 export class Workspace {
+  /** The sync directory: `join(folder, syncRoot)`, the robot's `/`. */
+  readonly root: string;
   private readonly db: SyncDb;
+  /** Loaded by `init()`; until then nothing is ignored except the built-ins of an empty rule set. */
+  private rules: IgnoreRules;
   /** Local hash cache keyed by relative path, valid while `(mtimeMs, size)` is unchanged. */
   private readonly hashCache = new Map<string, { mtimeMs: number; size: number; hash: string }>();
   private readonly watchers = new Set<FSWatcher>();
 
+  /**
+   * @param folder    absolute path of the linked folder (the repo root)
+   * @param syncRoot  normalized POSIX path inside `folder` (`"."` = whole folder)
+   * @param dbPath    where this robot's sync state is stored (`dataDir()/sync/<robotId>.json`)
+   */
   constructor(
-    readonly root: string,
+    readonly folder: string,
+    readonly syncRoot: string,
     readonly robotId: string,
     private readonly getSession: () => RobotSession | null,
+    dbPath: string,
   ) {
-    this.db = new SyncDb(join(root, META_DIR, "sync.json"), robotId);
+    this.root = syncRoot === "." ? folder : join(folder, ...syncRoot.split("/"));
+    this.db = new SyncDb(dbPath, robotId, folder, syncRoot);
+    this.rules = new IgnoreRules(this.root);
   }
 
-  /** Creates the folder and `.xrpcode/sync.json` (so the folder is found by `robotId`) and loads the db. */
+  /** Creates the sync directory if missing, loads the sync state and the ignore rules. */
   async init(): Promise<void> {
     await mkdir(this.root, { recursive: true });
     await this.db.load();
-    await this.db.save();
+    this.rules = await IgnoreRules.load(this.root);
+  }
+
+  /** True when `rel` is not a robot file (ignore rules or a robot system path). */
+  private skipped(rel: string, isDir: boolean): boolean {
+    return this.rules.ignored(rel, isDir) || isSystemPath("/" + rel);
   }
 
   /** Stops every watcher. */
@@ -106,8 +117,8 @@ export class Workspace {
     }
     const out: DirEntry[] = [];
     for (const d of names) {
-      if (isHidden(rel ? `${rel}/${d.name}` : d.name)) continue;
       const isDir = d.isDirectory();
+      if (this.rules.ignored(rel ? `${rel}/${d.name}` : d.name, isDir)) continue;
       const size = isDir ? 0 : (await stat(join(abs, d.name))).size;
       out.push({ name: d.name, type: isDir ? "dir" : "file", size });
     }
@@ -194,7 +205,7 @@ export class Workspace {
     const session = this.requireSession();
     const walked = new Map<string, number>();
     for (const [p, size] of parseLines(await this.execOk(session, snippetWalk()))) {
-      if (p.startsWith("/")) walked.set(p.slice(1), Number(size));
+      if (p.startsWith("/") && !this.skipped(p.slice(1), false)) walked.set(p.slice(1), Number(size));
     }
     // Decide which files need a real hash.
     const toHash: string[] = [];
@@ -245,12 +256,12 @@ export class Workspace {
     return hash;
   }
 
-  /** Every syncable local file (relative paths): no `.xrpcode/`, `*.tmp` or robot system paths. */
+  /** Every syncable local file (relative paths): no ignored paths or robot system paths. */
   private async localFiles(dir = ""): Promise<string[]> {
     const out: string[] = [];
     for (const d of await readdir(join(this.root, ...(dir ? dir.split("/") : [])), { withFileTypes: true })) {
       const rel = dir ? `${dir}/${d.name}` : d.name;
-      if (isHidden(rel) || isSystemPath("/" + rel)) continue;
+      if (this.skipped(rel, d.isDirectory())) continue;
       if (d.isDirectory()) out.push(...(await this.localFiles(rel)));
       else if (d.isFile()) out.push(rel);
     }
@@ -265,7 +276,7 @@ export class Workspace {
     if (refresh) await this.scanRobot();
     const scanned = this.db.robotScannedAt !== null;
     const names = new Set(await this.localFiles());
-    for (const rel of this.db.paths()) if (!isSystemPath("/" + rel)) names.add(rel);
+    for (const rel of this.db.paths()) if (!this.skipped(rel, false)) names.add(rel);
     const out: FileStatus[] = [];
     for (const rel of [...names].sort()) {
       const entry = this.db.get(rel);
@@ -284,12 +295,13 @@ export class Workspace {
   }
 
   /**
-   * Copies robot files to the workspace. Without `paths`: every `robot_changed` /
-   * `robot_only` file; `conflict` files are listed in `conflicts` and left alone.
+   * Copies robot files to the folder. Without `paths`: every `robot_changed` /
+   * `robot_only` file; `conflict` files are listed in `conflicts` unless `force`
+   * (then they are pulled too: the Sync dialog's "Pull robot -> folder").
    * With `paths` (the user's explicit choice, e.g. "Use robot version") the named
-   * files are overwritten whatever their state.
+   * files are overwritten whatever their state. Ignored paths are never pulled.
    */
-  async pull(paths?: string[]): Promise<SyncResult> {
+  async pull(paths?: string[], force = false): Promise<SyncResult> {
     const session = this.requireSession();
     if (this.db.robotScannedAt === null) await this.scanRobot();
     const result: SyncResult = { done: [], conflicts: [], errors: {} };
@@ -300,10 +312,14 @@ export class Workspace {
       targets = [];
       for (const f of await this.status()) {
         if (f.state === "robot_changed" || f.state === "robot_only") targets.push(f.path);
-        else if (f.state === "conflict") result.conflicts.push(f.path);
+        else if (f.state === "conflict") (force ? targets : result.conflicts).push(f.path);
       }
     }
     for (const rel of targets) {
+      if (this.skipped(rel, false)) {
+        result.errors[rel] = "Ignored path (not a robot file)";
+        continue;
+      }
       try {
         const data = await session.readFile("/" + rel);
         await writeFileAtomic(join(this.root, ...rel.split("/")), data);
@@ -340,6 +356,10 @@ export class Workspace {
         .map((f) => f.path);
     }
     for (const rel of targets) {
+      if (this.skipped(rel, false)) {
+        result.errors[rel] = "Ignored path (not a robot file)";
+        continue;
+      }
       try {
         const abs = join(this.root, ...rel.split("/"));
         const local = await this.localHash(rel);
@@ -376,6 +396,41 @@ export class Workspace {
     return result;
   }
 
+  /**
+   * Deletes files on the robot, but only those whose state is `robot_only` (the user
+   * deleted them locally, e.g. by switching Git branches). Other paths land in `errors`.
+   * This is the only way the app deletes robot files, and only on an explicit request.
+   */
+  async deleteOnRobot(paths: string[]): Promise<SyncResult> {
+    const session = this.requireSession();
+    await this.scanRobot(); // never delete on stale information
+    const states = new Map((await this.status()).map((f) => [f.path, f.state]));
+    const result: SyncResult = { done: [], conflicts: [], errors: {} };
+    for (const p of paths) {
+      let rel: string;
+      try {
+        rel = resolveInside(this.root, p.replace(/^\/+/, "")).rel;
+      } catch {
+        result.errors[p] = "Invalid path";
+        continue;
+      }
+      if (states.get(rel) !== "robot_only") {
+        result.errors[rel] = "not robot_only";
+        continue;
+      }
+      try {
+        await session.remove("/" + rel);
+        this.db.forget(rel);
+        result.done.push(rel);
+      } catch (e) {
+        if (e instanceof RobotBusyError) throw e;
+        result.errors[rel] = (e as Error).message;
+      }
+    }
+    await this.db.save();
+    return result;
+  }
+
   /** The robot's current hash of `rel`: from a fresh scan, else one `snippetHash`. `null` = missing. */
   private async currentRobotHash(session: RobotSession, rel: string): Promise<string | null> {
     const scannedAt = this.db.robotScannedAt;
@@ -391,22 +446,31 @@ export class Workspace {
 
   /**
    * Reports local changes (made by an agent, an editor or the browser) as `changed`
-   * events: `fs.watch` events are batched for 200 ms; `.xrpcode/` and `*.tmp` are ignored.
+   * events: `fs.watch` events are batched for 200 ms; ignored paths are left out. A change
+   * to `.xrpignore` reloads the rules and is reported as `changed` with `[]` (everything
+   * may have appeared or disappeared).
    * Returns the function that stops watching.
    */
   watch(onEvent: (e: WorkspaceEvent) => void): () => void {
     const pending = new Set<string>();
     let timer: NodeJS.Timeout | null = null;
+    let rulesChanged = false;
     const watcher = fsWatch(this.root, { recursive: true }, (_type, name) => {
       if (!name) return;
       const rel = name.toString().split(sep).join("/");
-      if (isHidden(rel)) return;
-      pending.add(rel);
+      if (rel === IGNORE_FILE) rulesChanged = true;
+      // The watcher does not say whether `rel` is a directory; checking as a file is
+      // enough because a directory-only pattern also hides every file below it.
+      else if (this.rules.ignored(rel, false)) return;
+      else pending.add(rel);
       timer ??= setTimeout(() => {
         timer = null;
-        const paths = [...pending].sort();
+        const reload = rulesChanged;
+        rulesChanged = false;
+        const paths = reload ? [] : [...pending].sort();
         pending.clear();
-        onEvent({ type: "changed", paths });
+        if (reload) void this.rules.reload().then(() => onEvent({ type: "changed", paths }));
+        else onEvent({ type: "changed", paths });
       }, WATCH_BATCH_MS);
     });
     this.watchers.add(watcher);

@@ -1,11 +1,15 @@
 # Coding Panel
 
-The `/(slug)/code` subpage: file manager, Python editor (Monaco + Pyright, reused from XRPWeb), Blockly editor (XRPWeb's blocks, toolbox, plugins), drivers installer, ZIP backup/restore, console, and Run/Stop. In the local app it also keeps a **local workspace mirror** of each robot that agents can edit.
+The `/(slug)/code` subpage: file manager, Python editor (Monaco + Pyright, reused from XRPWeb), Blockly editor (XRPWeb's blocks, toolbox, plugins), drivers installer, ZIP backup/restore, console, and Run/Stop. In the local app, each robot is linked to a **local project folder** (typically a Git repository) that the user edits in any IDE or coding agent and syncs with the robot.
 
 Decisions (2026-11-20, issues #12 and #20):
 
 - The **robot filesystem is the source of truth** (as in the official IDE).
-- **App mode**: each robot also has a local workspace folder `~/XRPCode/<slug>/`. The editor edits the local copy; saving uploads that file when the robot is connected; **Upload all** / **Pull** sync explicitly, with hash checks that detect conflicts. Agents edit the same folder.
+- **App mode** (decision 2026-12-03, issue #31, replacing the per-robot mirror `~/XRPCode/<slug>/`): each robot is **linked to a project folder** chosen by the user, typically a Git repository managed with normal Git tools on the laptop. One folder can be linked to several robots (1 repo ↔ N robots); each robot keeps its own sync state. The editor edits the folder; saving uploads that file when the robot is connected; **Upload all** / **Pull** and the **Sync dialog** sync explicitly, with hash checks that detect conflicts. IDEs and coding agents edit the same folder (with the repo's own `AGENTS.md` / `CLAUDE.md`).
+  - A robot with no link gets a **default project folder** `workspacesDir()/<slug>/` on first use (created empty, so the initial pull overwrites nothing). Linking another folder **never syncs by itself**: the Sync dialog opens and the user chooses Upload all, Pull all, or per file.
+  - Only the **sync root** (the whole folder by default, or a subfolder such as `robot/`) maps to the robot's `/`; repo files such as `README.md`, `AGENTS.md`, tests or `.git/` are never uploaded (ignore rules below).
+  - Sync state lives in the app's data folder, not in the repo, so the repo stays clean.
+  - No Git on the robot (minimal robot rule) and no robot ↔ GitHub link: Git stays on the laptop. Deleting on the robot only happens through an explicit "Delete on robot". A 3-way text merge is not in v1 (conflicts: keep mine / use robot, with a diff).
 - **Browser mode** (no app): the editor edits robot files directly; unsaved edits are kept as drafts in IndexedDB.
 - **No coding on phones** (decision 2026-11-20, issue #23): the panel targets computers and tablets. It is not part of the phones' robot-page bundle; phones run existing programs from the Control Panel's file dropdown.
 - **Reuse XRPWeb** (`Open-STEM/XRPWeb`, GPL-3.0): the Monaco editor with the in-browser Pyright language server and its stub bundles, the Blockly 12 blocks / Python generators / toolbox / locales, the block plugin system, the drivers catalog. Files that work unchanged are vendored unchanged (only import paths are rewritten); files tied to XRPWeb's managers (`AppMgr`, `EditorMgr`, `CommandToXRPMgr`) are ported: their logic is kept, the glue is ours.
@@ -45,6 +49,8 @@ Website (`web/src/coding/`):
 - `web/src/coding/Console.tsx` (xterm.js console)
 - `web/src/coding/Splitter.tsx` (`Splitter` drag handle and `useStoredSize`, used by the layout)
 - `web/src/coding/ConflictDialog.tsx` (local vs robot diff)
+- `web/src/coding/dialogs/LinkFolderDialog.tsx` (choose or create the robot's project folder)
+- `web/src/coding/dialogs/SyncDialog.tsx` (per-file sync view with diffs)
 - `web/src/coding/run.ts` (`runFile`: power check, save all, upload, run)
 - `web/src/coding/xrpweb-url.ts` (`xrpwebAssetUrl`)
 - `web/scripts/vendor-xrpweb.mjs`
@@ -56,8 +62,10 @@ Shared (`core/src/workspace/`, part of `@xrpcode/core`):
 Local app (`app/src/workspace/`, TypeScript):
 
 - `app/src/workspace/snippets.ts` (robot walk and hash snippets)
-- `app/src/workspace/syncdb.ts` (`SyncDb`: `.xrpcode/sync.json`)
-- `app/src/workspace/workspace.ts` (`Workspace`: one robot's mirror)
+- `app/src/workspace/syncdb.ts` (`SyncDb`: one robot's sync state in the data folder)
+- `app/src/workspace/links.ts` (`LinkStore`: robot → project folder registry)
+- `app/src/workspace/ignore.ts` (`IgnoreRules`: built-in ignores and `.xrpignore`)
+- `app/src/workspace/workspace.ts` (`Workspace`: one robot's view of its linked folder)
 - `app/src/workspace/manager.ts` (`WorkspaceManager`)
 - `app/src/workspace/api.ts` (`workspaceRoutes`)
 - `app/src/workspace/index.ts` (re-exports `WorkspaceManager` and `Workspace` for the App shell's lazy import)
@@ -71,14 +79,14 @@ Tests: `tests/core/workspace/*.test.ts`, `tests/web/coding/*.test.ts(x)`, `tests
 - `boardIdFor(info)`, `checkPower(session)`, `<PowerDialogs>`, `firmwareLoaderUrl(path)` from Robot setup (`web/src/robot-setup/`).
 - `ConnectionManager.session(robotId)`, `ConnectionManager.addListener`, `ConnectionManager.onSession` and `ConnectionManager.summaries()` from Connection (app side, `app/src/connection/manager.ts`).
 - `CurrentRobot` from Site (`robot` prop), `useTheme()`, `i18n` (the i18next instance) and `useTranslation()` from Site (`web/src/site/i18n.ts`).
-- `workspacesDir()` (`app/src/paths.ts`), `readJsonFile`, `writeJsonFile`, `writeFileAtomic` (`app/src/json-file.ts`) and `HttpError` (`app/src/errors.ts`) from App shell.
+- `workspacesDir()`, `dataDir()` (`app/src/paths.ts`), `readJsonFile`, `writeJsonFile`, `writeFileAtomic` (`app/src/json-file.ts`) and `HttpError` (`app/src/errors.ts`) from App shell.
 - External (versions pinned to XRPWeb's lockfile): `monaco-editor` = `npm:@codingame/monaco-vscode-editor-api@11.1.2` and the `@codingame/monaco-vscode-*` 11.1.2 packages XRPWeb uses, `monaco-languageclient@9.1.0`, `@typefox/pyright-browser@1.1.299`, `blockly@12.3.0`, `@blockly/field-colour@6.0.4`, `jszip@3.10.1`, `@xterm/xterm`.
 
 ## Implementations
 
 ### Shared rules
 
-- Robot paths are absolute POSIX paths (`/main.py`, `/lib/foo.py`). Workspace paths are the same paths relative to the workspace root (`main.py`, `lib/foo.py`).
+- Robot paths are absolute POSIX paths (`/main.py`, `/lib/foo.py`). Workspace paths are the same paths relative to the **sync directory** (`join(folder, syncRoot)`) of the linked folder (`main.py`, `lib/foo.py`).
 - **System paths**: Connection's `SYSTEM_PATHS` / `isSystemPath` (`/lib/XRPLib`, `/lib/ble`, `/lib/phew`, `/lib/AgXRPLib`, `/lib/xrpcode` and everything below them, `/boot.py`; owned by the official library update and XRP local). They are not synced, shown read-only, and excluded from backups unless asked. Other files under `/lib/` (drivers, `/lib/plugins/plugins.json`) are normal files. Local files and folders whose name starts with `.` are never uploaded.
 - Text files are UTF-8. Files that are not valid UTF-8 open read-only with "Binary file (N bytes)" and can be exported, not edited.
 - Max editable file size: 256 KB (larger files: export only).
@@ -170,7 +178,8 @@ All operations work on a `FileSource`, so they behave the same on the robot and 
 ### web/src/coding/workspace-client.ts
 
 - `class WorkspaceClient`, all calls under `/api/workspace/{robotId}` through Connection's `appRequest` (so errors arrive as `RobotError` / `RobotBusyError`):
-  - `info(robotId) -> {path: string, robotConnected: boolean}`, `list/read/write/rename/remove/mkdir` (local files), `status(robotId, refresh = false) -> FileStatus[]`, `pull(robotId, paths?: string[]) -> SyncResult`, `upload(robotId, paths?: string[], force = false) -> SyncResult`, `openFolder(robotId)`.
+  - `info(robotId) -> WorkspaceInfo` (`{path, syncRoot, isDefault, robotConnected, sharedWith: string[]}`, from `core/src/workspace/types.ts`), `list/read/write/rename/remove/mkdir` (local files), `status(robotId, refresh = false) -> FileStatus[]`, `pull(robotId, paths?: string[], force = false) -> SyncResult`, `upload(robotId, paths?: string[], force = false) -> SyncResult`, `deleteOnRobot(robotId, paths: string[]) -> SyncResult`, `openFolder(robotId)`.
+  - `link(robotId, {path, syncRoot = ".", create = false}) -> WorkspaceInfo`; `pickFolder() -> string | null` (`POST /api/workspace/pick-folder`: the app's native folder chooser; `null` when cancelled).
   - `subscribe(robotId, cb: (e: WorkspaceEvent) => void): () => void`: `appSocket("/api/workspace/{robotId}/events")` (reconnects every 2 s), JSON-parsed.
   - `FileStatus`, `SyncResult`, `WorkspaceEvent` come from `core/src/workspace/types.ts`.
 
@@ -257,6 +266,18 @@ Replaces XRPWeb's Google Drive backup (user decision: no Drive).
 - Browser mode: `RobotFileSource.write(path, text)`; on success `markSaved` and `deleteDraft`.
 - App mode: `WorkspaceFileSource.write` (local), then if the robot is connected `upload(robotId, [path])`. A conflict opens `<ConflictDialog>`; the local save is kept either way.
 
+### App-mode toolbar, LinkFolderDialog, SyncDialog
+
+- Toolbar (app mode, robot id known): a **folder chip** showing the linked folder's base name (and `/<syncRoot>` when not `.`), title = full path, plus "shared with N other robots" when `sharedWith` is not empty; clicking it opens `<LinkFolderDialog>`. Next to it: **Upload**, **Pull**, **Sync…** (opens `<SyncDialog>`), **Open folder**, and the sync summary (`N to upload · M to pull · K conflicts`).
+- `<LinkFolderDialog robotId slug info onLinked(info) onClose>`:
+  - Shows the current folder. Fields: **Folder** (text input, absolute path) with **Choose…** (`pickFolder()`; fills the input), **Sync root** (text, default `.`; "Only this subfolder is copied to the robot"), and a checkbox **Create the folder if it does not exist**. A hint lists what is never uploaded (dot files and folders, `node_modules`, `__pycache__`, `venv`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE`, and `.xrpignore` patterns).
+  - **Link** → `link(robotId, …)`; errors (`not_found`, `not_a_directory`, `invalid_sync_root`) are shown in the dialog. On success calls `onLinked(info)`; the panel closes all tabs of this robot (their paths may not exist in the new folder), refreshes the tree, and opens `<SyncDialog first>`.
+- `<SyncDialog robotId session first? onClose onChanged>`:
+  - Loads `status(robotId, refresh = true)` when a session exists (else `status(robotId)`, states `unknown`, and a note "Connect the robot to compare"). Lists every file whose state is not `synced`, grouped by state with the same badges as the tree, each with a checkbox (all checked by default).
+  - `first` (right after linking): a banner "This folder and the robot differ. Choose which side wins:" with **Upload folder → robot** (`upload(robotId, undefined, true)`), **Pull robot → folder** (`pull(robotId, undefined, true)`), or review per file below.
+  - Actions on the checked files: **Upload** (`upload(robotId, paths, true)`; for `robot_only` files nothing happens), **Pull** (`pull(robotId, paths, true)`; for `local_only` files nothing happens), **Delete on robot** (only `robot_only` files; asks "Delete N files on the robot? This cannot be undone." first; `deleteOnRobot`). After each action the list reloads and `onChanged()` is called (the panel reloads open tabs from the source and refreshes the tree).
+  - Clicking a file name shows a read-only Monaco diff (local left, robot right; robot content via `session.readFile`, local via the workspace source; missing side = empty) under the list.
+
 ### web/src/coding/ConflictDialog.tsx
 
 - Shows local vs robot side by side with a Monaco diff editor (`monaco.editor.createDiffEditor`, read-only; robot content fetched with `session.readFile` only when the dialog opens). Actions: **Keep mine** (`upload(robotId, [path], force=true)`), **Use robot version** (`pull(robotId, [path])` and reload the tab), **Cancel**.
@@ -268,7 +289,8 @@ Replaces XRPWeb's Google Drive backup (user decision: no Drive).
   - `unknown`: `robot === undefined`. `synced`: local == robot (both present). `local_changed`: robot == base ≠ local. `robot_changed`: local == base ≠ robot. `conflict`: all three differ (or base missing and local ≠ robot). `local_only` / `robot_only`: missing on one side (deletions are not synced in v1, see below).
 - `interface FileStatus { path: string; state: SyncState; localSize: number | null; robotSize: number | null }`.
 - `interface SyncResult { done: string[]; conflicts: string[]; errors: Record<string, string> }`.
-- `type WorkspaceEvent = {type: "changed"; paths: string[]} | {type: "status"; files: FileStatus[]}`.
+- `type WorkspaceEvent = {type: "changed"; paths: string[]} | {type: "status"; files: FileStatus[]} | {type: "linked"; info: WorkspaceInfo}`.
+- `interface WorkspaceInfo { path: string; syncRoot: string; isDefault: boolean; robotConnected: boolean; sharedWith: string[] }` (`path`: absolute folder; `syncRoot`: POSIX relative path, `.` = whole folder; `isDefault`: the folder is the default `workspacesDir()/<slug>`; `sharedWith`: ids of the other robots linked to the same folder).
 
 ### app/src/workspace/snippets.ts
 
@@ -280,39 +302,60 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 
 ### app/src/workspace/syncdb.ts
 
-- `.xrpcode/sync.json` inside the workspace: `{"version": 1, "robotId": "<id>", "files": {"<path>": {"base": "<sha256>", "size": n, "robotHash": "<sha256>|null|\"size:<n>\"", "robotSize": n|null}}, "robotScannedAt": <unix ms>|null}`.
+- Stored at `dataDir()/sync/<robotId>.json` (never inside the user's folder): `{"version": 2, "robotId": "<id>", "folder": "<absolute path>", "syncRoot": "<rel>", "files": {"<path>": {"base": "<sha256>", "size": n, "robotHash": "<sha256>|null|\"size:<n>\"", "robotSize": n|null}}, "robotScannedAt": <unix ms>|null}`.
 - `robotHash` is `"size:<n>"` (matches no real hash) when the scan did not hash the file because its size alone proves it differs from the base and from the local copy.
-- `class SyncDb(path, robotId)`: `load()` (App shell's `readJsonFile`, fallback empty), `save()` (`writeJsonFile`), `setBase(path, sha, size)`, `setRobot(path, sha | null, size | null)`, `forget(path)`, `get(path)`, `paths()`.
+- `class SyncDb(path, robotId, folder, syncRoot)`: `load()` (App shell's `readJsonFile`, fallback empty; when the stored `folder` or `syncRoot` differs from the constructor's, or `version` is not 2, the state starts empty: bases from another folder mean nothing), `save()` (`writeJsonFile`), `setBase(path, sha, size)`, `setRobot(path, sha | null, size | null)`, `forget(path)`, `get(path)`, `paths()`.
+
+### app/src/workspace/ignore.ts
+
+- `class IgnoreRules`: decides which paths of the sync directory are not part of the robot's files. Ignored paths are not listed, not hashed, not uploaded and not pulled (a robot file matching a rule is also left alone).
+  - Built-in rules: any path segment starting with `.` (`.git/`, `.vscode/`, `.xrpignore`, `.DS_Store`), any segment named `node_modules`, `__pycache__`, `venv`, `env`; and at the top of the sync directory the files `README.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE`, `LICENSE.md`, `LICENSE.txt`. `*.tmp` files (atomic writes in progress) are ignored too.
+  - `.xrpignore` at the top of the sync directory, gitignore-lite: one pattern per line; empty lines and lines starting with `#` are skipped; a trailing `/` matches directories only; a pattern without `/` (other than a trailing one) matches a segment at any depth; a pattern with a `/` is relative to the sync directory (a leading `/` is dropped); `*` matches any characters except `/`, `?` one character, `**` any number of segments. No negation (`!` lines are skipped).
+  - `static async load(syncDir): Promise<IgnoreRules>`; `ignored(relPath: string, isDir: boolean): boolean` (a path is also ignored when one of its parent folders is); `reload()` is called by the watcher when `.xrpignore` changes.
+  - `SYSTEM_PATHS` are handled separately (never synced, as before).
+
+### app/src/workspace/links.ts
+
+- `dataDir()/workspaces.json`: `{"version": 1, "links": {"<robotId>": {"folder": "<absolute path>", "syncRoot": "<rel>", "isDefault": true|false}}}` (App shell's `readJsonFile` / `writeJsonFile`).
+- `class LinkStore(path)`: `load()`, `get(robotId) -> Link | null`, `set(robotId, link)` (saves), `robotsFor(folder) -> string[]` (ids linked to the same folder, compared after `path.resolve` and, on Windows/macOS, case-insensitively), `all()`.
+- `normalizeSyncRoot(rel: string): string`: trims, converts `\` to `/`, strips leading `./` and trailing `/`; empty → `.`; rejects absolute paths and `..` segments (`HttpError(400, "invalid_sync_root")`).
 
 ### app/src/workspace/workspace.ts
 
 - `class Workspace`
-  - `constructor(root: string, robotId: string, getSession: () => RobotSession | null)`; `init()` creates the folder and `.xrpcode/sync.json` (so the folder is found by `robotId`); `close()` stops watchers; `robotConnected` getter.
-  - Local file ops on `root` (`node:fs/promises`): `list(path) -> DirEntry[]`, `read(path) -> Uint8Array`, `write(path, data)` (App shell's `writeFileAtomic`), `rename`, `remove`, `mkdir`. Paths are validated with `resolveInside(root, path)`: no `..` segments, no absolute or drive paths, not under `.xrpcode/`; otherwise `HttpError(400, "invalid_path")`.
+  - `constructor(folder: string, syncRoot: string, robotId: string, getSession: () => RobotSession | null, dbPath: string)`; `root` = `join(folder, syncRoot)` (the sync directory); `init()` creates the sync directory if missing, loads `SyncDb` (at `dbPath`) and `IgnoreRules`; `close()` stops watchers; `robotConnected` getter; `folder` and `syncRoot` getters.
+  - Local file ops on `root` (`node:fs/promises`): `list(path) -> DirEntry[]` (ignored entries left out), `read(path) -> Uint8Array`, `write(path, data)` (App shell's `writeFileAtomic`), `rename`, `remove`, `mkdir`. Paths are validated with `resolveInside(root, path)`: no `..` segments, no absolute or drive paths; otherwise `HttpError(400, "invalid_path")`. Writing an ignored path is allowed (the user asked for it) but it is never synced.
   - `scanRobot(): Promise<void>`: one `snippetWalk` via `session.exec`, then `snippetHash` (20 paths per call) for the files whose robot size equals the base size or the local copy's size (those may already be identical), then stores the results in `SyncDb`. Throws `RobotBusyError` while a program runs (from the session). No session → `HttpError(409, "robot_not_connected")`.
   - `status(refresh = false): Promise<FileStatus[]>`: local SHA-256 hashes (`node:crypto`, cached by `(mtimeMs, size)`), robot data from the last scan, state from `syncState`; `refresh` calls `scanRobot()` first.
   - `pull(paths?: string[]): Promise<SyncResult>`: no `paths` = every file whose state is `robot_changed` or `robot_only` (never overwrites `local_changed` or `conflict` files; those are listed in `conflicts`). With explicit `paths` (the user's choice, e.g. the conflict dialog's "Use robot version") the files are overwritten whatever their state. Reads with `session.readFile`, writes locally, sets base.
   - `upload(paths?: string[], force = false): Promise<SyncResult>`: no `paths` = every `local_changed` / `local_only` file plus `conflict` files (which land in `conflicts` unless `force`). Before writing a file, re-hashes that one robot file (one `snippetHash`) unless the scan is < 5 s old; if it differs from base and `force` is false → `conflicts`. Writes with `session.writeFile` (atomic on the robot), creates parent folders with `mkdir`, sets base and robot hash.
-  - Deletions are not propagated in v1: deleting locally or on the robot makes the file `robot_only` / `local_only`; the UI offers "Delete on robot too" / "Delete locally too" explicitly from the file menu.
-  - `watch(onEvent: (e: WorkspaceEvent) => void): () => void`: `fs.watch(root, {recursive: true})` (native on Windows and macOS), changes batched for 200 ms into one `changed` event (paths relative to `root`, ignoring `.xrpcode/` and `*.tmp`), so files written by an agent appear in the browser at once.
-- First creation: when a workspace folder is created for a robot that has files, the app does an initial `pull()` the first time the robot is connected (all files are `robot_only`, so nothing local is overwritten).
+  - `pull(paths, force)` / `upload(paths, force)` with `force` and explicit `paths` overwrite whatever the state (used by the Sync dialog; `pull` without `force` keeps the old rule above for automatic pulls).
+  - Deletions are never propagated automatically: deleting locally (in an IDE or by switching Git branches) makes the file `robot_only`; `deleteOnRobot(paths: string[]): Promise<SyncResult>` removes only files whose state is `robot_only` (others go to `errors` with `"not robot_only"`), with `session.remove`, then forgets them in `SyncDb`.
+  - Status, scan, pull and upload skip ignored paths on both sides.
+  - `watch(onEvent: (e: WorkspaceEvent) => void): () => void`: `fs.watch(root, {recursive: true})` (native on Windows and macOS), changes batched for 200 ms into one `changed` event (paths relative to `root`, ignored paths left out; a change to `.xrpignore` reloads the rules and reports `changed` with `[]`), so files written by an agent appear in the browser at once.
+- First creation: when the **default** folder is created for a robot that has files, the app does an initial `pull()` the first time the robot is connected (all files are `robot_only`, so nothing local is overwritten). Linking a user-chosen folder never pulls or uploads by itself.
 
 ### app/src/workspace/manager.ts
 
 - `class WorkspaceManager`
-  - `constructor(connections: ConnectionManager, root: string)`.
-  - `workspace(robotId: string): Promise<Workspace>`: folder `root/<formatSlug(name, shortId)>`, found through `.xrpcode/sync.json`'s `robotId` (so a renamed robot keeps its folder; the folder is renamed to the new slug when no other folder has that name). Unknown robot → `HttpError(404, "unknown_robot")`.
-  - `connections.onSession(...)`: on the first connect of a robot with no workspace, creates the folder and schedules the initial pull.
-  - `path(robotId): Promise<string>`; `idle(): Promise<void>` resolves when the initial pulls started so far finished (tests).
+  - `constructor(connections: ConnectionManager, root: string, data: string = dataDir())` (`root` = parent of default folders, `workspacesDir()`; `data` holds `workspaces.json` and `sync/`).
+  - `workspace(robotId: string): Promise<Workspace>`: the linked folder from `LinkStore`. A robot with no link (unknown robots → `HttpError(404, "unknown_robot")`) gets the default folder `root/<formatSlug(name, shortId)>` (suffix `-2`, `-3`, … if a folder with that name exists and is linked to another robot or is not empty), stored with `isDefault: true`. Folders are never renamed or moved (a renamed robot keeps its folder).
+  - `link(robotId, {folder, syncRoot = ".", create = false}): Promise<WorkspaceInfo>`: `folder` must be absolute (`HttpError(400, "invalid_path")`); a missing folder → `HttpError(404, "not_found")` unless `create` (then `mkdir -p`); a file → `HttpError(400, "not_a_directory")`; `normalizeSyncRoot`. Closes the robot's current `Workspace`, deletes its old sync state file, stores the link (`isDefault: false`, or `true` when `folder` equals the robot's default folder), creates the new `Workspace` and broadcasts `{type: "linked", info}` to that robot's event subscribers. Nothing is synced.
+  - `info(robotId): Promise<WorkspaceInfo>`.
+  - `connections.onSession(...)`: on the first connect of a robot with no link, creates the default folder and schedules the initial pull.
+  - `path(robotId): Promise<string>` (the linked **folder**, i.e. the repo root, used as the agents' working directory); `syncDir(robotId): Promise<string>` (`join(folder, syncRoot)`); `idle(): Promise<void>` resolves when the initial pulls started so far finished (tests).
   - `close()`: stops every watcher (called by App shell's `stop()`).
 
 ### app/src/workspace/api.ts
 
-- `workspaceRoutes(manager: WorkspaceManager, opts?: {openPath?: (path) => Promise<unknown>}): FastifyPluginAsync`, registered at `/api/workspace`. Errors go through App shell's error handler (`409` busy, `404` unknown robot, `400` invalid path).
-  - `GET /:robotId` → `{path, robotConnected}`.
+- `workspaceRoutes(manager: WorkspaceManager, opts?: {openPath?: (path) => Promise<unknown>; pickFolder?: () => Promise<string | null>}): FastifyPluginAsync`, registered at `/api/workspace`. Errors go through App shell's error handler (`409` busy, `404` unknown robot, `400` invalid path).
+  - `GET /:robotId` → `WorkspaceInfo`.
+  - `POST /:robotId/link` `{path, syncRoot?, create?}` → `WorkspaceInfo`.
+  - `POST /pick-folder` → `{path: string | null}` through the injected `opts.pickFolder()` (App shell passes Electron's `dialog.showOpenDialog({properties: ["openDirectory", "createDirectory"]})`, brought to the front; `501 not_supported` when not injected).
+  - `POST /:robotId/delete-on-robot` `{paths}` → `SyncResult`.
   - `GET /:robotId/files?path=` → `DirEntry[]`; `GET /:robotId/file?path=` → `application/octet-stream`; `PUT /:robotId/file?path=` (raw body) → `204`; `DELETE /:robotId/file?path=` → `204`; `POST /:robotId/rename` `{src, dst}`; `POST /:robotId/mkdir` `{path}`.
   - `GET /:robotId/status?refresh=0|1` → `FileStatus[]`.
-  - `POST /:robotId/pull` `{paths?}` → `SyncResult`; `POST /:robotId/upload` `{paths?, force?}` → `SyncResult`.
+  - `POST /:robotId/pull` `{paths?, force?}` → `SyncResult`; `POST /:robotId/upload` `{paths?, force?}` → `SyncResult`.
   - `POST /:robotId/open-folder` → Electron `shell.openPath` (injected, so tests need no Electron).
   - `GET /:robotId/events` (WebSocket) → `WorkspaceEvent` JSON; the watcher runs only while at least one socket is open.
 
@@ -382,15 +425,35 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 - Initial pull copies all non-system robot files and none of the system paths (`/lib/XRPLib`, `/lib/ble`, `/lib/phew`, `/lib/xrpcode`, `/boot.py`).
 - `scanRobot` hashes only files whose size equals the base size (asserted from the paths in `fake.commands` for the hash snippet).
 - Local edit → `local_changed` → `upload()` writes it and the state becomes `synced`. Robot edit → `robot_changed` → `pull()`. Both edited → `conflict`; `upload()` refuses; `upload(undefined, true)` overwrites.
-- Path validation rejects `../x`, `/etc/passwd`, `C:\\x`, `.xrpcode/sync.json`.
+- Path validation rejects `../x`, `/etc/passwd`, `C:\\x`.
+- With `syncRoot: "robot"`: files outside `robot/` are not listed or uploaded; `robot/main.py` is the robot's `/main.py`.
+- Ignore rules: `README.md`, `AGENTS.md`, `.git/config`, `node_modules/x.js`, `src/__pycache__/a.pyc` and a `.xrpignore` pattern (`tests/`, `*.log`) are not listed, not in `status()` and not uploaded; a robot file `/notes.log` matching `*.log` is not pulled.
+- `deleteOnRobot(["/old.py"])` removes a `robot_only` file on the robot; a `local_changed` path lands in `errors` and stays.
+- `upload(paths, true)` / `pull(paths, true)` overwrite `conflict` files.
 - `scanRobot` while a program runs throws `RobotBusyError`.
 - Snippet output lines stay < 160 characters for paths up to 90 characters.
-- A file written directly to disk produces one `changed` event within 2 s; writes under `.xrpcode/` produce none.
+- A file written directly to disk produces one `changed` event within 2 s; writes under `.git/` produce none.
+- No file is written inside the folder except by file operations and pulls (no `.xrpcode/`); the sync state is at `<data>/sync/<robotId>.json`.
+
+### tests/app/workspace/ignore.test.ts
+
+- Built-in rules and `.xrpignore` semantics: `build/` matches the folder `a/build` but not a file `build`; `/top.py` only at the top; `*.log` at any depth; `docs/**/*.png`; comments, blank lines and `!x` are skipped; a child of an ignored folder is ignored.
+
+### tests/app/workspace/links.test.ts
+
+- `normalizeSyncRoot`: `""`, `"."`, `"./"` → `.`; `"robot/"`, `"./robot"`, `"robot\\sub"` → `robot`, `robot/sub`; `/abs`, `../x`, `a/../b` → `invalid_sync_root`.
+- `set` / `get` round trip through the file; `robotsFor` finds both robots linked to one folder.
 
 ### tests/app/workspace/manager.test.ts
 
-- The folder name is the slug; after a rename the same workspace is found by `robotId` and the folder is renamed.
+- An unlinked robot gets `root/<slug>` (`isDefault: true`); after a rename the same folder is kept (registry by `robotId`). A default name already used by another robot's folder gets `-2`.
+- `link(robotId, {folder})` on an existing folder: no file is read from or written to the robot (FakeRobot commands unchanged); the old sync state file is deleted; `info().path` is the new folder; a `linked` event is broadcast. Missing folder → `not_found`; with `create` it is created. Two robots linked to one folder: each `sharedWith` lists the other; uploading for one robot does not change the other's states (`unknown` until its own scan).
 
 ### tests/app/workspace/api.test.ts (`fastify.inject`)
 
-- Every route returns the documented shape; a busy robot gives `409`, an unknown robot `404`, `../x` `400`; a WebSocket client receives a `changed` event after a file is written to disk.
+- Every route returns the documented shape; a busy robot gives `409`, an unknown robot `404`, `../x` `400`; a WebSocket client receives a `changed` event after a file is written to disk; `POST /pick-folder` returns the injected picker's result and `501` without one; `POST /:id/link` returns `WorkspaceInfo`.
+
+### tests/web/coding/sync-dialogs.test.tsx (mocked `workspaceClient`)
+
+- `LinkFolderDialog`: Choose… fills the path from `pickFolder()`; Link calls `link(robotId, {path, syncRoot, create})` and `onLinked`; a `not_found` error is shown.
+- `SyncDialog` with statuses of every state: lists the non-synced files grouped by state; with `first`, **Upload folder → robot** calls `upload(robotId, undefined, true)`; **Delete on robot** is enabled only for checked `robot_only` files and asks for confirmation before `deleteOnRobot`.

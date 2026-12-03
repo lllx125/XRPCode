@@ -120,7 +120,9 @@ export class ClaudeProvider implements AgentProvider {
       allowedTools: ["mcp__xrpcode"],
       permissionMode: "default",
       includePartialMessages: true,
-      settingSources: [], // ignore the user's own Claude settings
+      // Load the repo's CLAUDE.md and .claude/ settings (the cwd is the linked project folder);
+      // the user's own global Claude settings stay out.
+      settingSources: ["project"],
       canUseTool: (name, input) => this.canUseTool(chat, name, input as Json, emit),
       env: {
         ...process.env,

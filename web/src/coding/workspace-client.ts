@@ -2,15 +2,15 @@
 // (specs/coding-panel.md -> "workspace-client.ts").
 // All calls go through Connection's `appRequest`/`appSocket`, so errors arrive as
 // `RobotError` / `RobotBusyError` and sockets reconnect the same way everywhere.
-import type { DirEntry, FileStatus, SyncResult, WorkspaceEvent } from "@xrpcode/core";
+import type { DirEntry, FileStatus, SyncResult, WorkspaceEvent, WorkspaceInfo } from "@xrpcode/core";
 import { appRequest, appSocket } from "@/connection/app-client";
 
 const base = (robotId: string) => `/api/workspace/${encodeURIComponent(robotId)}`;
 const q = (path: string) => `path=${encodeURIComponent(path)}`;
 
 export class WorkspaceClient {
-  /** Folder of the robot's workspace and whether its robot is connected. */
-  info(robotId: string): Promise<{ path: string; robotConnected: boolean }> {
+  /** Linked folder, sync root, whether it is the default folder, and the robots sharing it. */
+  info(robotId: string): Promise<WorkspaceInfo> {
     return appRequest(base(robotId));
   }
 
@@ -45,8 +45,25 @@ export class WorkspaceClient {
   }
 
   /** Copies robot -> workspace (all `robot_changed` / `robot_only` files when `paths` is omitted). */
-  pull(robotId: string, paths?: string[]): Promise<SyncResult> {
-    return appRequest(`${base(robotId)}/pull`, { method: "POST", json: { paths } });
+  pull(robotId: string, paths?: string[], force = false): Promise<SyncResult> {
+    return appRequest(`${base(robotId)}/pull`, { method: "POST", json: { paths, force } });
+  }
+
+  /** Deletes files on the robot only (never locally); explicit user action. */
+  deleteOnRobot(robotId: string, paths: string[]): Promise<SyncResult> {
+    return appRequest(`${base(robotId)}/delete-on-robot`, { method: "POST", json: { paths } });
+  }
+
+  /** Links the robot to another project folder (never syncs by itself). */
+  link(robotId: string, opts: { path: string; syncRoot?: string; create?: boolean }): Promise<WorkspaceInfo> {
+    const { path, syncRoot = ".", create = false } = opts;
+    return appRequest(`${base(robotId)}/link`, { method: "POST", json: { path, syncRoot, create } });
+  }
+
+  /** The app's native folder chooser; `null` when the user cancels. */
+  async pickFolder(): Promise<string | null> {
+    const r = await appRequest<{ path: string | null }>("/api/workspace/pick-folder", { method: "POST" });
+    return r?.path ?? null;
   }
 
   /** Copies workspace -> robot; `force` overwrites a robot copy that changed meanwhile. */

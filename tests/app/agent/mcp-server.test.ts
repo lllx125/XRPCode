@@ -26,7 +26,7 @@ beforeEach(async () => {
   // One connected robot whose session is never reached: the approval comes first.
   const summary = { id: "00000000000a1b2c", shortId: "a1b2c", name: "alice", model: "XRP", transports: {}, best: "usb", connection: { transport: "usb", pinned: false, state: "connected" }, running: false, lastSeen: 1 };
   const manager = { summaries: () => [summary], session: () => ({ running: false }) as never, onSession: () => () => undefined };
-  const workspaces = { path: async () => "/tmp", workspace: async () => ({}) as never };
+  const workspaces = { path: async () => "/tmp", syncDir: async () => "/tmp", info: async () => ({ path: "/tmp", syncRoot: "." }), workspace: async () => ({}) as never };
   const consoleLog = { mark: () => 0, since: () => "", tail: () => "" };
   const docs = { index: async () => "", search: async () => [], read: async () => "" };
   const tools = new XrpTools(manager, workspaces, consoleLog as never, docs as never, approvals);

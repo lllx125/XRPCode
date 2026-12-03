@@ -16,12 +16,15 @@ const FILES = {
   "/boot.py": "boot",
 };
 
-async function setup(files: Record<string, string> = FILES) {
+/** A workspace on a fresh folder; `syncRoot` other than "." makes `root` a subfolder of `folder`. */
+async function setup(files: Record<string, string> = FILES, syncRoot = ".") {
   const robot = await makeRobot(files);
-  const root = await tempDir();
-  const ws = new Workspace(root, "bd545c596a4d500a", () => robot.session);
+  const folder = await tempDir();
+  const data = await tempDir();
+  const dbPath = join(data, "sync", "bd545c596a4d500a.json");
+  const ws = new Workspace(folder, syncRoot, "bd545c596a4d500a", () => robot.session, dbPath);
   await ws.init();
-  return { ...robot, ws, root };
+  return { ...robot, ws, root: ws.root, folder, data, dbPath };
 }
 
 const states = async (ws: Workspace) => Object.fromEntries((await ws.status()).map((f) => [f.path, f.state]));
@@ -66,7 +69,7 @@ describe("scanRobot", () => {
 
   it("without a session fails with 409 robot_not_connected", async () => {
     const root = await tempDir();
-    const ws = new Workspace(root, "id", () => null);
+    const ws = new Workspace(root, ".", "id", () => null, join(root, "..", "db-" + Date.now() + ".json"));
     await ws.init();
     await expect(ws.scanRobot()).rejects.toMatchObject({ status: 409, code: "robot_not_connected" });
   });
@@ -149,7 +152,7 @@ describe("sync states", () => {
 });
 
 describe("path validation", () => {
-  it.each(["../x", "a/../../x", "/etc/passwd", "C:\\x", ".xrpcode/sync.json", "x\0y"])("rejects %j", async (p) => {
+  it.each(["../x", "a/../../x", "/etc/passwd", "C:\\x", "x\0y"])("rejects %j", async (p) => {
     const { ws } = await setup();
     await expect(ws.read(p)).rejects.toMatchObject({ status: 400, code: "invalid_path" });
     await expect(ws.write(p, new Uint8Array())).rejects.toMatchObject({ status: 400 });
@@ -168,6 +171,76 @@ describe("path validation", () => {
   });
 });
 
+describe("linked folders (#31)", () => {
+  it("with syncRoot 'robot' only that subfolder is the robot's /", async () => {
+    const { ws, folder, fake } = await setup({}, "robot");
+    await mkdir(join(folder, "tests"), { recursive: true });
+    await writeFile(join(folder, "tests", "t.py"), "test");
+    await writeFile(join(folder, "robot", "main.py"), "print(1)");
+    await ws.scanRobot();
+    expect(await states(ws)).toEqual({ "main.py": "local_only" });
+    expect(await ws.upload()).toMatchObject({ done: ["main.py"] });
+    expect(Buffer.from(fake.files.get("/main.py")!).toString()).toBe("print(1)");
+    expect(fake.files.has("/tests/t.py")).toBe(false);
+  });
+
+  it("ignores built-in names and .xrpignore patterns on both sides", async () => {
+    const { ws, root, fake } = await setup({ "/notes.log": "log", "/main.py": "m" });
+    const put = async (p: string, t = "x") => {
+      await mkdir(join(root, p, ".."), { recursive: true });
+      await writeFile(join(root, p), t);
+    };
+    for (const p of ["README.md", "AGENTS.md", ".git/config", "node_modules/x.js", "src/__pycache__/a.pyc", "tests/t.py", "a.log", "keep.py"]) await put(p);
+    await put(".xrpignore", "# comment\ntests/\n*.log\n");
+    await ws.init(); // reload the rules
+    await ws.scanRobot();
+    expect(await states(ws)).toEqual({ "keep.py": "local_only", "main.py": "robot_only" });
+    expect((await ws.list("")).map((e) => e.name).sort()).toEqual(["keep.py", "src"]);
+    const up = await ws.upload();
+    expect(up.done).toEqual(["keep.py"]);
+    expect((await ws.pull()).done).toEqual(["main.py"]);
+    await expect(readFile(join(root, "notes.log"))).rejects.toThrow();
+    expect(fake.files.has("/README.md")).toBe(false);
+  });
+
+  it("deleteOnRobot removes only robot_only files", async () => {
+    const { ws, root, fake } = await setup({ "/old.py": "o", "/main.py": "m" });
+    await ws.pull();
+    await writeFile(join(root, "main.py"), "changed locally");
+    await ws.remove("old.py");
+    const r = await ws.deleteOnRobot(["old.py", "main.py"]);
+    expect(r.done).toEqual(["old.py"]);
+    expect(Object.keys(r.errors)).toEqual(["main.py"]);
+    expect(fake.files.has("/old.py")).toBe(false);
+    expect(fake.files.has("/main.py")).toBe(true);
+  });
+
+  it("forced upload / pull overwrite conflicts", async () => {
+    const { ws, root, fake } = await setup({ "/main.py": "base" });
+    await ws.pull();
+    await writeFile(join(root, "main.py"), "local edit");
+    fake.writeFile("/main.py", "robot edit!");
+    await ws.scanRobot();
+    expect((await states(ws))["main.py"]).toBe("conflict");
+    expect((await ws.pull(undefined, false)).conflicts).toEqual(["main.py"]);
+    expect((await ws.pull(undefined, true)).done).toEqual(["main.py"]);
+    expect(await text(join(root, "main.py"))).toBe("robot edit!");
+    await writeFile(join(root, "main.py"), "mine");
+    fake.writeFile("/main.py", "theirs!");
+    await ws.scanRobot();
+    expect((await ws.upload(["main.py"], true)).done).toEqual(["main.py"]);
+    expect(Buffer.from(fake.files.get("/main.py")!).toString()).toBe("mine");
+  });
+
+  it("writes nothing inside the folder; the state lives at dbPath", async () => {
+    const { ws, folder, dbPath } = await setup();
+    await ws.pull();
+    const { readdir } = await import("node:fs/promises");
+    expect((await readdir(folder)).sort()).toEqual(["lib", "main.py"]);
+    expect(JSON.parse(await text(dbPath)).folder).toBe(folder);
+  });
+});
+
 describe("snippets", () => {
   it("output lines stay under 160 characters for 90-character paths", async () => {
     const long = "/" + "d".repeat(40) + "/" + "f".repeat(45) + ".py"; // 90 characters
@@ -183,12 +256,13 @@ describe("snippets", () => {
 });
 
 describe("watch", () => {
-  it("reports a file written to disk once, and ignores .xrpcode and tmp files", async () => {
+  it("reports a file written to disk once, and ignores .git and tmp files", async () => {
     const { ws, root } = await setup();
     const events: unknown[] = [];
     const off = ws.watch((e) => events.push(e));
     await sleep(100);
-    await writeFile(join(root, ".xrpcode", "x.json"), "{}");
+    await mkdir(join(root, ".git"), { recursive: true });
+    await writeFile(join(root, ".git", "x.json"), "{}");
     await writeFile(join(root, "scratch.tmp"), "t");
     await sleep(500);
     expect(events).toEqual([]);

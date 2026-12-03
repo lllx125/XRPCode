@@ -104,7 +104,7 @@ Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.te
 | `robot_wiring` | read | `robot?` | parsed `/lib/xrpcode/twin.json` (notes per connector, motors and ports), read once per session and cached; `{}` if missing |
 | `list_robot_files` | read | `robot?`, `path="/"` | `DirEntry[]` from the robot |
 | `read_robot_file` | read | `robot?`, `path` | text (≤ 256 KB; binary → error) |
-| `workspace_status` | read | `robot?`, `refresh=false` | workspace path + `FileStatus[]` |
+| `workspace_status` | read | `robot?`, `refresh=false` | `{path, syncRoot, syncDir, files: FileStatus[]}` (linked folder, its sync root and the absolute sync directory) |
 | `read_console` | read | `robot?`, `max_bytes=4000` | recent console text (`ConsoleLog.tail`) |
 | `upload_files` | act | `robot?`, `paths?`, `force=false` | `SyncResult` (workspace → robot) |
 | `pull_files` | act | `robot?`, `paths?` | `SyncResult` (robot → workspace; never overwrites local changes) |
@@ -139,7 +139,7 @@ Robot actions physically move a robot, so chat-panel agents ask the user before 
 
 - `createMcpHandler(tools: XrpTools, approvals) -> (req, res, parsedBody) => Promise<void>`: **stateless** Streamable HTTP. For each request:
   - `chatId` = the `chat` query parameter of `req.url` (or `null`).
-  - `server = new McpServer({name: "xrpcode", version}, {instructions: <short text: what the tools do, that workspace files live under ~/XRPCode/<slug>/ and must be uploaded with upload_files before run_program, and that the robot is slow so avoid polling>})`; every tool of `TOOLS` registered with `server.registerTool(name, {description, inputSchema, annotations: {readOnlyHint: kind === "read", destructiveHint: false, openWorldHint: name.startsWith("docs_")}}, args => handler(args, {chatId}))`; a `ToolError` becomes `{isError: true, content: [{type: "text", text: message}]}`.
+  - `server = new McpServer({name: "xrpcode", version}, {instructions: <short text: what the tools do, that the robot's files live in the sync directory of the linked project folder (see `workspace_status`: only files under `syncRoot` are synced; dot files, `README.md`, `AGENTS.md`, `CLAUDE.md` and `.xrpignore` patterns never are) and must be uploaded with upload_files before run_program, and that the robot is slow so avoid polling>})`; every tool of `TOOLS` registered with `server.registerTool(name, {description, inputSchema, annotations: {readOnlyHint: kind === "read", destructiveHint: false, openWorldHint: name.startsWith("docs_")}}, args => handler(args, {chatId}))`; a `ToolError` becomes `{isError: true, content: [{type: "text", text: message}]}`.
   - `transport = new StreamableHTTPServerTransport({sessionIdGenerator: undefined})`, `server.connect(transport)`, `transport.handleRequest(req, res, parsedBody)`; both are closed when `res` closes. Building a server per request is cheap (no I/O) and gives each request its chat id without shared state.
 - No token: App shell's security hook allows `/mcp` only with a `127.0.0.1`/`localhost` Host header and refuses any request that carries an `Origin` header (web pages cannot reach it; local programs can, which they could already do through the serial port).
 
@@ -148,7 +148,7 @@ Robot actions physically move a robot, so chat-panel agents ask the user before 
 Appended to the provider's system/developer instructions for chat-panel agents (template variables in `{}`):
 
 - You are helping a student program the XRP robot `{name}` (`{slug}`, model `{model}`) with MicroPython and XRPLib.
-- Working directory = the robot's workspace mirror. Edit files there with your normal file tools, then call `upload_files`; use `run_program` to test; read `robot_wiring` before writing code that uses motors, servos or sensors; use `docs_search` / `docs_read` for XRPLib and XRPCode questions (cite the docs URL).
+- Working directory = the robot's linked project folder (often a Git repo; follow its own `AGENTS.md` / `CLAUDE.md`). Only files under `{syncRoot}/` are the robot's files (`{syncRoot}/main.py` is the robot's `/main.py`); keep robot code there. Edit files with your normal file tools, then call `upload_files`; use `run_program` to test; read `robot_wiring` before writing code that uses motors, servos or sensors; use `docs_search` / `docs_read` for XRPLib and XRPCode questions (cite the docs URL).
 - The robot is slow and moves physically: keep programs bounded (timeouts, `stop` conditions), never loop on `read_console` faster than every 2 s, call `stop_program` if the robot behaves unexpectedly.
 - Do not edit {systemPaths} (filled from `SYSTEM_PATHS`).
 - Explain what you changed in plain language suitable for students.
@@ -208,7 +208,7 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 - `class ClaudeProvider implements AgentProvider` using `query()` from `@anthropic-ai/claude-agent-sdk`, one `query` per turn:
   - `status()`: `installed: true` (the SDK bundles the CLI); `signedIn` = an API key is stored (`secrets.getApiKey()`).
   - `startChat`: no process yet; returns `""` (the SDK session id is learned from the first turn's init message and stored as `chat.providerSession`).
-  - `send(chat, text, emit)`: `query({prompt: text, options})` with `options = {cwd, resume: chat.providerSession || undefined, abortController, systemPrompt: {type: "preset", preset: "claude_code", append: instructions}, mcpServers: {xrpcode: {type: "http", url: mcpUrl}}, allowedTools: ["mcp__xrpcode"], permissionMode: "default", canUseTool, includePartialMessages: true, env: {PATH, ANTHROPIC_API_KEY: key, CLAUDE_CONFIG_DIR: dataDir() + "/agent/claude-config"}}`; iterates the messages:
+  - `send(chat, text, emit)`: `query({prompt: text, options})` with `options = {cwd, resume: chat.providerSession || undefined, abortController, settingSources: ["project"] (loads the repo's `CLAUDE.md` and `.claude/` settings; user settings stay out), systemPrompt: {type: "preset", preset: "claude_code", append: instructions}, mcpServers: {xrpcode: {type: "http", url: mcpUrl}}, allowedTools: ["mcp__xrpcode"], permissionMode: "default", canUseTool, includePartialMessages: true, env: {PATH, ANTHROPIC_API_KEY: key, CLAUDE_CONFIG_DIR: dataDir() + "/agent/claude-config"}}`; iterates the messages:
     - `system` init → store `session_id` as `chat.providerSession`; `stream_event` text deltas → `delta`; `assistant` text blocks → `assistant`, `tool_use` blocks → `tool` running; `tool_result` blocks (in the following `user` message) → `tool` done/error; `result` → `turn_end` (`error` when `is_error`).
     - `CLAUDE_CONFIG_DIR` points to an app-private folder so the bundled CLI never picks up the user's own Claude.ai login; only the API key is used.
     - `allowedTools: ["mcp__xrpcode"]` pre-allows the XRP tools in Claude (the `ApprovalBroker` asks for `act` tools instead, so the user sees one prompt, not two).
@@ -232,7 +232,7 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 ### app/src/agent/bridge.ts
 
 - `class AgentBridge(store, providers: Record<string, AgentProvider>, tools, approvals, workspaces, manager)`:
-  - `send(chatId, text)`: rejects if a turn is running in that chat (`HttpError(409, "turn_running")`). Starts the provider chat lazily: `cwd = await workspaces.path(robotId)` (created if missing), `instructions` = `instructions.md` filled with the robot's name/slug/model and `SYSTEM_PATHS`, `mcpUrl = "http://127.0.0.1:47823/mcp?chat=" + chatId`. Emits the `user` event, then runs `provider.send` without awaiting. Every event is stored and broadcast to the chat's WebSocket subscribers.
+  - `send(chatId, text)`: rejects if a turn is running in that chat (`HttpError(409, "turn_running")`). Starts the provider chat lazily: `cwd = await workspaces.path(robotId)` (the linked project folder, i.e. the repo root, so the repo's own `AGENTS.md` / `CLAUDE.md` apply; the default folder is created if missing), `instructions` = `instructions.md` filled with the robot's name/slug/model, `SYSTEM_PATHS` and the sync root (from `await workspaces.info(robotId)`: "only files under `<syncRoot>/` are the robot's files"), `mcpUrl = "http://127.0.0.1:47823/mcp?chat=" + chatId`. Emits the `user` event, then runs `provider.send` without awaiting. Every event is stored and broadcast to the chat's WebSocket subscribers.
   - `interrupt(chatId)`, `resolve(requestId, decision)` (routes to `ApprovalBroker` or the provider that issued it), `subscribe(chatId, socket)`.
   - One running turn per chat; several chats may run at once (e.g. one per robot).
   - `close()`: interrupts running turns and closes providers (App shell shutdown).
@@ -285,7 +285,7 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 
 ### web/src/agent/TerminalSetup.tsx
 
-- For each CLI: installed/registered status, **Add XRPCode to Codex** / **Add XRPCode to Claude Code** (register), **Remove**, and the copyable command. Notes that the app must be running while the CLI uses the tools, and that the workspace folder is `~/XRPCode/<slug>/` (copy button), so the user can `cd` there before starting the CLI.
+- For each CLI: installed/registered status, **Add XRPCode to Codex** / **Add XRPCode to Claude Code** (register), **Remove**, and the copyable command. Notes that the app must be running while the CLI uses the tools, and the robot's linked project folder (`workspaceClient.info(robotId).path`, copy button), so the user can `cd` there before starting the CLI.
 
 ## Tests
 
