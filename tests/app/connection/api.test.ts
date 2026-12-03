@@ -196,7 +196,9 @@ describe("WebSockets", () => {
     robot.setProgram("/x.py", FakeRobot.programLoop({ xpp: true }));
     const s = mgr.session(ID)!;
     const run = s.run("/x.py", () => undefined);
-    await until(() => a.messages.some((m) => typeof m === "string" && m.includes("xpp_active")));
+    // `xpp_active` and the first XPP frame are separate messages: wait for both, not just the first.
+    const startHex = Buffer.from(encodeXpp({ type: "program_start" })).toString("hex");
+    await until(() => a.messages.some((m) => typeof m === "string" && m.includes("xpp_active")) && a.messages.some((m) => typeof m === "string" && m.includes(startHex)));
     const xpp = a.messages.filter((m) => typeof m === "string").map((m) => JSON.parse(m as string));
     expect(xpp).toContainEqual({ type: "xpp_active", active: true });
     expect(xpp.some((m) => m.type === "xpp" && m.hex === Buffer.from(encodeXpp({ type: "program_start" })).toString("hex"))).toBe(true);
