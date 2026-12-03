@@ -23,8 +23,9 @@ Framework (decision 2026-11-20, issue #25): fumadocs' React Router SPA setup (th
 - `web/src/app/routes/docs-index.json.ts` (`/docs-index.json`: plain search index for the Agent)
 - `web/vercel.json` entries (rewrites and headers; file owned by Site, entries specified here)
 - `scripts/check_docs.py` (link checker, run in CI)
+- `scripts/import_official_docs.py` + `scripts/requirements-docs-import.txt` (Official docs import: dev tool that writes `docs/xrp-official-docs/`)
 
-Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`.
+Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`, `tests/docs/test_import_official_docs.py`.
 
 ## Imports
 
@@ -109,12 +110,49 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`.
 - An empty or missing `docs/` folder passes.
 - Run in CI and by the root script `pnpm test:py` (stays Python: it is a small standalone script with no shared code).
 
+### Official docs import: scripts/import_official_docs.py
+
+Decision (2026-12-03, issue #46): the site also serves a cached copy of Open-STEM's official XRP docs, converted from their Sphinx (reStructuredText) sources to Markdown. This is the one content-writing tool of this module; it is a **dev tool run by hand** (`python3 scripts/import_official_docs.py`), never by `prepare.mjs` or the Vercel build, and its output is committed so every refresh is a reviewable diff.
+
+- Sources (each cloned with `git clone --depth 1` into a temporary folder; `--src NAME=PATH` uses a local checkout instead, for tests and offline runs):
+  - `users-guide`: `https://github.com/Open-STEM/XRPUsersGuide` (Sphinx root `.`), license GPL-3.0, official site `https://xrpusersguide.readthedocs.io/en/latest/`, folder title "XRP User's Guide".
+  - `xrplib`: `https://github.com/Open-STEM/XRP_MicroPython` (Sphinx root `docs/`; autodoc imports `XRPLib` from the repo root and `literalinclude`s `XRPExamples/`, both present in the clone), license GPL-3.0 (repo `LICENSE.txt`) with the doc pages also marked MIT (`Copyright (c) 2023 Open STEM Authors for WPI`; the MIT notice is kept on the section home), official site `https://open-stem.github.io/XRP_MicroPython/`, folder title "XRPLib API".
+  - Not imported: `IntroToRobotics` / `IntroToRoboticsV2` (no license). Our repo is GPL-3.0, so both imported sources are compatible.
+- Requirements: Python ≥ 3.10 with `scripts/requirements-docs-import.txt` (pinned: `sphinx`, `sphinx-markdown-builder`, plus the upstream extensions `sphinx_design`, `sphinxcontrib-youtube`, `sphinxcontrib-video`, `sphinx-tabs`, `sphinx-rtd-theme`, and `pillow` for images). The script exits with a message naming the requirements file if `sphinx_markdown_builder` is missing.
+- Output: `docs/xrp-official-docs/` is deleted and rewritten:
+  - `meta.json`: `{"title": "XRP Official Docs", "pages": ["index", "users-guide", "xrplib"]}`.
+  - `index.md` (section home): `# XRP Official Docs`, then a notice that these pages are a **cached copy that may be out of date**, linking each source's official site as the up-to-date version; a table of sources (title link to the folder, official site, upstream repo, commit short SHA, import date `YYYY-MM-DD`, license); the license notices (both GPL-3.0, like this repo; plus the MIT notice text for XRPLib's doc pages); a note that pages must not be edited here (re-run the script).
+  - `<source>/`: one `.md` per upstream page, **flattened** to the folder root under the page's base name (`course/building_nano/nano.rst` → `nano.md`; a duplicate base name exits with an error). Images keep their upstream relative path inside the folder (`course/images/XRP.jpg`) and only referenced images are copied, downscaled to at most 1000 px wide and re-encoded in the same format (JPEG quality 80, optimized PNG/GIF; the original bytes are kept when that is not smaller), so the committed folder stays small. Animated GIFs (several MB each, they do not shrink) are not copied: their links point to `https://raw.githubusercontent.com/Open-STEM/<repo>/<full commit SHA>/<path>` instead.
+  - `<source>/meta.json`: `title` = the folder title; `pages` from the upstream root `index.rst` toctrees in order, each toctree `:caption:` becoming a fumadocs separator `"---Caption---"` before its pages (an entry `self` or an external `Name <url>` entry is skipped); upstream pages in no toctree are appended at the end under `"---Other---"`. The upstream root page becomes `index.md` unless it is only a redirect (it contains `http-equiv=refresh`): then `index.md` is generated as the folder title, the cached-copy notice, and a bullet list of the folder's pages by title.
+- Sphinx run: `sphinx-build -b markdown -q -c <tmp>` on the upstream Sphinx root, where `<tmp>/conf.py` is a generated wrapper that executes the upstream `conf.py` with the working directory set to its folder (upstream `sys.path` tricks use relative paths), then appends `sphinx_markdown_builder` and the script's own translator extension `_official_docs_md` (written to `<tmp>`, which is on `sys.path`) to `extensions` and clears `templates_path` and `html_static_path` (HTML only). The translator subclasses `sphinx_markdown_builder.translator.MarkdownTranslator` (registered with `app.set_translator("markdown", ..., override=True)`) and adds:
+  - `youtube` node → `[Video on YouTube](https://www.youtube.com/watch?v=<id>)`; `video_node` → `[Video](<url>)` for an http(s) source, else skipped.
+  - generic `admonition` → a block quote whose first line is `**<title>**`.
+  - `caption` (code-block and figure captions) → an italic paragraph.
+  - `raw` HTML: each `<img src="X">` becomes `![](P)` with `P` = `X` resolved from the page's source folder and made relative to the Sphinx root (so step 1 below treats it like any image); everything else in raw blocks (scripts, `<div>`, `<br>`) and `meta` are skipped.
+- Post-processing of each generated page (pure functions, unit-tested; applied in this order):
+  1. `rewrite_links(md, page_dir, page_map)`: every markdown link or image target that is not absolute (`scheme:`) or an in-page anchor is resolved from the Sphinx source root (sphinx-markdown-builder writes root-relative targets); page targets (`x.md`, the docname in `page_map`) become the flattened file name; image targets are kept relative to the folder; a target that resolves to neither (`genindex.md`, `search.md`, `py-modindex.md`, missing files) is unlinked (`[text](t)` → `text`, `![alt](t)` dropped).
+  2. `strip_html(md)`: removes `<!-- ... -->` comments, `<a id="..."></a>` lines, and the `: ` marker of definition-list lines outside code fences (not GFM; the definition becomes a plain line under the term); and maps code-fence languages to ones the site's highlighter loads (an unknown Shiki language fails the build): `default` (Sphinx's default, Python), `python3`, `py`, `pycon` → `python`; `console` → `shell`; `sh` → `bash`; kept as-is: `python`, `text`, `json`, `bash`, `shell`, `javascript`, `typescript`, `c`, `cpp`, `yaml`; anything else → `text`.
+  3. `normalize_headings(md)`: the first `# H1` becomes the title (removed from the body); every later heading of any level gets one more `#` (capped at `######`), so Sphinx's sibling top-level sections nest under the title. A page without H1 uses its base name as title.
+  4. `fix_anchors(pages)`: across the folder, a link `#anchor` or `other.md#anchor` whose anchor is not a heading slug of the target (GitHub rules, same as `check_docs.py`) is unlinked (autodoc cross-references like `#XRPLib.encoder.Encoder`).
+  5. Frontmatter `title: <title>` is added, then a first body line `> Cached copy of [<page title>](<official page URL>) from the official <folder title>; it may be out of date.` (official page URL = official site + upstream docname + `.html`).
+- After writing, runs `check_docs.py docs/xrp-official-docs` and exits with its status.
+
 ## Tests
 
 ### tests/docs/test_check_docs.py
 
 - On a temporary docs tree: a valid tree passes; each error case is reported with the right file and line; warnings do not change the exit code; a link to `other.md#a-heading` passes only when that heading exists, and `#a-heading-1` matches the second identical heading; an empty folder passes.
 - The real `docs/` folder passes (`check_docs.py docs/` exits 0).
+
+### tests/docs/test_import_official_docs.py
+
+- Imports the script as a module (no Sphinx needed for these tests).
+- `rewrite_links`: a root-relative image `course/images/a.png` stays `course/images/a.png`; `course/driving.md` maps to `driving.md`; `genindex.md` is unlinked keeping the text; a missing image is dropped; `https://` links and `#x` anchors are unchanged.
+- `strip_html` removes comments and `<a id>` lines only.
+- `normalize_headings`: returns the first H1 as title and demotes later headings (`# B` → `## B`, `## C` → `### C`, `###### D` stays); a page without H1 returns no title.
+- `fix_anchors`: `#xrplib.encoder.Encoder` without a matching heading is unlinked; `#heading-text` and `other.md#heading-text` with a matching heading are kept.
+- Toctree parsing on a fixture `index.rst` (captions, `self`, external entries, hidden option) gives the expected `pages` list with separators; a redirect root is detected.
+- The committed `docs/xrp-official-docs/` passes `check_docs.py` (covered by `tests/docs/test_check_docs.py`'s real-folder case).
 
 ### tests/web/docs/prepare-docs.test.ts
 
