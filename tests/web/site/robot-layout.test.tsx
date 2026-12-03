@@ -9,6 +9,7 @@ vi.mock("@/control/ControlBridge", async () => (await import("./mock-modules")).
 vi.mock("@/robot-setup/UpdatePrompt", async () => (await import("./mock-modules")).updatePrompt);
 vi.mock("@/components/connection/ConnectPrompt", async () => (await import("./mock-modules")).connectPrompt);
 vi.mock("@/components/connection/RobotCard", async () => (await import("./mock-modules")).robotCard);
+vi.mock("@/agent/AgentSidebar", () => ({ AgentSidebar: () => <div>AGENT-SIDEBAR</div> }));
 vi.mock("@/vendor/xrpweb/locales/en/en.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/es/es.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/en/blockly.json", () => ({ default: {} }));
@@ -61,7 +62,7 @@ function ControlPage() {
 
 function renderAt(path: string) {
   const Stub = createRoutesStub([
-    { path: "/robot/:slug", Component: RobotShell, children: [{ path: "code", Component: Page }, { path: "twin", Component: Page }, { path: "control", Component: ControlPage }] },
+    { path: "/robot/:slug", Component: RobotShell, children: [{ path: "code", Component: Page }, { path: "twin", Component: Page }, { path: "control", Component: ControlPage }, { path: "agent", Component: Page }] },
   ]);
   return render(
     <ThemeProvider>
@@ -80,7 +81,8 @@ describe("robot shell", () => {
     // Full-height column: the subpage container takes the rest of the window.
     const subpage = screen.getByTestId("subpage");
     expect(subpage).toHaveClass("min-h-0", "flex-1");
-    expect(subpage.parentElement).toHaveClass("h-dvh", "flex-col");
+    // (The subpage sits in a row with the optional agent sidebar, inside the column.)
+    expect(subpage.parentElement?.parentElement).toHaveClass("h-dvh", "flex-col");
   });
 
   it("two matches: renders the picker, not the subpage; picking navigates (replace) to the full slug", async () => {
@@ -145,6 +147,38 @@ describe("robot shell", () => {
       renderAt("/robot/alice-0c85e/code");
       await screen.findByText(/PAGE slug=alice-0c85e/);
       expect(screen.getByTestId("status-chip")).toBeInTheDocument();
+    });
+  });
+
+  describe("agent sidebar", () => {
+    beforeEach(() => {
+      localStorage.clear();
+      setRobot({ robots: [summary("alice")], robot: summary("alice"), session: null, state: "connected" });
+    });
+
+    it("opens next to a subpage in app mode on a laptop", async () => {
+      useConnection.mockReturnValue({ mode: "app", robots: [], connect: vi.fn() });
+      renderAt("/robot/alice-0c85e/code");
+      await screen.findByText(/PAGE slug=alice-0c85e/);
+      expect(screen.queryByText("AGENT-SIDEBAR")).toBeNull();
+      await act(async () => screen.getByRole("button", { name: "Agent sidebar" }).click());
+      expect(await screen.findByText("AGENT-SIDEBAR")).toBeInTheDocument();
+      expect(localStorage.getItem("xrpcode.agentSidebar")).toBe("open");
+    });
+
+    it("is not offered on the Agent tab", async () => {
+      useConnection.mockReturnValue({ mode: "app", robots: [], connect: vi.fn() });
+      localStorage.setItem("xrpcode.agentSidebar", "open");
+      renderAt("/robot/alice-0c85e/agent");
+      await screen.findByText(/PAGE slug=alice-0c85e/);
+      expect(screen.queryByRole("button", { name: "Agent sidebar" })).toBeNull();
+      expect(screen.queryByText("AGENT-SIDEBAR")).toBeNull();
+    });
+
+    it("is not offered in browser mode", async () => {
+      renderAt("/robot/alice-0c85e/code");
+      await screen.findByText(/PAGE slug=alice-0c85e/);
+      expect(screen.queryByRole("button", { name: "Agent sidebar" })).toBeNull();
     });
   });
 });

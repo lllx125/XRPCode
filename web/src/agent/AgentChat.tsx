@@ -4,6 +4,7 @@ import { Sparkles } from "lucide-react";
 import type { AgentProviderId, Chat, ProviderInfo } from "@xrpcode/core";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { agentClient } from "./agent-client";
+import { readLastChat, writeLastChat } from "./last-chat";
 import { ChatView } from "./ChatView";
 import { ProviderSetup } from "./ProviderSetup";
 import { TerminalSetup } from "./TerminalSetup";
@@ -24,12 +25,18 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
     agentClient.chats(robotId).then(
       (list) => {
         setChats(list);
-        setChatId((cur) => cur ?? list[0]?.id ?? null);
+        // Reopen the chat used last (here or in the sidebar), else the newest one.
+        const last = readLastChat(robotId);
+        setChatId((cur) => cur ?? (list.some((c) => c.id === last) ? last : (list[0]?.id ?? null)));
       },
       (e: Error) => setError(e.message),
     );
   }, [robotId]);
   useEffect(loadProviders, [loadProviders]);
+  // Remember the selected chat so the sidebar and the next visit show the same one.
+  useEffect(() => {
+    if (robotId && chatId) writeLastChat(robotId, chatId);
+  }, [robotId, chatId]);
   useEffect(loadChats, [loadChats]);
 
   const info = providers.find((p) => p.id === provider);

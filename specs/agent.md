@@ -48,6 +48,8 @@ Website (`web/src/agent/`):
 
 - `web/src/agent/agent-client.ts` (`AgentClient` for `/api/agent`)
 - `web/src/agent/AgentChat.tsx` (page component)
+- `web/src/agent/AgentSidebar.tsx` (agent panel next to any subpage, issue #75)
+- `web/src/agent/last-chat.ts` (the last opened chat per robot)
 - `web/src/agent/ChatView.tsx` (messages, tool cards, approvals, input)
 - `web/src/agent/ProviderSetup.tsx` (sign-in / API key)
 - `web/src/agent/TerminalSetup.tsx` ("Use your own Codex / Claude Code")
@@ -269,6 +271,17 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 - Main: `<ProviderSetup>` when the selected provider is not ready; else `<ChatView>`.
 - Footer link: `<TerminalSetup>` ("Use your own Codex or Claude Code in a terminal").
 - Without a robot id (never connected): "Connect the robot once to start a chat" (chats are per robot).
+- The selected chat is remembered per robot with `writeLastChat(robotId, chatId)`; on load the selected chat is `readLastChat(robotId)` when it is still in the list, else the newest chat.
+
+### web/src/agent/last-chat.ts
+
+- `readLastChat(robotId): string | null` / `writeLastChat(robotId, chatId | null)`: `localStorage["xrpcode.agent.lastChat." + robotId]` (storage errors ignored). Shared by the Agent tab and the sidebar, so both show the same chat.
+
+### web/src/agent/AgentSidebar.tsx
+
+- `<AgentSidebar robot: CurrentRobot onClose()>` (decision 2026-12-03, issue #75): a narrow agent panel the robot shell shows next to any subpage except Agent, on laptops in app mode only (never on phones: phones only drive and run programs).
+- Header: "Agent", the chat's title, **Open full screen** (link to `subpageHref(slug, "agent")`, `Maximize2` icon), close button (`aria-label="Close agent sidebar"`) → `onClose`.
+- Body: `<ChatView slug chatId>` for the **last opened chat only** (`readLastChat(robotId)` if `agentClient.chats(robotId)` still lists it, else the newest chat; no chat list or provider selector). No chat (or no robot id): "No chat yet." with a link "Start one in the Agent tab" to the Agent subpage.
 
 ### web/src/agent/ChatView.tsx
 
@@ -344,6 +357,8 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 
 ### tests/web/agent/agent-chat.test.tsx (mocked `AgentClient`)
 
+- The chat stored by `writeLastChat` is selected on load when still listed; choosing another chat stores it.
+- `AgentSidebar`: shows `ChatView` for the stored last chat, falls back to the newest chat, shows "No chat yet." with a link to `/robot/<slug>/agent` when there is none, and the close button calls `onClose`.
 - Not-ready providers show `ProviderSetup`; deltas render live and are replaced by the final message; approval buttons call `resolve` with the right decision; Stop calls `interrupt`; a `file_change` card links to the Code subpage with `?open=`.
 
 ## Implementation notes (as built)

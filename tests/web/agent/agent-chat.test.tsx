@@ -24,6 +24,8 @@ const client = vi.hoisted(() => ({
 vi.mock("@/agent/agent-client", () => ({ agentClient: client }));
 
 import { AgentChat } from "@/agent/AgentChat";
+import { AgentSidebar } from "@/agent/AgentSidebar";
+import { readLastChat, writeLastChat } from "@/agent/last-chat";
 
 const robot = { slug: "bot", robotId: "r1", summary: null, session: null, state: {} } as never;
 const chat = { id: "c1", robotId: "r1", provider: "codex", title: "T", created: 1, providerSession: null, policy: "ask", allowedTools: [] };
@@ -39,6 +41,7 @@ function mount() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   client.providers.mockResolvedValue(ready);
   client.chats.mockResolvedValue([chat]);
   client.chat.mockResolvedValue({ chat, events: [] });
@@ -86,5 +89,53 @@ describe("AgentChat", () => {
     act(() => emit({ type: "file_change", id: "f1", path: "main.py", diff: "+x", status: "done" }));
     const a = screen.getByText("main.py").closest("a")!;
     expect(a.getAttribute("href")).toContain("?open=main.py");
+  });
+});
+
+describe("last opened chat", () => {
+  const older = { ...chat, id: "c0", title: "Older" };
+
+  it("AgentChat reopens the stored chat and stores the one chosen", async () => {
+    client.chats.mockResolvedValue([chat, older]);
+    client.chat.mockImplementation(async (id: string) => ({ chat: id === "c0" ? older : chat, events: [] }));
+    writeLastChat("r1", "c0");
+    mount();
+    const picker = (await screen.findByLabelText("Chat")) as HTMLSelectElement;
+    await waitFor(() => expect(picker.value).toBe("c0"));
+    fireEvent.change(picker, { target: { value: "c1" } });
+    await waitFor(() => expect(readLastChat("r1")).toBe("c1"));
+  });
+
+  function mountSidebar(onClose = vi.fn()) {
+    render(
+      <MemoryRouter>
+        <AgentSidebar robot={robot} onClose={onClose} />
+      </MemoryRouter>,
+    );
+    return onClose;
+  }
+
+  it("the sidebar shows the stored chat, else the newest", async () => {
+    client.chats.mockResolvedValue([chat, older]);
+    writeLastChat("r1", "c0");
+    mountSidebar();
+    expect(await screen.findByText("Older")).toBeTruthy();
+    await waitFor(() => expect(client.subscribe).toHaveBeenCalledWith("c0", expect.any(Function), expect.any(Function)));
+  });
+
+  it("the sidebar falls back to the newest chat", async () => {
+    client.chats.mockResolvedValue([chat, older]);
+    writeLastChat("r1", "gone");
+    mountSidebar();
+    expect(await screen.findByText("T")).toBeTruthy();
+  });
+
+  it("the sidebar without chats links to the Agent tab and closes", async () => {
+    client.chats.mockResolvedValue([]);
+    const onClose = mountSidebar();
+    const link = await screen.findByRole("link", { name: "Start one in the Agent tab" });
+    expect(link.getAttribute("href")).toBe("/robot/bot/agent");
+    fireEvent.click(screen.getByLabelText("Close agent sidebar"));
+    expect(onClose).toHaveBeenCalled();
   });
 });

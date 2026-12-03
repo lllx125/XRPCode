@@ -39,6 +39,7 @@ export function TopBar({
   subpageIds,
   basePath,
   showDownload = !appMode,
+  agentSidebar,
 }: {
   robot: CurrentRobot;
   appMode?: boolean;
@@ -48,6 +49,8 @@ export function TopBar({
   basePath?: string;
   /** Show the Download link (default: outside app mode; the robot page passes false). */
   showDownload?: boolean;
+  /** Agent sidebar toggle (the shell passes it in app mode on laptops, except on the Agent tab). */
+  agentSidebar?: { open: boolean; toggle(): void };
 }) {
   const { t } = useTranslation();
   const control = useControl();
@@ -122,6 +125,18 @@ export function TopBar({
             >
               <Square size={14} />
               {t("xrpcode.topbar.stop")}
+            </button>
+          )}
+          {agentSidebar && (
+            <button
+              type="button"
+              className={"icon-btn " + (agentSidebar.open ? "text-brand" : "")}
+              aria-label="Agent sidebar"
+              aria-pressed={agentSidebar.open}
+              title={agentSidebar.open ? "Hide the agent" : "Show the agent"}
+              onClick={agentSidebar.toggle}
+            >
+              <Sparkles size={18} />
             </button>
           )}
           {showDownload && (

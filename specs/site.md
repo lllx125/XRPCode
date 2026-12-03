@@ -136,7 +136,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 ### web/src/app/routes/home.tsx
 
 - Renders the site header and `<AppGate><ConnectionPanel /></AppGate>`.
-- `SiteHeader` (exported from `web/src/site/SiteHeader.tsx`, also used by the Download page): brand mark `<img src="/icon.svg">` (28 px) + "XRPCode" wordmark linking to `/`; right side: **Download** link to `/download` (`Download` icon + "Download", label hidden below 640 px) hidden in app mode (`useConnection().mode === "app"`), **Docs** link to `/docs`, theme toggle.
+- `SiteHeader` (exported from `web/src/site/SiteHeader.tsx`, also used by the Download page): brand mark `<img src="/icon.svg">` (28 px) + "XRPCode" wordmark linking to `/`; right side: **Agent sidebar** toggle (`Sparkles` icon, `aria-label="Agent sidebar"`, `aria-pressed` = open) when the `agentSidebar: {open: boolean; toggle(): void}` prop is given (the shell passes it in app mode on laptops, except on the Agent tab); **Download** link to `/download` (`Download` icon + "Download", label hidden below 640 px) hidden in app mode (`useConnection().mode === "app"`), **Docs** link to `/docs`, theme toggle.
 
 ### web/src/app/routes/download.tsx - Download page
 
@@ -161,6 +161,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 - **Several matches** (`robots.length > 1`): render `<RobotPicker robots>` instead of the `<Outlet/>`. Picking one navigates to the same subpage under that robot's full slug (`navigate(..., { replace: true })`).
 - **No match and not connected**: the subpage still renders (Code can work on the local workspace, Twin and Agent need only the robot id when known), and a banner under the top bar shows `<ConnectPrompt slug>` collapsed to one line ("Not connected — Connect"), expandable.
 - **Layout**: the shell fills the viewport and never scrolls as a whole: a column `h-dvh` with the top bar, the banners, and the subpage in a `min-h-0 flex-1 overflow-auto` container (on phones, i.e. `useMediaQuery(PHONE_QUERY)`, `pb-16` so the fixed bottom tab bar does not cover it).
+- **Agent sidebar** (issue #75): in app mode on a laptop (not `useMediaQuery(PHONE_QUERY)`), the subpage area is a row: the subpage (`min-w-0 flex-1`) and, when the sidebar is open and the subpage is not `agent`, Agent's `<AgentSidebar robot onClose>` in an `aside` (`w-96 shrink-0 border-l`). Open/closed is stored in `localStorage["xrpcode.agentSidebar"]` (`"open"`), errors ignored; the TopBar's agent button toggles it. The Agent tab itself is the full-screen agent.
 - **Immersive Control** (issue #68): when `useMediaQuery(PHONE_LANDSCAPE_QUERY)` and the subpage is `control` and the user has not asked for the navigation, the shell renders only the subpage (no top bar, bottom tab bar or banners; no `pb-16`), so the controller fills the screen. `ImmersiveContext` (`web/src/site/immersive.tsx`: `{immersive: boolean; showNavigation(): void}`, `useImmersive()` returns `{immersive: false, showNavigation: () => {}}` outside the shell) tells the Control Panel; `showNavigation()` brings the bars back until the subpage changes or the phone leaves landscape. Subpages that size to their area (Code, Control, Twin) use `h-full`; others scroll inside the container.
 - Provides `RobotContext` with `{slug, summary: robot, session, state, robotId: robot?.id ?? null}` and renders `<ControlBridge robot>` (Control Panel) around `<TopBar>` + `<Outlet/>`, so keyboard/gamepad driving works on every subpage, plus Robot setup's `<UpdatePrompt>` once (it checks versions after each connect).
 - When the robot's name changes (rename in the Connection tab), the URL is updated with `navigate(subpageHref(newSlug, subpage) or robotHref(newSlug), { replace: true })`, keeping the subpage. The picker also navigates with `subpageHref`.
@@ -250,6 +251,7 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 - Two matches: renders the picker, not the subpage; picking navigates (replace) to the full slug and the same subpage.
 - No match: renders the subpage and the "Not connected" banner.
 - A rename (summary name changes) navigates (replace) to the new slug.
+- App mode on a laptop: the TopBar's **Agent sidebar** button opens the sidebar next to `/code` (mocked `AgentSidebar`) and stores `"open"`; on `/agent` neither the button nor the sidebar is shown; in browser mode there is no button.
 - Phone landscape (mocked `matchMedia` matching `PHONE_LANDSCAPE_QUERY` and `PHONE_QUERY`) on `/robot/alice-0c85e/control`: no top bar (`status-chip` absent), `useImmersive().immersive` is true; after `showNavigation()` the top bar is back. On `/code` in landscape the top bar is shown.
 
 ### tests/web/site/topbar.test.tsx

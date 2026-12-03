@@ -1,5 +1,5 @@
 import { formatSlug } from "@xrpcode/core";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { AppUpdateBanner } from "@/components/connection/AppUpdateBanner";
 import { ConnectPrompt } from "@/components/connection/ConnectPrompt";
@@ -14,6 +14,26 @@ import { TopBar } from "@/site/TopBar";
 import { ImmersiveContext } from "@/site/immersive";
 import { useMediaQuery } from "@/site/media";
 import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, robotHref } from "@/site/routes";
+
+// The agent sidebar pulls in the chat renderer (markdown etc.); load it only when opened.
+const AgentSidebar = lazy(() => import("@/agent/AgentSidebar").then((m) => ({ default: m.AgentSidebar })));
+
+const SIDEBAR_KEY = "xrpcode.agentSidebar";
+function readSidebarOpen(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) === "open";
+  } catch {
+    return false;
+  }
+}
+function writeSidebarOpen(open: boolean): void {
+  try {
+    if (open) localStorage.setItem(SIDEBAR_KEY, "open");
+    else localStorage.removeItem(SIDEBAR_KEY);
+  } catch {
+    /* storage blocked: the choice lasts until reload */
+  }
+}
 
 /** One-line "Not connected - Connect" banner that expands to the full connect prompt. */
 function NotConnectedBanner({ slug }: { slug: string }) {
@@ -77,6 +97,20 @@ export default function RobotShell() {
   const immersive = landscape && subpageId === "control" && !navShown;
   const immersiveValue = useMemo(() => ({ immersive, showNavigation: () => setNavShown(true) }), [immersive]);
 
+  // Agent sidebar (issue #75): laptops in app mode, next to every subpage but Agent.
+  const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen);
+  const sidebarAllowed = mode === "app" && !phone && subpageId !== "agent";
+  const agentSidebar = sidebarAllowed
+    ? {
+        open: sidebarOpen,
+        toggle: () =>
+          setSidebarOpen((o) => {
+            writeSidebarOpen(!o);
+            return !o;
+          }),
+      }
+    : undefined;
+
   return (
     <RobotContext.Provider value={current}>
       {robots.length > 1 ? (
@@ -89,15 +123,24 @@ export default function RobotShell() {
             <div className="flex h-dvh flex-col">
               {!immersive && (
                 <>
-                  <TopBar robot={current} appMode={mode === "app"} />
+                  <TopBar robot={current} appMode={mode === "app"} agentSidebar={agentSidebar} />
                   {!robot && !session && <NotConnectedBanner slug={slug} />}
                   <AppUpdateBanner />
                 </>
               )}
               <UpdatePrompt />
               {/* pb-16 on phones keeps content clear of the fixed bottom tab bar. */}
-              <div data-testid="subpage" className={"min-h-0 flex-1 overflow-auto " + (phone && !immersive ? "pb-16" : "")}>
-                <Outlet />
+              <div className="flex min-h-0 flex-1">
+                <div data-testid="subpage" className={"min-h-0 min-w-0 flex-1 overflow-auto " + (phone && !immersive ? "pb-16" : "")}>
+                  <Outlet />
+                </div>
+                {agentSidebar?.open && (
+                  <aside aria-label="Agent sidebar" className="w-96 shrink-0 border-l border-line">
+                    <Suspense fallback={null}>
+                      <AgentSidebar robot={current} onClose={agentSidebar.toggle} />
+                    </Suspense>
+                  </aside>
+                )}
               </div>
             </div>
           </ImmersiveContext.Provider>
