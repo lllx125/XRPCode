@@ -15,7 +15,7 @@ const { version } = JSON.parse(readFileSync(path.join(here, "package.json"), "ut
 // Settings merged from XRPWeb's vite.config.ts (Open-STEM/XRPWeb, GPL-3.0) that the
 // reused Monaco / Pyright / Blockly code needs. Not copied: the Google proxy,
 // rollup-plugin-visualizer, the flexlayout/gridstack static copy, devPublicPrefixPlugin.
-export default defineConfig({
+export default defineConfig(({ isSsrBuild }) => ({
   plugins: [fumadocsMdx(MdxConfig), tailwindcss(), reactRouter(), vercelDev()],
   resolve: { alias: { "@": path.join(here, "src") } },
   worker: { format: "es" },
@@ -32,7 +32,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         // Split heavy libraries so a page only loads what it uses.
-        manualChunks(id: string) {
+        // Client build only: in the Node (prerender) build a manual chunk would hoist
+        // modules that are only dynamically imported, running browser-only code in Node.
+        manualChunks: isSsrBuild ? undefined : (id: string) => {
           if (
             id.includes("@codingame") ||
             id.includes("monaco-languageclient") ||
@@ -42,7 +44,9 @@ export default defineConfig({
           ) {
             return "@monaco";
           }
-          if (id.includes("blockly")) return "blockly";
+          // Only the library itself: our web/src/coding/blockly/* and the vendored XRP
+          // blocks must stay in their own lazily loaded chunks (the blocks need Blockly first).
+          if (id.includes("node_modules/blockly") || id.includes("node_modules/@blockly")) return "blockly";
           if (id.includes("/three/")) return "three";
           if (id.includes("fumadocs")) return "fumadocs";
           return undefined;
@@ -50,4 +54,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

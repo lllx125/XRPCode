@@ -12,3 +12,14 @@ export default function AppProviders() {
     </ConnectionProvider>
   );
 }
+
+// The robot providers use browser-only APIs (navigator, window, Web Serial, IndexedDB).
+// A clientLoader makes React Router render HydrateFallback when it prerenders `/` in Node,
+// and the real tree only in the browser (React Router SPA-mode pattern).
+export async function clientLoader() {
+  return null;
+}
+
+export function HydrateFallback() {
+  return <div className="p-8 text-center text-sm text-neutral-500">Loading…</div>;
+}

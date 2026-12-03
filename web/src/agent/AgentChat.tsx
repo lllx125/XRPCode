@@ -1,0 +1,99 @@
+// The robot page's Agent subpage: provider choice, chat list, the selected chat, terminal setup.
+import { useCallback, useEffect, useState } from "react";
+import type { AgentProviderId, Chat, ProviderInfo } from "@xrpcode/core";
+import type { CurrentRobot } from "@/site/RobotContext";
+import { agentClient } from "./agent-client";
+import { ChatView } from "./ChatView";
+import { ProviderSetup } from "./ProviderSetup";
+import { TerminalSetup } from "./TerminalSetup";
+
+export function AgentChat({ robot }: { robot: CurrentRobot }) {
+  const robotId = robot.robotId;
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [provider, setProvider] = useState<AgentProviderId>("codex");
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [chatId, setChatId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadProviders = useCallback(() => {
+    agentClient.providers().then(setProviders, (e: Error) => setError(e.message));
+  }, []);
+  const loadChats = useCallback(() => {
+    if (!robotId) return;
+    agentClient.chats(robotId).then(
+      (list) => {
+        setChats(list);
+        setChatId((cur) => cur ?? list[0]?.id ?? null);
+      },
+      (e: Error) => setError(e.message),
+    );
+  }, [robotId]);
+  useEffect(loadProviders, [loadProviders]);
+  useEffect(loadChats, [loadChats]);
+
+  const info = providers.find((p) => p.id === provider);
+  const ready = !!info && info.installed && info.signedIn;
+
+  const create = async () => {
+    if (!robotId) return;
+    try {
+      const chat = await agentClient.createChat(robotId, provider);
+      setChats((c) => [chat, ...c]);
+      setChatId(chat.id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const remove = async (id: string) => {
+    try {
+      await agentClient.deleteChat(id);
+      setChats((c) => c.filter((x) => x.id !== id));
+      setChatId((cur) => (cur === id ? null : cur));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  if (!robotId) return <p className="p-4">Select a robot to chat with the agent.</p>;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-wrap items-center gap-2 border-b p-2">
+        <select aria-label="Provider" className="rounded border px-2 py-1" value={provider} onChange={(e) => setProvider(e.target.value as AgentProviderId)}>
+          <option value="codex">Codex</option>
+          <option value="claude">Claude</option>
+        </select>
+        <button className="rounded border px-2 py-1" disabled={!ready} onClick={create}>
+          New chat
+        </button>
+        {chats.length > 0 && (
+          <select aria-label="Chat" className="rounded border px-2 py-1" value={chatId ?? ""} onChange={(e) => setChatId(e.target.value || null)}>
+            {chats.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.title || "New chat"}
+              </option>
+            ))}
+          </select>
+        )}
+        {chatId && (
+          <button className="rounded border px-2 py-1" onClick={() => remove(chatId)}>
+            Delete chat
+          </button>
+        )}
+      </div>
+      {error && <p role="alert" className="p-2 text-red-600">{error}</p>}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {info && !ready ? (
+          <ProviderSetup provider={info} onChanged={loadProviders} />
+        ) : chatId ? (
+          <ChatView slug={robot.slug} chatId={chatId} />
+        ) : (
+          <p className="p-4">Start a new chat to ask the agent to write code or drive the robot.</p>
+        )}
+      </div>
+      <div className="p-3">
+        <TerminalSetup />
+      </div>
+    </div>
+  );
+}

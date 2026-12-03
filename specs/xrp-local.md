@@ -282,8 +282,8 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 - `scanWifi(session) -> Promise<WifiNetwork[]>`: `session.exec(SNIPPET_SCAN_WIFI, 15000)`, parsed.
 - `setupWifi(session, {ssid, password, name}) -> Promise<{ip: string}>`:
   1. `isValidName(name)` or throw `RobotError("invalid_name")`.
-  2. `session.info()`. If `svc` is missing or differs from `SERVICE_VERSION`, `installServiceFiles(session)`.
-  3. `session.exec(snippetTestWifi(ssid, password), 25000)`. On `ok: false`, throw `RobotError("wifi_failed", {status})` and write nothing. (The UI explains: wrong password, network not found or 5 GHz only, or an enterprise network such as eduroam.)
+  2. `session.info()`. If `service` is missing or differs from `SERVICE_VERSION`, `installServiceFiles(session)`.
+  3. `session.exec(snippetTestWifi(ssid, password), 25000)`. On `ok: false`, throw `WifiFailedError` (a `RobotError` with code `wifi_failed` and a numeric `status` field) and write nothing. (The UI explains: wrong password, network not found or 5 GHz only, or an enterprise network such as eduroam.)
   4. `readConfig`, then `writeConfig` with `name`, `wifi: {ssid, password}`, `bluetooth_when_wifi: false`.
   5. Return `{ip}`. The caller decides whether to restart the robot (Robot setup's `restart`); the service starts only after a reset.
   - Over a Wi-Fi session, step 3 can drop the current link when the robot joins a different network; the call then fails with `transport_closed` and the config is not written (the user sets up the new network over USB or Bluetooth).
@@ -329,13 +329,13 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 
 - `readConfig`: missing file and invalid JSON give `DEFAULT_CONFIG`; unknown keys survive a `setName`.
 - `setName` rejects `"Bad Name"` with `invalid_name` and writes nothing.
-- `setupWifi`: installs the service only when `svc` is missing or outdated; a failed test (`fake.handle` answering `{"ok":false,"status":-2}`) throws `wifi_failed` with the status and leaves `config.json` unchanged; success writes `name`, `wifi` and `bluetooth_when_wifi: false` and returns the IP.
+- `setupWifi`: installs the service only when `service` is missing or outdated; a failed test (`fake.handle` answering `{"ok":false,"status":-2}`) throws `wifi_failed` with the status and leaves `config.json` unchanged; success writes `name`, `wifi` and `bluetooth_when_wifi: false` and returns the IP.
 - `snippetTestWifi` embeds an SSID containing quotes and backslashes as `JSON.stringify(ssid)`.
 - `scanWifi` parses 12 entries; each line of the snippet's output for 32-character SSIDs is under 160 characters.
 
 ### tests/hardware/xrp-local.test.ts (Vitest `hardware` project)
 
-Needs a robot over USB with Wi-Fi credentials in `XRP_WIFI_SSID` / `XRP_WIFI_PASSWORD`. Uses a `ReplRobotSession` over the app's `SerialTransport` with `setupWifi` to install and configure, then resets the robot; Wi-Fi checks use `fetch` and Connection's `WebSocketTransport` from Node.
+Needs a robot over USB with Wi-Fi credentials (only `test_status_and_identify` is implemented so far; the rest are `it.todo`) in `XRP_WIFI_SSID` / `XRP_WIFI_PASSWORD`. Uses a `ReplRobotSession` over the app's `SerialTransport` with `setupWifi` to install and configure, then resets the robot; Wi-Fi checks use `fetch` and Connection's `WebSocketTransport` from Node.
 
 - `test_boot_with_broken_service`: a syntax error in `/lib/xrpcode/start.py` still boots to the REPL and writes `boot_error.txt`.
 - `test_status_and_identify`: `GET /xrp/status` matches the schema; `POST /xrp/identify` → `204`.

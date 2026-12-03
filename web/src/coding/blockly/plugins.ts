@@ -132,6 +132,7 @@ export class PluginManager {
     const { Blockly } = await import("@/vendor/xrpweb/blockly/blockly-global");
     if (!Blockly.Blocks["xrp_servo_deg"]) return;
     Blockly.Blocks["xrp_servo_deg"] = {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Blockly block `this` (ported from XRPWeb)
       init: function (this: any) {
         this.appendDummyInput()
           .appendField(Blockly.Msg["XRP_SERVO"] ?? "Servo:")

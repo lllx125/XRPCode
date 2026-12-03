@@ -37,6 +37,8 @@ Tests: `tests/web/control/*.test.ts(x)`.
 
 ## Implementations
 
+UI strings are plain English for now (not yet in the i18n files).
+
 ### web/src/control/inputs.ts
 
 Mirrors the official `XRPLib/gamepad.py` and XRPWeb `joystickmgr.ts` exactly.
@@ -80,6 +82,7 @@ The file format of `/control_panel.json`.
   - `label`: `text` (≤ 80 characters).
   - `abxy`: no extra fields (see `default-layout.ts`).
 - `keys`: extra key bindings (`KeyboardEvent.code` → input, with `value` for axes, default `1` for buttons). They override the defaults for those keys.
+- `layoutInputs(layout): Set<InputName>` lists the inputs a layout can reach.
 - `parseLayout(text: string): {layout: PanelLayout; warnings: string[]} | {error: string}`:
   - Invalid JSON, wrong `version`, unknown widget `type`, unknown input names or out-of-grid widgets → `error` (with the widget index and field), shown in the panel with an **Edit layout** button.
   - Overlapping widgets and unknown extra fields → `warnings` (shown in a dismissible banner).
@@ -107,12 +110,12 @@ The file format of `/control_panel.json`.
 ### web/src/control/keyboard.ts
 
 - `DEFAULT_KEYS` (official IDE mapping): `KeyA/KeyD` → `X1` −1/+1, `KeyW/KeyS` → `Y1` −1/+1, `KeyJ/KeyL` → `X2` −1/+1, `KeyI/KeyK` → `Y2` −1/+1, `Digit1`–`Digit8` → `BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y, BUMPER_L, BUMPER_R, TRIGGER_L, TRIGGER_R`, `Digit9` → `BACK`, `Digit0` → `START`, arrow keys → `DPAD_*`.
-- `attachKeyboard(state: InputState, keys: KeyMap): () => void`: `keydown`/`keyup` on `window`; ignores events whose target is an input/textarea/contenteditable; ignores auto-repeat; `preventDefault` for mapped keys (no page scroll). Releasing one of two opposite keys while the other is held restores the held one's value.
+- `buildKeyMap(layoutKeys?): KeyMap` (defaults plus layout overrides) and `describeKeys(keys): string[]` (legend lines). `attachKeyboard(state: InputState, keys: KeyMap): () => void`: `keydown`/`keyup` on `window`; ignores events whose target is an input/textarea/contenteditable; ignores auto-repeat; `preventDefault` for mapped keys (no page scroll). Releasing one of two opposite keys while the other is held restores the held one's value.
 - The panel shows a "Keyboard" legend (toggle) listing the active bindings.
 
 ### web/src/control/gamepad-api.ts
 
-- `attachGamepads(state: InputState): () => void`: listens to `gamepadconnected` / `gamepaddisconnected`; while a gamepad is connected and the page is visible, polls `navigator.getGamepads()` with `requestAnimationFrame` and maps the **standard mapping** exactly as the official IDE: `axes[0..3]` → `X1, Y1, X2, Y2`; `buttons[0..9]` → `A, B, X, Y, BUMPER_L, BUMPER_R, TRIGGER_L, TRIGGER_R, BACK, START`; `buttons[12..15]` → `DPAD_UP, DPAD_DN, DPAD_L, DPAD_R`. Axis values with magnitude < 0.08 are treated as 0 (dead zone).
+- `attachGamepads(state: InputState, onName?: (name: string | null) => void): () => void` (`onName` reports the connected gamepad's name, `null` when none): listens to `gamepadconnected` / `gamepaddisconnected`; while a gamepad is connected and the page is visible, polls `navigator.getGamepads()` with `requestAnimationFrame` and maps the **standard mapping** exactly as the official IDE: `axes[0..3]` → `X1, Y1, X2, Y2`; `buttons[0..9]` → `A, B, X, Y, BUMPER_L, BUMPER_R, TRIGGER_L, TRIGGER_R, BACK, START`; `buttons[12..15]` → `DPAD_UP, DPAD_DN, DPAD_L, DPAD_R`. Axis values with magnitude < 0.08 are treated as 0 (dead zone).
 - Shows the connected gamepad's name in the panel header.
 
 ### web/src/control/sender.ts
@@ -163,7 +166,7 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
 ### web/src/control/device.ts
 
 - `enterControlMode(el)`: on a user tap, `el.requestFullscreen()`, then `screen.orientation.lock("landscape")` (ignored where unsupported, e.g. iOS), and `navigator.wakeLock.request("screen")` (re-requested when the page becomes visible again). `exitControlMode()` releases them.
-- On mobile (`env.mobile`), the panel shows a **Start controller** button that calls `enterControlMode`.
+- `isMobileDevice()`: user-agent check (Android/iOS/Mobile). On mobile, the panel shows a **Start controller** button that calls `enterControlMode`.
 
 ## Tests
 

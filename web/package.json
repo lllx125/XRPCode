@@ -9,7 +9,7 @@
     "prebuild": "pnpm prepare-assets",
     "pretest": "pnpm prepare-assets",
     "dev": "react-router dev",
-    "build": "vite build -c vite.robot-page.config.ts && react-router build",
+    "build": "NODE_OPTIONS=--max-old-space-size=6144 vite build -c vite.robot-page.config.ts && NODE_OPTIONS=--max-old-space-size=6144 react-router build",
     "preview": "vite preview",
     "test": "vitest run --project web --root ..",
     "typecheck": "react-router typegen && tsc --noEmit"
@@ -41,6 +41,7 @@
   "dependencies": {
     "@blockly/field-colour": "6.0.4",
     "@codingame/esbuild-import-meta-url-plugin": "^1.0.3",
+    "@codingame/monaco-vscode-chat-extensions-notebook-task-terminal-testing-common": "11.1.2",
     "@codingame/monaco-vscode-configuration-service-override": "11.1.2",
     "@codingame/monaco-vscode-keybindings-service-override": "11.1.2",
     "@codingame/monaco-vscode-languages-service-override": "11.1.2",
@@ -69,6 +70,7 @@
     "react-i18next": "15",
     "react-markdown": "^10.1.0",
     "react-router": "8",
+    "remark-gfm": "^4.0.1",
     "vscode": "npm:@codingame/monaco-vscode-api@11.1.2",
     "vscode-languageclient": "9.0.1",
     "vscode-languageserver-protocol": "3.17.5",

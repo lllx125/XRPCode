@@ -119,6 +119,7 @@ export type WorkerMessage =
 
 const scope = globalThis as unknown as { postMessage(m: WorkerMessage, t?: Transferable[]): void; onmessage: ((e: MessageEvent<WorkerRequest>) => void) | null };
 // `WorkerGlobalScope` exists only inside workers, so importing this file elsewhere is harmless.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- WorkerGlobalScope is not in the DOM lib
 if (typeof (globalThis as any).WorkerGlobalScope !== "undefined" && self instanceof (globalThis as any).WorkerGlobalScope) {
   scope.onmessage = async (e) => {
     try {

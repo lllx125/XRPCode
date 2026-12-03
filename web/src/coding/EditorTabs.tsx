@@ -21,7 +21,7 @@ export function EditorTabs({ tabs, activePath, onSelect, onClose }: { tabs: Tab[
             {tab.dirty ? " •" : ""}
           </span>
           <button
-            aria-label={t("coding.closeTab", "Close {{name}}", { name: baseName(tab.path) })}
+            aria-label={t("xrpcode.coding.closeTab", "Close {{name}}", { name: baseName(tab.path) })}
             className="rounded px-1 hover:bg-neutral-300 dark:hover:bg-neutral-700"
             onClick={(e) => {
               e.stopPropagation();

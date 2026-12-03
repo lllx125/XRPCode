@@ -59,6 +59,7 @@ Local app (`app/src/workspace/`, TypeScript):
 - `app/src/workspace/workspace.ts` (`Workspace`: one robot's mirror)
 - `app/src/workspace/manager.ts` (`WorkspaceManager`)
 - `app/src/workspace/api.ts` (`workspaceRoutes`)
+- `app/src/workspace/index.ts` (re-exports `WorkspaceManager` and `Workspace` for the App shell's lazy import)
 
 Tests: `tests/core/workspace/*.test.ts`, `tests/web/coding/*.test.ts(x)`, `tests/e2e/coding-editor.spec.ts`, `tests/app/workspace/*.test.ts`.
 
@@ -272,18 +273,19 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 
 ### app/src/workspace/syncdb.ts
 
-- `.xrpcode/sync.json` inside the workspace: `{"version": 1, "robotId": "<id>", "files": {"<path>": {"base": "<sha256>", "size": n, "robotHash": "<sha256>|null", "robotSize": n|null}}, "robotScannedAt": <unix ms>|null}`.
-- `class SyncDb(path)`: `load()` (App shell's `readJsonFile`, fallback empty), `save()` (`writeJsonFile`), `setBase(path, sha, size)`, `setRobot(path, sha | null, size | null)`, `forget(path)`, `get(path)`.
+- `.xrpcode/sync.json` inside the workspace: `{"version": 1, "robotId": "<id>", "files": {"<path>": {"base": "<sha256>", "size": n, "robotHash": "<sha256>|null|\"size:<n>\"", "robotSize": n|null}}, "robotScannedAt": <unix ms>|null}`.
+- `robotHash` is `"size:<n>"` (matches no real hash) when the scan did not hash the file because its size alone proves it differs from the base and from the local copy.
+- `class SyncDb(path, robotId)`: `load()` (App shell's `readJsonFile`, fallback empty), `save()` (`writeJsonFile`), `setBase(path, sha, size)`, `setRobot(path, sha | null, size | null)`, `forget(path)`, `get(path)`, `paths()`.
 
 ### app/src/workspace/workspace.ts
 
 - `class Workspace`
-  - `constructor(root: string, robotId: string, getSession: () => RobotSession | null)`.
+  - `constructor(root: string, robotId: string, getSession: () => RobotSession | null)`; `init()` creates the folder and `.xrpcode/sync.json` (so the folder is found by `robotId`); `close()` stops watchers; `robotConnected` getter.
   - Local file ops on `root` (`node:fs/promises`): `list(path) -> DirEntry[]`, `read(path) -> Uint8Array`, `write(path, data)` (App shell's `writeFileAtomic`), `rename`, `remove`, `mkdir`. Paths are validated with `resolveInside(root, path)`: no `..` segments, no absolute or drive paths, not under `.xrpcode/`; otherwise `HttpError(400, "invalid_path")`.
-  - `scanRobot(): Promise<void>`: one `snippetWalk` via `session.exec`, then `snippetHash` for the files whose robot size equals the base size, then stores the results in `SyncDb`. Throws `RobotBusyError` while a program runs (from the session). No session → `HttpError(409, "robot_not_connected")`.
+  - `scanRobot(): Promise<void>`: one `snippetWalk` via `session.exec`, then `snippetHash` (20 paths per call) for the files whose robot size equals the base size or the local copy's size (those may already be identical), then stores the results in `SyncDb`. Throws `RobotBusyError` while a program runs (from the session). No session → `HttpError(409, "robot_not_connected")`.
   - `status(refresh = false): Promise<FileStatus[]>`: local SHA-256 hashes (`node:crypto`, cached by `(mtimeMs, size)`), robot data from the last scan, state from `syncState`; `refresh` calls `scanRobot()` first.
-  - `pull(paths?: string[]): Promise<SyncResult>`: no `paths` = every file whose state is `robot_changed` or `robot_only` (never overwrites `local_changed` or `conflict` files; those are listed in `conflicts`). Reads with `session.readFile`, writes locally, sets base.
-  - `upload(paths?: string[], force = false): Promise<SyncResult>`: no `paths` = every `local_changed` / `local_only` file. Before writing a file, re-hashes that one robot file (one `snippetHash`) unless the scan is < 5 s old; if it differs from base and `force` is false → `conflicts`. Writes with `session.writeFile` (atomic on the robot), creates parent folders with `mkdir`, sets base and robot hash.
+  - `pull(paths?: string[]): Promise<SyncResult>`: no `paths` = every file whose state is `robot_changed` or `robot_only` (never overwrites `local_changed` or `conflict` files; those are listed in `conflicts`). With explicit `paths` (the user's choice, e.g. the conflict dialog's "Use robot version") the files are overwritten whatever their state. Reads with `session.readFile`, writes locally, sets base.
+  - `upload(paths?: string[], force = false): Promise<SyncResult>`: no `paths` = every `local_changed` / `local_only` file plus `conflict` files (which land in `conflicts` unless `force`). Before writing a file, re-hashes that one robot file (one `snippetHash`) unless the scan is < 5 s old; if it differs from base and `force` is false → `conflicts`. Writes with `session.writeFile` (atomic on the robot), creates parent folders with `mkdir`, sets base and robot hash.
   - Deletions are not propagated in v1: deleting locally or on the robot makes the file `robot_only` / `local_only`; the UI offers "Delete on robot too" / "Delete locally too" explicitly from the file menu.
   - `watch(onEvent: (e: WorkspaceEvent) => void): () => void`: `fs.watch(root, {recursive: true})` (native on Windows and macOS), changes batched for 200 ms into one `changed` event (paths relative to `root`, ignoring `.xrpcode/` and `*.tmp`), so files written by an agent appear in the browser at once.
 - First creation: when a workspace folder is created for a robot that has files, the app does an initial `pull()` the first time the robot is connected (all files are `robot_only`, so nothing local is overwritten).
@@ -294,12 +296,12 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
   - `constructor(connections: ConnectionManager, root: string)`.
   - `workspace(robotId: string): Promise<Workspace>`: folder `root/<formatSlug(name, shortId)>`, found through `.xrpcode/sync.json`'s `robotId` (so a renamed robot keeps its folder; the folder is renamed to the new slug when no other folder has that name). Unknown robot → `HttpError(404, "unknown_robot")`.
   - `connections.onSession(...)`: on the first connect of a robot with no workspace, creates the folder and schedules the initial pull.
-  - `path(robotId): Promise<string>`.
+  - `path(robotId): Promise<string>`; `idle(): Promise<void>` resolves when the initial pulls started so far finished (tests).
   - `close()`: stops every watcher (called by App shell's `stop()`).
 
 ### app/src/workspace/api.ts
 
-- `workspaceRoutes(manager: WorkspaceManager): FastifyPluginAsync`, registered at `/api/workspace`. Errors go through App shell's error handler (`409` busy, `404` unknown robot, `400` invalid path).
+- `workspaceRoutes(manager: WorkspaceManager, opts?: {openPath?: (path) => Promise<unknown>}): FastifyPluginAsync`, registered at `/api/workspace`. Errors go through App shell's error handler (`409` busy, `404` unknown robot, `400` invalid path).
   - `GET /:robotId` → `{path, robotConnected}`.
   - `GET /:robotId/files?path=` → `DirEntry[]`; `GET /:robotId/file?path=` → `application/octet-stream`; `PUT /:robotId/file?path=` (raw body) → `204`; `DELETE /:robotId/file?path=` → `204`; `POST /:robotId/rename` `{src, dst}`; `POST /:robotId/mkdir` `{path}`.
   - `GET /:robotId/status?refresh=0|1` → `FileStatus[]`.

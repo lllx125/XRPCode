@@ -1,0 +1,246 @@
+// Tests of ConnectionManager / ManagedSession with FakeRobot-backed transports
+// (specs/connection.md → "tests/app/connection/manager.test.ts").
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../../app/src/connection/transports/serial", async () => (await import("./_fakes")).serialMock);
+vi.mock("../../../app/src/connection/transports/ble", async () => (await import("./_fakes")).bleMock);
+vi.mock("@xrpcode/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@xrpcode/core")>()),
+  // See _fakes.ts: routed through globalThis to avoid an import cycle.
+  WebSocketTransport: vi.fn(function (o: unknown) {
+    return (globalThis as Record<string, (o: unknown) => unknown>).__fakeWebSocketTransport(o);
+  }),
+}));
+
+import { FakeRobot } from "../../core/connection/fake-robot";
+import { RobotBusyError, utf8Decode, utf8Encode, summaryKey } from "@xrpcode/core";
+import { ConnectionManager, type AppEvent } from "../../../app/src/connection/manager";
+import type { KnownRobotStore } from "../../../app/src/connection/store";
+import {
+  FakeDiscovery,
+  ID,
+  ID2,
+  addRobot,
+  bleSeen,
+  busyHosts,
+  reset,
+  tempStore,
+  until,
+  usbSeen,
+  wifiMap,
+} from "./_fakes";
+
+let store: KnownRobotStore;
+let disc: FakeDiscovery;
+let mgr: ConnectionManager;
+let events: AppEvent[];
+
+beforeEach(async () => {
+  reset();
+  store = await tempStore();
+  disc = new FakeDiscovery();
+  mgr = new ConnectionManager(store, disc.asDiscovery(), "app-client");
+  events = [];
+  mgr.addListener((e) => events.push(e));
+});
+
+const known = (id: string, over = {}) => ({
+  id,
+  shortId: id.slice(11, 16),
+  name: "robo",
+  model: "XRP",
+  lastIp: null,
+  lastTransport: null,
+  lastSeen: 1,
+  bleAddress: null,
+  ...over,
+});
+
+describe("summaries", () => {
+  it("merges USB, Wi-Fi and Bluetooth of one robot, best = usb", async () => {
+    await store.upsert(known(ID));
+    disc.set({ usb: [usbSeen("/dev/a")], ble: [bleSeen("aa")], wifi: wifiMap("10.0.0.5") });
+    const list = mgr.summaries();
+    expect(list).toHaveLength(1);
+    expect(list[0].best).toBe("usb");
+    expect(Object.keys(list[0].transports).sort()).toEqual(["bluetooth", "usb", "wifi"]);
+  });
+
+  it("keeps a Bluetooth entry separate when two known robots share its short id", async () => {
+    const other = "1234567890bd500a".slice(0, 11) + ID.slice(11);
+    await store.upsert(known(ID));
+    await store.upsert(known(other));
+    disc.set({ ble: [bleSeen("aa")] });
+    const list = mgr.summaries();
+    expect(list).toHaveLength(3);
+    expect(list.map(summaryKey)).toContain("ble:XRP-d500a");
+  });
+
+  it("lists an unidentified USB port and identifies it on connect", async () => {
+    addRobot("usb", "/dev/x", ID2);
+    disc.set({ usb: [usbSeen("/dev/x", null)] });
+    expect(mgr.summaries().map(summaryKey)).toEqual(["usb:/dev/x"]);
+    const s = await mgr.connect("usb:/dev/x");
+    expect(s.robotId).toBe(ID2);
+    expect(store.get(ID2)?.lastTransport).toBe("usb");
+  });
+});
+
+describe("automatic upgrade", () => {
+  it("Bluetooth → Wi-Fi when Wi-Fi appears; same ManagedSession; console keeps working", async () => {
+    addRobot("bluetooth", "aa");
+    const wifi = addRobot("wifi", "10.0.0.5");
+    await store.upsert(known(ID));
+    disc.set({ ble: [bleSeen("aa")] });
+    const s = await mgr.connect(ID);
+    expect(s.transportKind).toBe("bluetooth");
+    const seen: string[] = [];
+    s.onConsole((d) => seen.push(utf8Decode(d)));
+    disc.set({ wifi: wifiMap("10.0.0.5") });
+    await until(() => mgr.session(ID)?.currentKind === "wifi");
+    expect(mgr.session(ID)).toBe(s);
+    wifi.transport.deliver(utf8Encode("hello"));
+    expect(seen.join("")).toContain("hello");
+    expect(events.some((e) => e.type === "state" && e.connection?.state === "switching")).toBe(true);
+  });
+
+  it("not while pinned", async () => {
+    addRobot("bluetooth", "aa");
+    addRobot("wifi", "10.0.0.5");
+    await store.upsert(known(ID));
+    disc.set({ ble: [bleSeen("aa")] });
+    await mgr.connect(ID);
+    await mgr.switch(ID, "bluetooth");
+    disc.set({ wifi: wifiMap("10.0.0.5") });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mgr.session(ID)?.currentKind).toBe("bluetooth");
+    // Unpinning lets it upgrade.
+    await mgr.switch(ID, null);
+    await until(() => mgr.session(ID)?.currentKind === "wifi");
+  });
+
+  it("waits for a queued command to finish", async () => {
+    const ble = addRobot("bluetooth", "aa");
+    addRobot("wifi", "10.0.0.5");
+    ble.handle("SLOW", async (_c, ctx) => {
+      await ctx.sleep(150);
+      return "done";
+    });
+    await store.upsert(known(ID));
+    disc.set({ ble: [bleSeen("aa")] });
+    const s = await mgr.connect(ID);
+    const p = s.exec("SLOW");
+    await new Promise((r) => setTimeout(r, 20));
+    disc.set({ wifi: wifiMap("10.0.0.5") });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(s.currentKind).toBe("bluetooth"); // still waiting for the command
+    expect((await p).stdout).toContain("done");
+    await until(() => s.currentKind === "wifi");
+  });
+
+  it("not Bluetooth → Wi-Fi while a program runs", async () => {
+    const ble = addRobot("bluetooth", "aa");
+    addRobot("wifi", "10.0.0.5");
+    ble.setProgram("/main.py", FakeRobot.programLoop());
+    await store.upsert(known(ID));
+    disc.set({ ble: [bleSeen("aa")] });
+    const s = await mgr.connect(ID);
+    const run = s.run("/main.py", () => undefined);
+    await until(() => ble.busy);
+    disc.set({ wifi: wifiMap("10.0.0.5") });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(s.currentKind).toBe("bluetooth");
+    await s.stop();
+    expect((await run).stderr).toContain("reset");
+    await until(() => s.currentKind === "wifi");
+  });
+
+  it("USB ↔ Wi-Fi while running adopts the program", async () => {
+    const wifi = addRobot("wifi", "10.0.0.5");
+    const usb = addRobot("usb", "/dev/a");
+    wifi.setProgram("/main.py", FakeRobot.programLoop());
+    await store.upsert(known(ID));
+    disc.set({ wifi: wifiMap("10.0.0.5") });
+    const s = await mgr.connect(ID);
+    const out: string[] = [];
+    const run = s.run("/main.py", (d) => out.push(utf8Decode(d)));
+    await until(() => wifi.busy);
+    disc.set({ usb: [usbSeen("/dev/a")] });
+    await until(() => s.currentKind === "usb");
+    expect(s.running).toBe(true);
+    // The program ends on the robot: its raw-REPL end framing arrives over USB.
+    usb.transport.deliver(utf8Encode("last line\r\n\x04\x04>"));
+    const r = await run;
+    expect(r.stdout).toContain("last line");
+    expect(s.running).toBe(false);
+  });
+});
+
+describe("loss", () => {
+  it("USB unplugged while Wi-Fi is available → reconnects over Wi-Fi", async () => {
+    const usb = addRobot("usb", "/dev/a");
+    addRobot("wifi", "10.0.0.5");
+    await store.upsert(known(ID));
+    disc.set({ usb: [usbSeen("/dev/a")], wifi: wifiMap("10.0.0.5") });
+    const s = await mgr.connect(ID);
+    expect(s.currentKind).toBe("usb");
+    const closed = vi.fn();
+    s.onClose(closed);
+    usb.disconnect("device_lost");
+    await until(() => s.currentKind === "wifi");
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it("nothing available → closed event", async () => {
+    const usb = addRobot("usb", "/dev/a");
+    await store.upsert(known(ID));
+    disc.set({ usb: [usbSeen("/dev/a")] });
+    const s = await mgr.connect(ID);
+    const closed = vi.fn();
+    s.onClose(closed);
+    usb.disconnect("device_lost");
+    await until(() => events.some((e) => e.type === "closed"));
+    expect(closed).toHaveBeenCalledWith(expect.objectContaining({ code: "device_lost" }));
+    expect(mgr.session(ID)).toBeNull();
+  });
+
+  it("two failed status probes close a Wi-Fi link with device_lost", async () => {
+    addRobot("wifi", "10.0.0.5");
+    await store.upsert(known(ID));
+    disc.set({ wifi: wifiMap("10.0.0.5") });
+    await mgr.connect(ID);
+    disc.set({ wifi: new Map(), wifiFailures: new Map([[ID, 1]]) });
+    expect(mgr.session(ID)).not.toBeNull();
+    disc.set({ wifiFailures: new Map([[ID, 2]]) });
+    await until(() => events.some((e) => e.type === "closed" && e.reason.code === "device_lost"));
+  });
+});
+
+describe("Wi-Fi lease", () => {
+  it("busy → RobotBusyError; takeover succeeds", async () => {
+    addRobot("wifi", "10.0.0.5");
+    busyHosts.add("10.0.0.5");
+    await store.upsert(known(ID));
+    disc.set({ wifi: wifiMap("10.0.0.5") });
+    await expect(mgr.connect(ID)).rejects.toBeInstanceOf(RobotBusyError);
+    const s = await mgr.connect(ID, { takeover: true });
+    expect(s.currentKind).toBe("wifi");
+    expect(store.get(ID)?.lastIp).toBe("10.0.0.5");
+  });
+});
+
+describe("onSession and disconnect", () => {
+  it("fires onSession once per robot and disconnect closes", async () => {
+    addRobot("usb", "/dev/a");
+    await store.upsert(known(ID));
+    disc.set({ usb: [usbSeen("/dev/a")] });
+    const onSession = vi.fn();
+    mgr.onSession(onSession);
+    await mgr.connect(ID);
+    await mgr.disconnect(ID);
+    expect(mgr.session(ID)).toBeNull();
+    await mgr.connect(ID);
+    expect(onSession).toHaveBeenCalledTimes(1);
+    expect(mgr.summaries()[0].connection?.state).toBe("connected");
+  });
+});

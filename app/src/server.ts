@@ -57,13 +57,17 @@ async function defaultModules(): Promise<ServerModules> {
   const wsApi = await import("./workspace/api.js");
   const real: ServerModules = {
     createStore: () => new conn.KnownRobotStore(),
-    createDiscovery: (store, onChange) => new conn.Discovery(store, onChange),
-    createManager: (store, discovery, clientId) => new conn.ConnectionManager(store, discovery, clientId),
-    createWorkspaces: (manager, root) => new ws.WorkspaceManager(manager, root),
+    createDiscovery: (store, onChange) => new conn.Discovery(store as InstanceType<typeof conn.KnownRobotStore>, onChange),
+    createManager: (store, discovery, clientId) => new conn.ConnectionManager(
+        store as InstanceType<typeof conn.KnownRobotStore>,
+        discovery as InstanceType<typeof conn.Discovery>,
+        clientId,
+      ),
+    createWorkspaces: (manager, root) => new ws.WorkspaceManager(manager as InstanceType<typeof conn.ConnectionManager>, root),
     createAgent: (deps) => agent.createAgent(deps),
-    connectionRoutes: (m) => api.connectionRoutes(m),
+    connectionRoutes: (m) => api.connectionRoutes(m as InstanceType<typeof conn.ConnectionManager>),
     setupRoutes: () => setup.setupRoutes(),
-    workspaceRoutes: (w) => wsApi.workspaceRoutes(w),
+    workspaceRoutes: (w) => wsApi.workspaceRoutes(w as InstanceType<typeof ws.WorkspaceManager>),
   };
   return real;
 }

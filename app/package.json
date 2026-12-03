@@ -6,16 +6,23 @@
   "author": "Cornell Cup Robotics",
   "main": "dist/main.js",
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/main.js --external:electron --external:serialport --external:@stoprocent/noble --external:@anthropic-ai/claude-agent-sdk",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/main.js --external:electron --external:serialport --external:@stoprocent/noble --external:@anthropic-ai/claude-agent-sdk --loader:.md=text",
     "dev": "pnpm run build && electron .",
     "dist": "pnpm run build && electron-builder",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.335",
     "@fastify/websocket": "^11.0.0",
+    "@modelcontextprotocol/sdk": "^1",
+    "@stoprocent/noble": "^2.8.0",
+    "@xrpcode/core": "workspace:^",
+    "cross-spawn": "^8.0.0",
     "fastify": "^5.0.0",
     "pino": "^9.0.0",
-    "pino-roll": "^3.0.0"
+    "pino-roll": "^3.0.0",
+    "serialport": "^13",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

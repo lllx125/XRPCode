@@ -27,7 +27,17 @@ export default tseslint.config(
     rules: {
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
+      // `_`-prefixed names mark intentionally unused parameters / destructured fields.
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_", destructuredArrayIgnorePattern: "^_" },
+      ],
     },
+  },
+  {
+    // Ported from XRPWeb with minimal changes (specs/coding-panel.md): keep its @ts-nocheck.
+    files: ["web/src/coding/monaco/**"],
+    rules: { "@typescript-eslint/ban-ts-comment": "off", "@typescript-eslint/no-unused-vars": "off", "no-useless-assignment": "off" },
   },
   {
     files: ["web/src/**/*.{ts,tsx}"],

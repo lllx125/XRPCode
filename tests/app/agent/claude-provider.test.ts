@@ -1,0 +1,149 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentEvent, Chat } from "@xrpcode/core";
+import { ClaudeProvider, LOST_MEMORY_NOTE, type ClaudeDeps } from "../../../app/src/agent/providers/claude";
+import { ProviderNotReady } from "../../../app/src/agent/providers/base";
+import { setPathsForTests } from "../../../app/src/paths";
+
+type Msg = Record<string, unknown>;
+
+/** A `query` stand-in that records its arguments and yields `script` (or throws). */
+function fakeQuery(script: Msg[] | (() => AsyncGenerator<Msg>)) {
+  const calls: { prompt: string; options: any }[] = [];
+  const query: ClaudeDeps["query"] = (args) => {
+    calls.push(args);
+    if (typeof script === "function") return script() as never;
+    return (async function* () {
+      for (const m of script) yield m;
+    })() as never;
+  };
+  return { calls, query };
+}
+
+const init = { type: "system", subtype: "init", session_id: "sess-1" };
+const done = { type: "result", subtype: "success", is_error: false, result: "ok" };
+
+function setup(script: Msg[] | (() => AsyncGenerator<Msg>), key: string | null = "sk-ant-key") {
+  const q = fakeQuery(script);
+  const provider = new ClaudeProvider({ query: q.query, getApiKey: async () => key });
+  const chat = { id: "c1", providerSession: null, allowedTools: [] as string[] } as unknown as Chat;
+  return { ...q, provider, chat };
+}
+
+async function run(s: ReturnType<typeof setup>, text = "hi", onEvent?: (e: AgentEvent) => void): Promise<AgentEvent[]> {
+  const events: AgentEvent[] = [];
+  await s.provider.startChat(s.chat, "/work", "INSTR", "http://127.0.0.1:47823/mcp?chat=c1");
+  await s.provider.send(s.chat, text, (e) => {
+    events.push(e);
+    onEvent?.(e);
+  });
+  return events;
+}
+
+beforeEach(() => setPathsForTests("/tmp/xrpcode-claude-test"));
+
+describe("ClaudeProvider", () => {
+  it("passes the key, private config dir, MCP url and allowed tools; resumes on the next turn", async () => {
+    const s = setup([init, done]);
+    await run(s);
+    const o = s.calls[0].options;
+    expect(o.env.ANTHROPIC_API_KEY).toBe("sk-ant-key");
+    expect(o.env.CLAUDE_CONFIG_DIR).toContain("claude-config");
+    expect(o.mcpServers.xrpcode).toEqual({ type: "http", url: "http://127.0.0.1:47823/mcp?chat=c1" });
+    expect(o.allowedTools).toEqual(["mcp__xrpcode"]);
+    expect(o.systemPrompt).toMatchObject({ preset: "claude_code", append: "INSTR" });
+    expect(o.resume).toBeUndefined();
+    expect(s.chat.providerSession).toBe("sess-1");
+
+    await s.provider.send(s.chat, "again", () => undefined);
+    expect(s.calls[1].options.resume).toBe("sess-1");
+  });
+
+  it("refuses without an API key", async () => {
+    const s = setup([init, done], null);
+    await s.provider.startChat(s.chat, "/w", "I", "u");
+    await expect(s.provider.send(s.chat, "x", () => undefined)).rejects.toBeInstanceOf(ProviderNotReady);
+    expect(await s.provider.status()).toMatchObject({ signedIn: false });
+  });
+
+  it("maps SDK messages to events", async () => {
+    const s = setup([
+      init,
+      { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Hi" } } },
+      { type: "assistant", message: { content: [{ type: "text", text: "Hi there" }, { type: "tool_use", id: "t1", name: "mcp__xrpcode__list_robots", input: {} }] } },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "text", text: "[]" }], is_error: false }] } },
+      done,
+    ]);
+    const ev = await run(s);
+    expect(ev).toEqual([
+      { type: "delta", text: "Hi" },
+      { type: "assistant", text: "Hi there" },
+      { type: "tool", id: "t1", name: "list_robots", input: {}, status: "running" },
+      { type: "tool", id: "t1", name: "", input: null, status: "done", output: "[]" },
+      { type: "turn_end", reason: "done" },
+    ]);
+  });
+
+  it("reports an error result", async () => {
+    const s = setup([init, { type: "result", subtype: "error_during_execution", is_error: true, result: "bad" }]);
+    expect((await run(s)).at(-1)).toEqual({ type: "turn_end", reason: "error", error: "bad" });
+  });
+
+  it("canUseTool waits for the user, remembers accept_for_chat and denies on decline", async () => {
+    const emitted: AgentEvent[] = [];
+    const requests = () => emitted.filter((e) => e.type === "approval_request") as Extract<AgentEvent, { type: "approval_request" }>[];
+    // The scripted turn calls the permission callback the way the SDK would.
+    const s = setup(async function* () {
+      yield init;
+      const canUse = s.calls[0].options.canUseTool as (n: string, i: unknown) => Promise<{ behavior: string }>;
+
+      const first = canUse("Bash", { command: "ls" });
+      await vi.waitFor(() => expect(requests()).toHaveLength(1));
+      expect(requests()[0]).toMatchObject({ kind: "command", summary: "ls" });
+      await s.provider.resolveApproval(requests()[0].requestId, "accept_for_chat");
+      expect((await first).behavior).toBe("allow");
+
+      // Bash is now allowed for the chat: no new request.
+      expect((await canUse("Bash", { command: "pwd" })).behavior).toBe("allow");
+      expect(requests()).toHaveLength(1);
+
+      const edit = canUse("Edit", { file_path: "/a" });
+      await vi.waitFor(() => expect(requests()).toHaveLength(2));
+      expect(requests()[1].kind).toBe("file");
+      await s.provider.resolveApproval(requests()[1].requestId, "decline");
+      expect(await edit).toMatchObject({ behavior: "deny" });
+      yield done;
+    });
+    await s.provider.startChat(s.chat, "/w", "I", "u");
+    await s.provider.send(s.chat, "x", (e) => emitted.push(e));
+    expect(s.chat.allowedTools).toEqual(["Bash"]);
+  });
+
+  it("interrupt aborts the controller and ends the turn as interrupted", async () => {
+    const s = setup(async function* () {
+      yield init;
+      await new Promise((_, rej) => s.calls[0].options.abortController.signal.addEventListener("abort", () => rej(new Error("aborted"))));
+    });
+    const events: AgentEvent[] = [];
+    await s.provider.startChat(s.chat, "/w", "I", "u");
+    const p = s.provider.send(s.chat, "x", (e) => events.push(e));
+    await vi.waitFor(() => expect(s.calls).toHaveLength(1));
+    await s.provider.interrupt(s.chat);
+    await p;
+    expect(events.at(-1)).toEqual({ type: "turn_end", reason: "interrupted" });
+  });
+
+  it("starts a fresh session with a note when resume fails", async () => {
+    let n = 0;
+    const s = setup(async function* () {
+      if (n++ === 0) throw new Error("No conversation found");
+      yield init;
+      yield done;
+    });
+    s.chat.providerSession = "old";
+    const ev = await run(s);
+    expect(s.calls[0].options.resume).toBe("old");
+    expect(s.calls[1].options.resume).toBeUndefined();
+    expect(ev[0]).toEqual({ type: "assistant", text: LOST_MEMORY_NOTE });
+    expect(s.chat.providerSession).toBe("sess-1");
+  });
+});

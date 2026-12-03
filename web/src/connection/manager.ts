@@ -1,0 +1,472 @@
+/**
+ * Browser-only connection management, used when the local app is not
+ * available (see `specs/connection.md` -> "manager.ts").
+ *
+ * It keeps one `RobotSession` per robot id, lists the robots the browser may
+ * use (granted USB ports and Bluetooth devices, the robot that serves this
+ * page, remembered robots) and enforces the one-active-link rule.
+ */
+import {
+  RobotError,
+  RobotMismatchError,
+  RobotTimeoutError,
+  ReplRobotSession,
+  TRANSPORT_PRIORITY,
+  WebSocketTransport,
+  defaultName,
+  fetchRobotStatus,
+  normalizeName,
+  shortIdFromBleName,
+  type RobotInfo,
+  type RobotSession,
+  type RobotSummary,
+  type Transport,
+  type TransportKind,
+} from "@xrpcode/core";
+import type { Environment } from "./environment";
+import { grantedXrpPorts, requestXrpPort, WebSerialTransport, type SerialPortLike } from "./transports/webserial";
+import {
+  grantedXrpDevices,
+  requestXrpDevice,
+  WebBluetoothTransport,
+  type BluetoothDeviceLike,
+} from "./transports/webbluetooth";
+
+const CLIENT_ID_KEY = "xrpcode.clientId";
+const KNOWN_ROBOTS_KEY = "xrpcode.knownRobots";
+const RECENT_PAGES_KEY = "xrpcode.recentRobotPages";
+const MAX_RECENT_PAGES = 10;
+const STATUS_POLL_MS = 5000;
+
+/** This browser's controller id for the Wi-Fi lease; one per origin, shared by all tabs. */
+export function getBrowserClientId(storage: Storage = localStorage): string {
+  try {
+    const existing = storage.getItem(CLIENT_ID_KEY);
+    if (existing) return existing;
+  } catch {
+    /* storage blocked: fall through to a per-load id */
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const id = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    storage.setItem(CLIENT_ID_KEY, id);
+  } catch {
+    /* ignore */
+  }
+  return id;
+}
+
+/** A robot remembered across visits. */
+interface KnownRobot {
+  id: string;
+  shortId: string;
+  name: string;
+  model: string;
+  lastTransport: TransportKind;
+  lastIp: string | null;
+  lastSeen: number;
+}
+
+export type BrowserEvent = { type: "changed" } | { type: "usbAvailable"; robotId: string };
+
+/** Everything the manager needs from the outside; tests replace parts of it. */
+export interface ManagerDeps {
+  /** Opens the transport for a connect call (default: Web Serial / Web Bluetooth / Wi-Fi socket). */
+  createTransport?(summary: RobotSummary, kind: TransportKind, opts: { takeover?: boolean }): Promise<Transport>;
+  /** Page navigation (default: `location.assign`). */
+  navigate?(url: string): void;
+}
+
+/** Book-keeping for one open link. */
+interface Link {
+  robotId: string;
+  kind: TransportKind;
+  session: ReplRobotSession;
+  transport: Transport;
+  info: RobotInfo;
+  /** The port / device behind the link, so `list()` can match granted hardware to the robot. */
+  hardware: unknown;
+}
+
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
+export class BrowserConnectionManager {
+  private readonly listeners = new Set<(e: BrowserEvent) => void>();
+  private readonly links = new Map<string, Link>();
+  /** Hardware seen by `list()`, by summary detail, so `connect` can find the port / device again. */
+  private readonly ports = new Map<string, SerialPortLike>();
+  private readonly devices = new Map<string, BluetoothDeviceLike>();
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private pollFailures = 0;
+
+  constructor(
+    private readonly env: Environment,
+    private readonly storage: Storage = localStorage,
+    private readonly deps: ManagerDeps = {},
+  ) {
+    // A granted USB port was plugged in while a robot is connected over another transport:
+    // let the UI offer the switch.
+    if (env.webSerial) {
+      (navigator as Navigator & { serial?: EventTarget }).serial?.addEventListener("connect", () => {
+        for (const link of this.links.values()) {
+          if (link.kind !== "usb") this.emit({ type: "usbAvailable", robotId: link.robotId });
+        }
+        this.emit({ type: "changed" });
+      });
+      (navigator as Navigator & { serial?: EventTarget }).serial?.addEventListener("disconnect", () =>
+        this.emit({ type: "changed" }),
+      );
+    }
+  }
+
+  subscribe(cb: (e: BrowserEvent) => void): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+  private emit(e: BrowserEvent): void {
+    for (const cb of [...this.listeners]) cb(e);
+  }
+
+  // -- storage helpers -------------------------------------------------------
+
+  private known(): KnownRobot[] {
+    try {
+      const raw = JSON.parse(this.storage.getItem(KNOWN_ROBOTS_KEY) ?? "[]");
+      return Array.isArray(raw) ? (raw as KnownRobot[]) : [];
+    } catch {
+      return [];
+    }
+  }
+  private remember(info: RobotInfo, kind: TransportKind, ip: string | null): void {
+    const list = this.known().filter((k) => k.id !== info.id);
+    list.unshift({
+      id: info.id,
+      shortId: info.shortId,
+      name: info.name,
+      model: info.model,
+      lastTransport: kind,
+      lastIp: ip ?? info.wifi.ip,
+      lastSeen: Date.now(),
+    });
+    try {
+      this.storage.setItem(KNOWN_ROBOTS_KEY, JSON.stringify(list.slice(0, 50)));
+    } catch {
+      /* storage full or blocked: remembering is a convenience */
+    }
+  }
+
+  // -- listing ---------------------------------------------------------------
+
+  /** Builds the robot list: connected links, granted hardware, the page's robot, remembered robots. */
+  async list(): Promise<RobotSummary[]> {
+    const known = this.known();
+    const byKey = new Map<string, RobotSummary>();
+    /** Finds or creates the summary of a robot known by `shortId` (or an unidentified item). */
+    const upsert = (shortId: string | null, fallbackKey: string): RobotSummary => {
+      const k = shortId ? known.find((r) => r.shortId === shortId) : undefined;
+      const key = k?.id ?? (shortId ? "short:" + shortId : fallbackKey);
+      let s = byKey.get(key);
+      if (!s) {
+        s = {
+          id: k?.id ?? null,
+          shortId: k?.shortId ?? shortId,
+          name: k?.name ?? (shortId ? defaultName(shortId) : null),
+          model: k?.model ?? null,
+          transports: {},
+          best: null,
+          connection: null,
+          running: null,
+          lastSeen: k?.lastSeen ?? null,
+        };
+        byKey.set(key, s);
+      }
+      return s;
+    };
+
+    // Remembered robots first: they show as offline in the row of their last transport.
+    for (const k of known) {
+      const s = upsert(k.shortId, k.id);
+      s.transports[k.lastTransport] = { available: false, detail: k.lastIp ?? "" };
+    }
+
+    // Connected robots.
+    for (const link of this.links.values()) {
+      const s = upsert(link.info.shortId, link.robotId);
+      s.id = link.robotId;
+      s.name = link.info.name;
+      s.model = link.info.model;
+      s.transports[link.kind] = { available: true, detail: link.kind === "wifi" ? (link.info.wifi.ip ?? "") : (s.transports[link.kind]?.detail ?? link.kind) };
+      s.connection = { transport: link.kind, pinned: false, state: link.transport.isOpen ? "connected" : "disconnected" };
+      s.running = link.session.running;
+      s.lastSeen = Date.now();
+    }
+
+    if (this.env.webSerial) {
+      const ports = await grantedXrpPorts().catch(() => [] as SerialPortLike[]);
+      ports.forEach((port, i) => {
+        const owner = [...this.links.values()].find((l) => l.hardware === port);
+        const detail = `USB port ${i + 1}`;
+        this.ports.set(detail, port);
+        const s = owner ? upsert(owner.info.shortId, owner.robotId) : upsert(null, "usb:" + detail);
+        s.transports.usb = { available: true, detail };
+        if (!owner) s.lastSeen = Date.now();
+      });
+    }
+
+    if (this.env.webBluetooth) {
+      for (const device of await grantedXrpDevices()) {
+        const name = device.name ?? "";
+        const shortId = shortIdFromBleName(name);
+        this.devices.set(name, device);
+        const s = upsert(shortId, "ble:" + name);
+        s.transports.bluetooth = { available: true, detail: name };
+        s.lastSeen = Date.now();
+      }
+    }
+
+    if (this.env.onRobotPage) {
+      const status = await fetchRobotStatus(location.host);
+      if (status) {
+        const s = upsert(status.shortId, status.id);
+        s.id = status.id;
+        s.shortId = status.shortId;
+        s.name = status.name || s.name;
+        s.model = status.model || s.model;
+        s.transports.wifi = { available: true, detail: location.host };
+        s.running = status.running;
+        s.lastSeen = Date.now();
+      }
+    }
+
+    // Finish: `best` is the highest-priority available transport.
+    const out = [...byKey.values()];
+    for (const s of out) {
+      s.best = TRANSPORT_PRIORITY.find((k) => s.transports[k]?.available) ?? null;
+    }
+    return out;
+  }
+
+  // -- connecting ------------------------------------------------------------
+
+  /** Opens the transport for `summary` (default factory). */
+  private async defaultTransport(summary: RobotSummary, kind: TransportKind, opts: { takeover?: boolean }): Promise<Transport> {
+    if (kind === "wifi") {
+      if (!this.env.onRobotPage) throw new RobotError("unsupported", "Wi-Fi needs the robot's own page or the app");
+      const t = new WebSocketTransport({ host: location.host, clientId: getBrowserClientId(this.storage), takeover: opts.takeover });
+      await t.open();
+      return t;
+    }
+    if (kind === "usb") {
+      const detail = summary.transports.usb?.detail ?? "";
+      let port = this.ports.get(detail) ?? [...this.links.values()].find((l) => l.robotId === summary.id)?.hardware;
+      if (!port) {
+        await this.list();
+        port = this.ports.get(detail);
+      }
+      if (!port) throw new RobotError("not_found", "The USB port is not available");
+      const t = new WebSerialTransport(port as SerialPortLike);
+      await t.open();
+      return t;
+    }
+    const detail = summary.transports.bluetooth?.detail ?? "";
+    let device = this.devices.get(detail);
+    if (!device) {
+      await this.list();
+      device = this.devices.get(detail);
+    }
+    if (!device) throw new RobotError("not_found", "The Bluetooth device is not available");
+    const t = new WebBluetoothTransport(device);
+    await t.open();
+    return t;
+  }
+
+  /**
+   * Opens `transport` for `summary`, identifies the robot and makes it the
+   * active link. The previous link to the same robot closes only after the new
+   * `info()` matched; on a mismatch the old link stays.
+   */
+  async connect(summary: RobotSummary, transport: TransportKind, opts: { takeover?: boolean } = {}): Promise<RobotSession> {
+    const t = await (this.deps.createTransport ?? this.defaultTransport.bind(this))(summary, transport, opts);
+    return this.adopt(t, summary.id, transport, null, summary.transports[transport]?.detail ?? null);
+  }
+
+  /** Common tail of `connect` / `searchUsb` / `searchBluetooth`. */
+  private async adopt(
+    t: Transport,
+    expectedId: string | null,
+    kind: TransportKind,
+    hardware: unknown,
+    detail: string | null,
+  ): Promise<RobotSession> {
+    const session = new ReplRobotSession(t, expectedId ? { expectedId } : {});
+    let info: RobotInfo;
+    try {
+      // `info()` enters the raw REPL and checks the id (RobotMismatchError closes the transport).
+      // On the robot page the status already says who we talk to, so the running program is left alone.
+      info = (kind === "wifi" ? await this.infoFromStatus() : null) ?? (await session.info());
+    } catch (e) {
+      await t.close().catch(() => undefined);
+      throw e;
+    }
+    if (expectedId !== null && info.id !== expectedId) {
+      await t.close().catch(() => undefined);
+      throw new RobotMismatchError("This is a different robot than expected");
+    }
+
+    // One active link per robot: close the old one now that the new one is verified.
+    const old = this.links.get(info.id);
+    const link: Link = { robotId: info.id, kind, session, transport: t, info, hardware };
+    this.links.set(info.id, link);
+    if (old) await old.session.close().catch(() => undefined);
+
+    session.onClose(() => {
+      if (this.links.get(info.id) === link) this.links.delete(info.id);
+      this.emit({ type: "changed" });
+      if (this.links.size === 0) this.stopPolling();
+    });
+    this.remember(info, kind, kind === "wifi" ? (detail ?? info.wifi.ip) : info.wifi.ip);
+    if (kind === "wifi" && t instanceof WebSocketTransport) this.startPolling(t);
+    this.emit({ type: "changed" });
+    return session;
+  }
+
+  /** `RobotInfo` from the robot service's status (robot page), without touching the REPL. */
+  private async infoFromStatus(): Promise<RobotInfo | null> {
+    const st = await fetchRobotStatus(location.host);
+    if (!st) return null;
+    return {
+      id: st.id,
+      shortId: st.shortId,
+      name: st.name,
+      model: st.model,
+      firmware: st.firmware,
+      xrplib: st.xrplib,
+      service: st.service,
+      wifi: { configured: true, ssid: st.wifi.ssid, connected: true, ip: st.wifi.ip },
+    };
+  }
+
+  /** Chooser -> open -> `info()` -> remember. */
+  async searchUsb(): Promise<RobotSession> {
+    const port = await requestXrpPort();
+    const t = new WebSerialTransport(port);
+    await t.open();
+    return this.adopt(t, null, "usb", port, null);
+  }
+
+  async searchBluetooth(): Promise<RobotSession> {
+    const device = await requestXrpDevice();
+    const t = new WebBluetoothTransport(device);
+    await t.open();
+    return this.adopt(t, null, "bluetooth", device, device.name ?? null);
+  }
+
+  session(robotId: string): RobotSession | null {
+    return this.links.get(robotId)?.session ?? null;
+  }
+
+  /** Closes every link (used when the app takes over). */
+  async closeAll(): Promise<void> {
+    await Promise.all([...this.links.values()].map((l) => l.session.close().catch(() => undefined)));
+  }
+
+  /**
+   * Re-opens the last transport of a robot that reset on purpose, every second
+   * until it works. Throws `RobotTimeoutError` after `timeoutMs`.
+   */
+  async reconnect(robotId: string, timeoutMs = 20_000): Promise<RobotSession> {
+    const deadline = Date.now() + timeoutMs;
+    const last = this.links.get(robotId);
+    const kind: TransportKind | undefined = last?.kind ?? this.known().find((k) => k.id === robotId)?.lastTransport;
+    if (!kind) throw new RobotError("not_found", "Unknown robot");
+    // The old link is gone or about to be; close it quietly so the port is free.
+    if (last) await last.session.close().catch(() => undefined);
+    for (;;) {
+      try {
+        const summary = (await this.list()).find((s) => s.id === robotId) ?? {
+          id: robotId, shortId: null, name: null, model: null, transports: {}, best: null, connection: null, running: null, lastSeen: null,
+        };
+        return await this.connect(summary, kind);
+      } catch {
+        if (Date.now() + 1000 > deadline) throw new RobotTimeoutError("The robot did not come back in time");
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+  }
+
+  /**
+   * After a page reload: tries to re-open the robot with this URL slug without a
+   * chooser (granted USB port / Bluetooth device). Resolves `null` if it cannot.
+   */
+  async restore(match: (s: RobotSummary) => boolean): Promise<RobotSession | null> {
+    const robots = (await this.list()).filter(match);
+    for (const s of robots) {
+      if (this.links.has(s.id ?? "")) continue;
+      for (const kind of ["usb", "bluetooth"] as const) {
+        if (!s.transports[kind]?.available) continue;
+        try {
+          return await this.connect(s, kind);
+        } catch {
+          /* try the next transport */
+        }
+      }
+    }
+    return null;
+  }
+
+  // -- robot page: status polling -------------------------------------------
+
+  /** Polls `/xrp/status` every 5 s; two failures in a row mean the network dropped silently. */
+  private startPolling(t: WebSocketTransport): void {
+    this.stopPolling();
+    this.pollFailures = 0;
+    this.pollTimer = setInterval(() => {
+      void fetchRobotStatus(location.host).then((status) => {
+        this.pollFailures = status ? 0 : this.pollFailures + 1;
+        if (this.pollFailures >= 2) {
+          this.pollFailures = 0;
+          t.markLost();
+        }
+      });
+    }, STATUS_POLL_MS);
+  }
+  private stopPolling(): void {
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = null;
+  }
+
+  // -- robot pages -----------------------------------------------------------
+
+  /** Opens the robot's own page: `http://<ip>/` or `http://<name>.local/`. */
+  openRobotPage(input: string): void {
+    const text = input.trim();
+    let host: string;
+    let stored: string;
+    if (IPV4.test(text)) {
+      host = text;
+      stored = text;
+    } else {
+      const name = normalizeName(text);
+      if (!name) throw new RobotError("invalid_name", "Enter a robot name or an IP address");
+      host = name + ".local";
+      stored = name;
+    }
+    const recent = [stored, ...this.recentRobotPages().filter((r) => r !== stored)].slice(0, MAX_RECENT_PAGES);
+    try {
+      this.storage.setItem(RECENT_PAGES_KEY, JSON.stringify(recent));
+    } catch {
+      /* ignore */
+    }
+    (this.deps.navigate ?? ((url) => location.assign(url)))("http://" + host + "/");
+  }
+
+  recentRobotPages(): string[] {
+    try {
+      const raw = JSON.parse(this.storage.getItem(RECENT_PAGES_KEY) ?? "[]");
+      return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+}

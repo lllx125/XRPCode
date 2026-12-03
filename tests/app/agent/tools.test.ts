@@ -1,0 +1,156 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ReplRobotSession, type RobotSession, type RobotSummary, type SyncResult } from "@xrpcode/core";
+import { FakeRobot } from "../../core/connection/fake-robot";
+import { ApprovalBroker } from "../../../app/src/agent/approvals";
+import { ConsoleLog } from "../../../app/src/agent/console-log";
+import { ToolError } from "../../../app/src/agent/robots";
+import { XrpTools } from "../../../app/src/agent/tools";
+import { ChatStore } from "../../../app/src/agent/chats";
+
+const ID = "00000000000a1b2c";
+
+/** Everything a tools test needs: a FakeRobot behind a session, fake manager/workspace/docs. */
+async function setup(files: Record<string, string> = {}) {
+  const fake = new FakeRobot({ files });
+  await fake.transport.open();
+  const session = new ReplRobotSession(fake.transport);
+
+  const summary: RobotSummary = {
+    id: ID,
+    shortId: "a1b2c",
+    name: "alice",
+    model: "XRP",
+    transports: {},
+    best: "usb",
+    connection: { transport: "usb", pinned: false, state: "connected" },
+    running: false,
+    lastSeen: 1,
+  };
+  // Like the app's ManagedSession, forward the output of every run() to `onRunOutput`.
+  const runListeners: ((d: Uint8Array) => void)[] = [];
+  const realRun = session.run.bind(session);
+  session.run = (path, onOutput) =>
+    realRun(path, (d) => {
+      runListeners.forEach((l) => l(d));
+      onOutput(d);
+    });
+  (session as unknown as { onRunOutput: unknown }).onRunOutput = (cb: (d: Uint8Array) => void) => runListeners.push(cb);
+  const listeners: ((id: string, s: RobotSession) => void)[] = [];
+  const manager = {
+    summaries: () => [summary],
+    session: () => session as RobotSession,
+    onSession: (cb: (id: string, s: RobotSession) => void) => {
+      listeners.push(cb);
+      return () => undefined;
+    },
+  };
+  // The console log subscribes once per session, as the real manager announces it.
+  const consoleLog = new ConsoleLog(manager);
+  listeners.forEach((l) => l(ID, session));
+
+  const uploads: unknown[][] = [];
+  let uploadResult: SyncResult = { done: [], conflicts: [], errors: {} };
+  const workspaces = {
+    path: async () => "/tmp/ws",
+    workspace: async () => ({
+      status: async () => [],
+      pull: async () => ({ done: [], conflicts: [], errors: {} }),
+      upload: async (...a: unknown[]) => (uploads.push(a), uploadResult),
+    }),
+  };
+  const docs = { index: vi.fn(async () => "index"), search: vi.fn(async () => []), read: vi.fn(async () => "page") };
+  const dir = mkdtempSync(join(tmpdir(), "tools-"));
+  const store = new ChatStore(dir);
+  const approvals = new ApprovalBroker(store);
+  const tools = new XrpTools(manager, workspaces, consoleLog, docs as never, approvals);
+  return { fake, session, tools, uploads, setUpload: (r: SyncResult) => (uploadResult = r), dir };
+}
+
+let cleanup: string[] = [];
+afterEach(() => {
+  cleanup.forEach((d) => rmSync(d, { recursive: true, force: true }));
+  cleanup = [];
+});
+beforeEach(() => void 0);
+
+const call = (t: XrpTools, name: string, args: unknown = {}) => t.find(name)!.handler(args, { chatId: null });
+
+describe("XrpTools", () => {
+  it("list_robots and robot_status cause no robot traffic", async () => {
+    const s = await setup();
+    cleanup.push(s.dir);
+    // The real session has its info cached from the connection handshake; fill the cache here.
+    await s.session.refreshInfo();
+    const before = s.fake.commands.length;
+    await call(s.tools, "list_robots");
+    await call(s.tools, "robot_status");
+    expect(s.fake.commands.length).toBe(before);
+    await call(s.tools, "robot_status", { refresh: true });
+    expect(s.fake.commands.length).toBeGreaterThan(before);
+  });
+
+  it("run_program uploads first and returns the output of a finishing program", async () => {
+    const s = await setup();
+    cleanup.push(s.dir);
+    s.fake.setProgram("/main.py", FakeRobot.programPrinting(["a", "b", "c"], 5));
+    const r = (await call(s.tools, "run_program", { path: "/main.py", wait_s: 10 })) as { finished: boolean; output: string };
+    expect(s.uploads).toHaveLength(1);
+    expect(r.finished).toBe(true);
+    expect(r.output).toContain("a");
+    expect(r.output).toContain("c");
+  });
+
+  it("a program that does not end returns finished: false and stop_program stops it", async () => {
+    const s = await setup();
+    cleanup.push(s.dir);
+    s.fake.setProgram("/loop.py", FakeRobot.programLoop({ intervalMs: 10 }));
+    const r = (await call(s.tools, "run_program", { path: "/loop.py", wait_s: 1 })) as { finished: boolean; output: string };
+    expect(r.finished).toBe(false);
+    expect(r.output).toContain("tick");
+    expect(s.session.running).toBe(true);
+    await call(s.tools, "stop_program");
+    expect(s.session.running).toBe(false);
+  });
+
+  it("upload conflicts stop run_program before the robot runs anything", async () => {
+    const s = await setup();
+    cleanup.push(s.dir);
+    s.setUpload({ done: [], conflicts: ["/a.py"], errors: {} });
+    await expect(call(s.tools, "run_program", { path: "/a.py" })).rejects.toThrow(/\/a\.py/);
+    expect(s.fake.commands).toEqual([]);
+  });
+
+  it("read_robot_file while a program runs mentions stop_program", async () => {
+    const s = await setup({ "/x.py": "1" });
+    cleanup.push(s.dir);
+    s.fake.setProgram("/loop.py", FakeRobot.programLoop({ intervalMs: 10 }));
+    await call(s.tools, "run_program", { path: "/loop.py", wait_s: 1 });
+    await expect(call(s.tools, "read_robot_file", { path: "/x.py" })).rejects.toThrow(/stop_program/);
+    await call(s.tools, "stop_program");
+  });
+
+  it("exec_python over 4 KB is a ToolError", async () => {
+    const s = await setup();
+    cleanup.push(s.dir);
+    await expect(call(s.tools, "exec_python", { code: "x".repeat(5000) })).rejects.toBeInstanceOf(ToolError);
+  });
+
+  it("robot_wiring reads twin.json once and caches it", async () => {
+    const s = await setup({ "/lib/xrpcode/twin.json": JSON.stringify({ motors: { left: 1 } }) });
+    cleanup.push(s.dir);
+    expect(await call(s.tools, "robot_wiring")).toEqual({ motors: { left: 1 } });
+    const before = s.fake.commands.length;
+    expect(await call(s.tools, "robot_wiring")).toEqual({ motors: { left: 1 } });
+    expect(s.fake.commands.length).toBe(before);
+  });
+
+  it("has no write_robot_file tool", async () => {
+    const s = await setup();
+    cleanup.push(s.dir);
+    expect(s.tools.find("write_robot_file")).toBeUndefined();
+    expect(s.tools.TOOLS.map((t) => t.name)).toContain("run_program");
+  });
+});

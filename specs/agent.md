@@ -345,3 +345,12 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 ### tests/web/agent/agent-chat.test.tsx (mocked `AgentClient`)
 
 - Not-ready providers show `ProviderSetup`; deltas render live and are replaced by the final message; approval buttons call `resolve` with the right decision; Stop calls `interrupt`; a `file_change` card links to the Code subpage with `?open=`.
+
+## Implementation notes (as built)
+
+- Bundling: `app/package.json` build adds `--loader:.md=text` (for `instructions.md`) and `--external:@anthropic-ai/claude-agent-sdk`. Tests importing the bridge mock `instructions.md`.
+- `ApprovalBroker.onRequest` also emits `approval_resolved` once the user answers; `ConsoleLog` subscribes to both `onConsole` and `onRunOutput` (run output is not on `onConsole`).
+- `AgentProvider` has `onStatus(cb)` for readiness changes (Codex `account/login/completed`); `login` is on `CodexProvider` only. Concurrent sends to a running chat fail with 409 `turn_running`.
+- The bridge and tools code against local port types for `ConnectionManager` / `WorkspaceManager`, not the concrete classes.
+- `core` adds `cutEventText(text)`; `ChatDetail`, `IntegrationsInfo` (with `commands`, `mcpUrl`) and `ApprovalDecision` are exported from `core/src/agent/types.ts`.
+- Web: `web/src/agent/agent-client.ts` (`agentClient`), `AgentChat`, `ChatView`, `ProviderSetup`, `TerminalSetup`; `remark-gfm` added to `web/package.json`. Codex `file_change` paths are passed unchanged to `?open=`.

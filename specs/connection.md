@@ -62,6 +62,7 @@ Local app (`app/src/connection/`):
 - `app/src/connection/discovery.ts` (USB, Bluetooth and Wi-Fi discovery)
 - `app/src/connection/manager.ts` (`ConnectionManager`, `ManagedSession`: merging, priority, auto-upgrade, one link)
 - `app/src/connection/api.ts` (Fastify plugin mounted by the app shell)
+- `app/src/connection/index.ts` (re-exports `KnownRobotStore`, `Discovery`, `ConnectionManager`, `ManagedSession` and their types; the App shell imports it)
 
 Tests:
 
@@ -205,7 +206,7 @@ Carries Control Panel input to the official `XRPLib.gamepad.Gamepad` (and, later
   - `stopByReset?(): Promise<void>`: Bluetooth only: sends the official stop message, waits for the `reset` close, then reconnects (see `webbluetooth.ts`). Resolves when the transport is open again.
   - `writeXpp(frame: Uint8Array): Promise<void>`: sends one encoded XPP frame. USB and Wi-Fi: same as `write(frame)`. Bluetooth: `XPP.rx`. Called only by the session.
   - `onXppData(cb: (data: Uint8Array) => void): () => void`: XPP bytes that arrive outside the console stream (Bluetooth `XPP.tx` notifications only; never fires on USB/Wi-Fi).
-- `abstract class BaseTransport implements Transport`: the listener lists, `isOpen`, `onClose` firing once, and `write` splitting into `maxWriteChunk` pieces through a promise queue (one piece at a time, in order). Every transport below extends it and implements `openImpl`, `closeImpl`, `writeChunk(piece)`.
+- `abstract class BaseTransport implements Transport`: the listener lists, `isOpen`, `onClose` firing once, and `write` splitting into `maxWriteChunk` pieces through a promise queue (one piece at a time, in order). Every transport below extends it and implements `openImpl`, `closeImpl`, `writeChunk(piece)` and `interrupt()`; it reports bytes with the protected `emitData(bytes)` / `emitXppData(bytes)` and an unexpected close with the protected `handleClose(reason)` (ignored until the next `open()` once fired). `open()` may be called again after a close (Bluetooth reconnect).
 
 ### core/src/connection/transports/websocket.ts
 
@@ -388,7 +389,7 @@ Browser-only connection management, used when the app is not available.
 
 - `getBrowserClientId(storage: Storage = localStorage): string`: returns `storage["xrpcode.clientId"]`, creating a random 128-bit hex id the first time.
 - `class BrowserConnectionManager`
-  - `constructor(env: Environment, storage: Storage = localStorage)`.
+  - `constructor(env: Environment, storage: Storage = localStorage, deps: {createTransport?(summary, kind, opts): Promise<Transport>; navigate?(url): void} = {})`. `deps` is for tests: `createTransport` must return an already open transport; `navigate` replaces `location.assign`.
   - `list(): Promise<RobotSummary[]>`:
     - Granted USB ports (`grantedXrpPorts`), unidentified until opened.
     - Granted Bluetooth devices (`grantedXrpDevices`), with `shortId` from the device name and `name` from the remembered list.
@@ -400,6 +401,8 @@ Browser-only connection management, used when the app is not available.
     - If this browser already has a session to the same robot id, it closes the old one after the new `info()` matches (one active link).
     - On the robot page, polls `fetchRobotStatus` every 5 s while connected; 2 failures in a row → `transport.markLost()`.
   - `session(robotId: string): RobotSession | null`.
+  - `subscribe(cb): () => void` (events `{type: "changed"}` and `{type: "usbAvailable", robotId}`), `closeAll()`, `reconnect(robotId, timeoutMs)`, and `restore(match)` (reopens a granted USB port / Bluetooth device after a page reload without a chooser).
+  - On the robot page, `connect` over Wi-Fi takes the robot's identity from `/xrp/status` instead of the REPL, so a running program is not interrupted.
   - `openRobotPage(input: string): void`: if `input` is an IPv4 address, navigates to `http://<input>/`; otherwise normalizes it as a name and navigates to `http://<name>.local/`. Stores the address in `storage["xrpcode.recentRobotPages"]` (most recent first, max 10).
   - `recentRobotPages(): string[]`.
   - No automatic transport upgrade in the browser. When a granted USB port for a connected robot is plugged in (`navigator.serial` `connect` event), it only emits a `"usbAvailable"` event so the UI can offer a switch.
@@ -409,7 +412,7 @@ Browser-only connection management, used when the app is not available.
 - `<ConnectionProvider>`: created once above all robot routes (Site), so connections survive client-side navigation.
   - On mount: `detectEnvironment()`, then `probeApp()`. Exposes `mode: "app" | "browser" | "robotPage"` and either an `AppClient` or a `BrowserConnectionManager`.
   - Re-probes the app every 5 s while in `browser` mode on an `appSupported` device, so launching the app later switches to `app` mode.
-- `useConnection(): { mode; env; robots: RobotSummary[]; connect(summary, opts?: {transport?; takeover?}): Promise<RobotSession>; disconnect(robotId): Promise<void>; switchTransport(robotId, transport | null): Promise<void> ; reconnect(robotId, timeoutMs = 20000): Promise<RobotSession> }`.
+- `useConnection(): { mode; env; robots: RobotSummary[]; connect(summary, opts?: {transport?; takeover?}): Promise<RobotSession>; disconnect(robotId): Promise<void>; switchTransport(robotId, transport | null): Promise<void> ; reconnect(robotId, timeoutMs = 20000): Promise<RobotSession> }` plus helpers used by the components: `ready: boolean` (first app probe finished), `recheckApp()`, `sessionFor(robotId): RobotSession | null`, `refresh()` (re-read the list now) and `browser: BrowserConnectionManager | null` (`null` in app mode).
   - `reconnect` is used after the robot resets on purpose (Robot setup's `restart`, BOOTSEL, Wi-Fi setup): app mode waits until the robot is available in `robots` again, then `connect`s it; browser mode re-opens the last transport (granted USB port, Bluetooth device, or the robot page's socket) every 1 s until it works. Throws `RobotTimeoutError` after `timeoutMs`.
 - `useRobot(slug: string): { robots: RobotSummary[]; robot: RobotSummary | null; session: RobotSession | null; state: ConnectionState }`: `robots` is `resolveSlug(slug, all)`. `robot` is the single match, or `null` when there are 0 or several. Used by Site's robot shell.
 - `ThumbnailContext: React.Context<(robotId: string) => string | null>`, default `() => null`. Provided by Digital Twin's `<TwinThumbnailProvider>` (mounted by Site); read by `RobotCard`.
@@ -444,7 +447,7 @@ Browser-only connection management, used when the app is not available.
 
 ### web/src/components/connection/RobotCard.tsx
 
-- `<RobotCard summary onClick>`: shows the robot's picture (`useContext(ThumbnailContext)(summary.id)`, when it returns a URL; otherwise a generic XRP icon), the name (or "XRP" when unknown), model, short id, the transport badge, state (`connected`/`running`/`offline`/`controlled elsewhere`), and an **Identify** button. Identify calls `session.identify()` when connected, and is hidden otherwise.
+- `<RobotCard summary onClick controlledElsewhere?>` (`controlledElsewhere` is set by the panel after a `RobotBusyError`): shows the robot's picture (`useContext(ThumbnailContext)(summary.id)`, when it returns a URL; otherwise a generic XRP icon), the name (or "XRP" when unknown), model, short id, the transport badge, state (`connected`/`running`/`offline`/`controlled elsewhere`), and an **Identify** button. Identify calls `session.identify()` when connected, and is hidden otherwise.
 
 ### web/src/components/connection/ConnectionTab.tsx
 
@@ -467,7 +470,7 @@ Browser-only connection management, used when the app is not available.
   3. Shows the note: "2.4 GHz networks with a password or open networks only. eduroam and networks with a login page are not supported."
   4. **Save** calls XRP local's `setupWifi(session, {ssid, password, name})`, then shows the IP and asks to restart the robot (Robot setup's `restart(session, () => reconnect(robotId))`).
   - A `wifi_failed` error shows: wrong password, network not found or 5 GHz only, or an enterprise network such as eduroam.
-  - **Not now** sets the per-robot dismiss flag.
+  - **Not now** sets the per-robot dismiss flag (exported helpers `isWifiSetupDismissed(robotId)` and `dismissWifiSetup(robotId)`).
 
 ### web/src/components/connection/ConnectPrompt.tsx
 
@@ -478,7 +481,8 @@ Browser-only connection management, used when the app is not available.
 - `class SerialTransport extends BaseTransport`
   - `constructor(path: string)`. `kind = "usb"`, `maxWriteChunk = 256`, `interruptStopsProgram = true`.
   - `open()`: `new SerialPort({path, baudRate: 115200, autoOpen: false})`, then `open`; `data` events → `onData`; `close` / `error` events → close with `device_lost`.
-  - On Windows, opening fails with "Access denied" when another program holds the port. Throw `RobotError("port_busy")` with the message "Port in use by another program (another IDE window or mpremote?)".
+  - On Windows, opening fails with "Access denied" when another program holds the port. Throw `RobotError("port_busy")` with the message "Port in use by another program (another IDE window or mpremote?)". The same applies on macOS/Linux when the port lock fails ("Cannot lock port", `EBUSY`, "Resource busy"). Other open errors throw `RobotError("port_open_failed", <message>)`.
+  - `readonly path`. `writeChunk()`: `port.write(piece)` then `drain`. `interrupt()`: `write("\r\x03")`. `closeImpl()`: removes the listeners and closes the port (errors ignored).
 - `listXrpPorts(): Promise<UsbPortInfo[]>`: `SerialPort.list()` filtered by `XRP_USB_IDS` (its `vendorId` / `productId` are hex strings). `UsbPortInfo = {path: string; serialNumber: string | null}`.
   - `serialNumber` is lowercased. On MicroPython rp2 builds the USB serial number equals the hex `unique_id()` in uppercase (verified on 2026-11-20: SparkFun XRP RP2350 reports `BD545C596A4D500A`, `unique_id()` is `bd545c596a4d500a`). The hardware test keeps checking it. A port whose serial is not 16 hex characters is treated as unidentified.
 
@@ -489,62 +493,84 @@ Browser-only connection management, used when the app is not available.
   - `maxWriteChunk = min(200, peripheral.mtu - 3)` after connecting; 200 before that. `mtu` is exposed so the UI can warn when `mtu < 203` (output may be lost, bug B1).
   - `open()`: `connectAsync()` (10 s timeout), `discoverSomeServicesAndCharacteristicsAsync([NUS.service], [NUS.rx, NUS.tx, XPP.rx, XPP.tx])`, subscribe to `NUS.tx` and `XPP.tx`. `disconnect` event → close with `device_lost` (or `reset` during a stop).
   - `writeChunk()`: `NUS.rx` `writeAsync(piece, false)` (with response). `writeXpp`: `XPP.rx`, own queue.
-  - `stopByReset()`: same steps and timings as `webbluetooth.ts` (stop message from two string parts, reconnect every 400 ms for up to 10 s).
-- `scanXrpDevices(onDevice: (d: {peripheral; name: string; shortId: string; rssi: number}) => void): {stop(): Promise<void>}`: `startScanningAsync([], true)`; devices whose local name matches `shortIdFromBleName`.
+  - `stopByReset()`: same steps and timings as `webbluetooth.ts` (stop message from two string parts, reconnect every 400 ms for up to 10 s). Waits at most 5 s for the `reset` close (`RobotTimeoutError` otherwise); a failed reconnect throws `RobotError("reconnect_failed")`. The `reset` close fires once per open period (BaseTransport rule); the session ignores it while it is stopping.
+  - noble UUIDs are compared lowercase without dashes. `characteristic` `data` and `peripheral` `disconnect` listeners are removed on every close, so a reconnect never doubles them. Data buffers are copied into new `Uint8Array`s. `interrupt()` throws `RobotError("unsupported")`. If the robot lacks `XPP.rx`/`XPP.tx`, `writeXpp` is a no-op.
+  - `readonly address` (`peripheral.address`, or `peripheral.id` when the address is empty, as on macOS) and `readonly mtu: number | null`.
+- `scanXrpDevices(onDevice: (d: {peripheral; name: string; shortId: string; rssi: number}) => void): {stop(): Promise<void>}`: `startScanningAsync([], true)`; devices whose local name matches `shortIdFromBleName`. noble is imported lazily on the first scan or connect (it prints a warning and reports `unsupported` on machines without an adapter); an adapter that is not powered on within 3 s, or any scan error, means "no devices" and is not thrown.
 
 ### app/src/connection/store.ts
 
 - `class KnownRobotStore`
   - `constructor(path = paths.dataDir() + "/robots.json")`.
   - `load(): Promise<Map<string, KnownRobot>>` (keyed by id) through App shell's `readJsonFile` (missing → empty; corrupt → renamed to `.bad`, empty).
-  - `upsert(robot)`, `remove(id)`, `get(id)`, `byShortId(shortId): KnownRobot[]`. Writes with `writeJsonFile` (atomic).
+  - `load()` reads the file once and caches the map; later calls return the cache. `get`, `byShortId` and `all(): KnownRobot[]` are synchronous on the cache (empty until `load()` resolved); `Discovery.start()` and every `ConnectionManager` method that needs the store await `load()` first.
+  - `upsert(robot)`, `remove(id)`, `get(id)`, `byShortId(shortId): KnownRobot[]`. Writes with `writeJsonFile` (atomic), one write at a time (later writes queue behind earlier ones). The file is a JSON array of `KnownRobot` objects.
 - `interface KnownRobot { id; shortId; name; model; lastIp: string | null; lastTransport: TransportKind | null; lastSeen: number; bleAddress: string | null }`.
 
 ### app/src/connection/discovery.ts
 
 - `class Discovery`: produces availability per transport, without opening robot consoles (discovery must never interrupt a running program).
   - `constructor(store: KnownRobotStore, onChange: () => void)`.
-  - `start()` / `stop()`: run the three loops below.
+  - `subscribe(cb: () => void): () => void`: more change listeners, called after `onChange`. The `ConnectionManager` constructor subscribes itself, so the App shell can pass a no-op `onChange`.
+  - `start()` / `stop()`: run the three loops below. Each loop schedules its next run only after the previous one finished (no overlapping probes). `stop()` also stops a running Bluetooth scan.
+  - `setActive(active: boolean)`: continuous Bluetooth scanning while `true` (the API calls it while `/events` has subscribers).
+  - `pauseBle(paused: boolean)`: counted (nested calls allowed); while paused, no Bluetooth scan runs. The manager pauses it while opening a Bluetooth connection.
   - **USB loop** (every 1 s): `listXrpPorts()`. Each port becomes `UsbSeen {path, robotId | null}`, with `robotId` = `serialNumber` when it is 16 hex characters.
-  - **Bluetooth loop**: `scanXrpDevices` for 5 s every 15 s, plus continuously while the Connection Panel has subscribers (`setActive(true)`). Devices become `BleSeen {address, shortId, rssi}`. The scanner is paused while a Bluetooth connection is being opened.
+  - **Bluetooth loop**: `scanXrpDevices` for 5 s every 15 s, plus continuously while the Connection Panel has subscribers (`setActive(true)`). Devices become `BleSeen {address, name, shortId, rssi, peripheral}` (keyed by address; `name` is the device name `XRP-<short id>`). An entry is dropped 20 s after its last advertisement (a connected robot stops advertising; the manager counts the connected transport as available itself). The scanner is paused while a Bluetooth connection is being opened.
   - **Wi-Fi loop** (every 5 s): for each known robot with `lastIp`, `fetchRobotStatus(lastIp)`.
     - If the reply's `id` equals the robot's id → `WifiSeen {ip, status}`.
     - If it fails 3 times in a row, try `<name>.local` once per minute; on success, update `lastIp`.
-    - A robot connected over Wi-Fi whose probe fails 2 times in a row: the manager calls `transport.markLost()`.
+    - Consecutive failed probes per robot id are counted in the snapshot (`wifiFailures`); a success resets the count to 0 (entry removed). A robot connected over Wi-Fi whose probe fails 2 times in a row: the manager calls `transport.markLost()`.
+    - The `.local` fallback uses the known robot's `name`; on success `WifiSeen.ip` (and the stored `lastIp`) is `status.wifi.ip`, or the `.local` hostname if the status has no IP.
     - A robot connected over USB/Bluetooth reports its IP in `info()`; the manager stores it, so the loop can find it once it joins Wi-Fi.
-  - `snapshot(): {usb: UsbSeen[]; ble: BleSeen[]; wifi: Map<string, WifiSeen>}`.
-  - `onChange` is called whenever the snapshot changes.
+  - `snapshot(): {usb: UsbSeen[]; ble: BleSeen[]; wifi: Map<string, WifiSeen>; wifiFailures: Map<string, number>}`.
+  - `onChange` is called whenever the snapshot changes. Compared fields: USB paths and ids; Bluetooth addresses, names and short ids (not `rssi`, which changes with every advertisement); Wi-Fi id, IP, `running`, `name` and controller client id (not `uptimeMs`); `wifiFailures`.
+  - Errors of `listXrpPorts` / `fetchRobotStatus` / scanning are treated as "nothing seen" and never thrown.
 
 ### app/src/connection/manager.ts
 
 - `class ConnectionManager`
   - `constructor(store: KnownRobotStore, discovery: Discovery, clientId: string)`. `clientId` is the app's id, used for the Wi-Fi lease.
   - `summaries(): RobotSummary[]`: merges the discovery snapshot and the store.
-    - USB entries with an id merge by id. Bluetooth entries merge by short id when exactly one known robot has that short id; otherwise they stay separate entries keyed `ble:<address>`. Wi-Fi entries merge by id.
+    - Every known robot of the store is listed (all transports unavailable when nothing sees it). USB entries with an id merge by id. Bluetooth entries merge into a known robot whose `bleAddress` equals the device address, else by short id when exactly one known robot has that short id; otherwise they stay separate entries keyed `ble:<device name>` (`summaryKey`; `detail` is the device name). Wi-Fi entries merge by id (the status `name` and `running` win).
+    - A robot's current connection transport is always listed as available (a connected Bluetooth robot does not advertise).
+    - `running` is the session's `running` while connected, else the Wi-Fi status `running`, else `null`.
     - `best` is the first available transport in `TRANSPORT_PRIORITY`.
   - `connect(key: string, opts?: {transport?: TransportKind; takeover?: boolean}): Promise<ManagedSession>`:
-    - No `transport` picks `best`. Opens the transport (`SerialTransport`, `BleTransport`, or core's `WebSocketTransport` with the robot's IP and `clientId`), then a `ReplRobotSession`.
+    - `key` is a robot id or an unidentified `usb:<port>` / `ble:<device name>` key; an unknown key throws App shell's `HttpError(404, "unknown_robot")`, an unavailable transport `HttpError(409, "transport_unavailable")`. Operations on one robot run one at a time.
+    - No `transport` picks `best`. Opens the transport (`SerialTransport`, `BleTransport`, or core's `WebSocketTransport` with the robot's IP and `clientId`), then a `ReplRobotSession` (with `expectedId` when the id is known). Connecting over the transport already in use returns the existing session.
     - For USB/Bluetooth it calls `info()` (this enters the raw REPL, like the official IDE). For Wi-Fi it uses the status reply as the identity and does not call `info()` until needed.
     - Stores and updates the known robot (`lastIp` from `info().wifi.ip` when connected, `lastTransport`, `bleAddress`, `lastSeen`).
     - If a session to the same robot already exists on another transport, the new transport is verified first, then the old one is closed (one active link). The session object given to callers stays the same: a `ManagedSession` whose inner session is replaced.
   - `disconnect(robotId)`: closes the session and clears any pin.
   - `switch(robotId, transport: TransportKind | null)`: `null` clears the pin. Otherwise it pins that transport and switches if it differs from the current one.
-  - `session(robotId): ManagedSession | null`.
+  - `session(robotId): ManagedSession | null` (`null` while not connected).
+  - `managedSession(robotId): ManagedSession | null`: the robot's `ManagedSession` even while disconnected (`null` if never connected); the console WebSocket stays attached to it across reconnects.
+  - `readonly discovery` (the API calls `discovery.setActive`).
+  - The constructor subscribes to `discovery` (`discovery.subscribe`); every change runs markLost checks, auto-upgrade and a `robots` event.
+  - Events: `robots` whenever `summaries()` changes (compared as JSON; discovery changes, connection state changes, program start/end), `state` on every connection state change of a robot, `closed` when a robot's connection ends (disconnect, or loss with no fallback).
   - **Automatic upgrade** (runs on every discovery change): for each connected, not pinned robot, if a transport with higher priority than the current one becomes available for the same id, switch to it.
     - Never in the middle of a queued command: wait until the command queue is empty.
     - Allowed while a program is running only when the new and old transports both have `interruptStopsProgram` (USB ↔ Wi-Fi), because a Bluetooth stop would reset the robot.
     - A failed upgrade attempt is retried at most once per minute per robot.
-  - **Downgrade on loss**: if the current transport closes with `device_lost` and another transport is available, connect to the next one in priority order (not pinned). If none is available, the state becomes `disconnected` and a `closed` event is sent.
+    - When switching while a program runs (USB ↔ Wi-Fi), the new USB transport is identified by the port's serial number (Wi-Fi by its status) and `info()` is not called (it would interrupt the program). The `ManagedSession` adopts the running program: `running` stays `true`, the new session's console bytes go to `run()`'s `onOutput`, and `run()` resolves when the raw-REPL end framing (`\x04<stderr>\x04>`) arrives. `stop()` then interrupts through the new transport (3 tries, like the session) and runs `SNIPPET_RESET_BOT`.
+  - **Downgrade on loss**: if the current transport closes with `device_lost` and another transport is available, connect to the next one in priority order (not pinned; the pin is cleared). If none is available, the state becomes `disconnected` and a `closed` event is sent. A program that was running is not adopted: its `run()` rejects with the `TransportClosedError`. Any other close code (`taken_over`, `error`, an unexpected `reset`) ends the connection the same way, without a fallback.
   - `addListener(cb: (e: AppEvent) => void): () => void` (the same `AppEvent` shapes the website receives) and `onSession(cb: (robotId, session: ManagedSession) => void)` (fires once per robot when its first session is created; Coding Panel's and Agent's app parts use it).
 - `class ManagedSession implements RobotSession`: forwards every method to the current inner session.
-  - While a switch is in progress, calls wait for it (up to 15 s).
-  - `onConsole`, `onXpp`, `onXppActive` and `onClose` listeners are kept on the wrapper and re-attached to each new inner session.
+  - `readonly robotId: string`.
+  - One `ManagedSession` per robot id for the app's lifetime; reconnecting reuses it. While not connected, calls throw `TransportClosedError`.
+  - While a switch is in progress, calls wait for it (up to 15 s, then `RobotTimeoutError`).
+  - `onConsole`, `onXpp`, `onXppActive` and `onClose` listeners are kept on the wrapper and re-attached to each new inner session. `onClose` fires only when the managed connection ends, never for a switch.
+  - `onRunOutput(cb: (data: Uint8Array) => void): () => void` (app only, not in `RobotSession`): the output of every `run()`, whoever started it. The console WebSocket forwards it, because program output reaches only `run()`'s `onOutput`, not `onConsole`.
+  - `info()` / `refreshInfo()` results update the known robot (name, model, `lastIp`).
+  - `close()` is `manager.disconnect(robotId)`.
 
 ### app/src/connection/api.ts
 
 - `connectionRoutes(manager: ConnectionManager): FastifyPluginAsync`, registered by the app shell with prefix `/api/connection`. JSON uses the field names of the TypeScript types. Errors go through App shell's error handler (`RobotBusyError` → `409`, unknown robot → `404`, `RobotTimeoutError` → `504`, other `RobotError` → `502`, body `robotErrorToJson(e)`).
   - `GET /robots` → `RobotSummary[]`.
-  - `WS /events` → `AppEvent` JSON messages. The first message is `{"type": "robots", ...}`. While at least one client is subscribed, calls `discovery.setActive(true)`.
+  - `WS /events` → `AppEvent` JSON messages. The first message is `{"type": "robots", ...}`. While at least one client is subscribed, calls `discovery.setActive(true)` (`false` when the last one leaves).
+  - Routes on `{id}` of a robot that is not connected throw `HttpError(404, "not_connected")`.
   - `POST /robots/{key}/connect` body `{"transport"?: kind, "takeover"?: bool}` → `RobotSummary`.
   - `POST /robots/{id}/disconnect` → `204`.
   - `POST /robots/{id}/switch` body `{"transport": kind | null}` → `RobotSummary`.
@@ -553,7 +579,7 @@ Browser-only connection management, used when the app is not available.
   - `POST /robots/{id}/run` body `{"path"}` → `ExecResult` when the program ends. Output streams on the console socket.
   - `POST /robots/{id}/stop` → `204`. `POST /robots/{id}/identify` → `204`.
   - `GET /robots/{id}/files?path=` → `DirEntry[]`. `GET /robots/{id}/file?path=` → raw bytes. `PUT /robots/{id}/file?path=` (raw body) → `204`. `POST /robots/{id}/rename` body `{"src", "dst"}`. `DELETE /robots/{id}/file?path=`. `POST /robots/{id}/mkdir` body `{"path"}`.
-  - `WS /robots/{id}/console`: binary frames. Server → client: console bytes, already filtered (all subscribers get the same bytes). Client → server: keystrokes (`consoleWrite`).
+  - `WS /robots/{id}/console`: binary frames. Server → client: console bytes (`onConsole`) and program output (`onRunOutput`), already filtered (all subscribers get the same bytes). Client → server: keystrokes (`consoleWrite`). The socket may be opened before the robot is connected; it is attached when the robot's `ManagedSession` is created (`onSession`).
     - Text frames (JSON): server → client `{"type": "xpp", "hex": "<encoded frame>"}` and `{"type": "xpp_active", "active": bool}`; client → server `{"type": "xpp", "hex": "<encoded frame>"}` (`sendXpp`). Frames are passed as hex of `encodeXpp` output, so both sides use the same codec.
 
 ## Tests
@@ -665,7 +691,16 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
   - A Wi-Fi status whose id differs from the known robot is ignored.
   - After 3 failed probes, the `.local` fallback is tried.
   - `onChange` fires only when the snapshot changes.
+- `pauseBle(true)` stops Bluetooth scanning.
 - Discovery never opens a transport (asserted: no `SerialTransport`, `BleTransport` or `WebSocketTransport` is constructed).
+
+### tests/app/connection/ble.test.ts
+
+- `BleTransport` against a mocked noble peripheral (no adapter needed): subscribes to `NUS.tx` and `XPP.tx`, `maxWriteChunk = mtu - 3`, notification bytes are copied, writes with response in order, an unexpected disconnect closes with `device_lost`, and `stopByReset()` sends `##XRPSTOP##`, closes once with `reset`, retries the reconnect and does not double the data listeners.
+
+### tests/app/connection/_fakes.ts
+
+- Shared fakes: transport module mocks that return `FakeRobot` transports by link address (USB path, Bluetooth address, Wi-Fi host), a `WebSocketTransport` stand-in (busy lease, `markLost`), a scriptable `FakeDiscovery`, and a temp-file `KnownRobotStore`.
 
 ### tests/app/connection/manager.test.ts
 

@@ -1,0 +1,467 @@
+// The `/(slug)/code` subpage (specs/coding-panel.md -> "CodingPanel.tsx"): file tree,
+// editor tabs (Python or Blockly), console, File / View menus, Run / Stop and, in the
+// local app, the workspace sync toolbar.
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router";
+import type { FileStatus } from "@xrpcode/core";
+import { useConnection } from "@/connection/react";
+import { PowerDialogs } from "@/robot-setup/PowerDialogs";
+import { useTranslation } from "@/site/i18n";
+import type { CurrentRobot } from "@/site/RobotContext";
+import { subpageHref } from "@/site/routes";
+import { pluginManagerFor } from "./blockly/plugins";
+import { pythonOnly } from "./blockly/setup";
+import { BackupDialog, RestoreDialog } from "./dialogs/BackupDialogs";
+import { DriversDialog } from "./dialogs/DriversDialog";
+import { ConfirmDialog, NewFileDialog, SaveAsDialog, UploadFilesDialog, ViewPythonDialog } from "./dialogs/FileDialogs";
+import { deleteDraft, isDraftStale, loadDraft, saveDraft } from "./drafts";
+import { EditorTabs } from "./EditorTabs";
+import { encodeText, exportToComputer, exists, loadFile } from "./file-ops";
+import { fileSourceFor, baseName } from "./file-source";
+import { FileTree } from "./FileTree";
+import { runFile, saveTab, type PanelContext, type RunUi } from "./run";
+import { ensureConsoleSubscription, languageForPath, useCodingStore } from "./store";
+import { workspaceClient } from "./workspace-client";
+
+// The editors are heavy (Monaco, Blockly): load them only when a tab needs them.
+const PythonEditor = lazy(() => import("./PythonEditor"));
+const BlocklyEditor = lazy(() => import("./BlocklyEditor"));
+// The conflict dialog shows a Monaco diff editor, so it is lazy for the same reason
+// (and so Monaco is never imported while React Router renders the SPA shell in Node).
+// xterm.js is CommonJS and browser-only: the console is lazy too.
+const Console = lazy(() => import("./Console").then((m) => ({ default: m.Console })));
+const ConflictDialog = lazy(() => import("./ConflictDialog").then((m) => ({ default: m.ConflictDialog })));
+
+/** Draft autosave delay. */
+const DRAFT_DEBOUNCE_MS = 500;
+const PHONE_QUERY = "(max-width: 767px)";
+
+type Dialog =
+  | { kind: "newFile" | "upload" | "drivers" | "backup" | "restore" | "saveAs" | "viewPython" }
+  | { kind: "conflict"; paths: string[] }
+  | { kind: "draft"; path: string; draftText: string; fileText: string };
+
+function usePhone(): boolean {
+  const [phone, setPhone] = useState(() => !!window.matchMedia?.(PHONE_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.(PHONE_QUERY);
+    if (!mq) return;
+    const on = () => setPhone(mq.matches);
+    mq.addEventListener?.("change", on);
+    return () => mq.removeEventListener?.("change", on);
+  }, []);
+  return phone;
+}
+
+export function CodingPanel({ robot }: { robot: CurrentRobot }) {
+  const { t } = useTranslation();
+  const phone = usePhone();
+  if (phone) {
+    return (
+      <div className="p-6 text-sm">
+        <p className="mb-2">{t("xrpcode.coding.phone", "Coding is done on a laptop. On a phone, use the Control page to drive and run programs.")}</p>
+        <Link className="text-blue-600 underline" to={subpageHref(robot.slug, "control")}>
+          {t("xrpcode.coding.openControl", "Open Control")}
+        </Link>
+      </div>
+    );
+  }
+  return <Desktop robot={robot} />;
+}
+
+function Desktop({ robot }: { robot: CurrentRobot }) {
+  const { t } = useTranslation();
+  const { mode } = useConnection();
+  const appMode = mode === "app";
+  const { session, robotId, slug } = robot;
+  const robotKey = robotId ?? slug;
+  const source = useMemo(() => fileSourceFor(mode, { robotId, session }), [mode, robotId, session]);
+
+  const slice = useCodingStore((s) => s.robots[robotKey]);
+  const fontSize = useCodingStore((s) => s.fontSize);
+  const tabs = slice?.tabs ?? [];
+  const activePath = slice?.activePath ?? null;
+  const active = tabs.find((x) => x.path === activePath) ?? null;
+  const store = useCodingStore.getState;
+
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [menu, setMenu] = useState<"file" | "view" | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [statuses, setStatuses] = useState<Map<string, FileStatus>>(new Map());
+  const [running, setRunning] = useState(!!session?.running);
+  const powerResolve = useRef<((ok: boolean) => void) | null>(null);
+  const [power, setPower] = useState<"switch_off" | "battery_low" | null>(null);
+  const [params, setParams] = useSearchParams();
+
+  const ui: RunUi = useMemo(
+    () => ({
+      alert: setNotice,
+      confirmPower: (state) =>
+        new Promise<boolean>((resolve) => {
+          powerResolve.current = resolve;
+          setPower(state);
+        }),
+      conflict: (paths) => setDialog({ kind: "conflict", paths }),
+    }),
+    [],
+  );
+  const ctx: PanelContext | null = source ? { robotKey, mode: appMode ? "app" : "browser", robotId, session, source, ui } : null;
+  // Keep the latest context for handlers registered once (event subscriptions).
+  const ctxRef = useRef(ctx);
+  ctxRef.current = ctx;
+
+  const guarded = useCallback(async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  // ---- session-driven effects ------------------------------------------------------------
+
+  useEffect(() => {
+    ensureConsoleSubscription(robotKey, session);
+  }, [robotKey, session]);
+
+  // Plugins: once after connect.
+  useEffect(() => {
+    if (!session) return;
+    void session.info().then((info) => pluginManagerFor(session).check(session, info)).catch(() => undefined);
+  }, [session]);
+
+  // Run state follows the session (XPP-independent): poll via onClose-free API `running`.
+  useEffect(() => {
+    setRunning(!!session?.running);
+  }, [session]);
+
+  // ---- app mode: sync statuses -------------------------------------------------------------
+
+  const loadStatuses = useCallback(
+    async (rescan = false) => {
+      if (!appMode || !robotId) return;
+      const files = await workspaceClient.status(robotId, rescan);
+      setStatuses(new Map(files.map((f) => [f.path.startsWith("/") ? f.path : "/" + f.path, f])));
+    },
+    [appMode, robotId],
+  );
+  useEffect(() => {
+    if (!appMode || !robotId) return;
+    void loadStatuses().catch(() => undefined);
+    return workspaceClient.subscribe(robotId, (e) => {
+      if (e.type === "status") setStatuses(new Map(e.files.map((f) => [f.path.startsWith("/") ? f.path : "/" + f.path, f])));
+      else {
+        // An agent changed files on disk: refresh the tree and reload clean tabs.
+        setRefreshKey((k) => k + 1);
+        for (const p of e.paths) {
+          const abs = p.startsWith("/") ? p : "/" + p;
+          const tab = store().robots[robotKey]?.tabs.find((x) => x.path === abs);
+          if (tab && !tab.dirty && ctxRef.current) {
+            void loadFile(ctxRef.current.source, abs).then((f) => store().reloadTab(robotKey, abs, f.text));
+          }
+        }
+      }
+    });
+  }, [appMode, robotId, robotKey, loadStatuses, store]);
+
+  const summary = useMemo(() => {
+    const all = [...statuses.values()];
+    return {
+      toUpload: all.filter((f) => f.state === "local_changed" || f.state === "local_only").length,
+      toPull: all.filter((f) => f.state === "robot_changed" || f.state === "robot_only").length,
+      conflicts: all.filter((f) => f.state === "conflict").length,
+    };
+  }, [statuses]);
+
+  // ---- opening files, drafts ---------------------------------------------------------------
+
+  const openPath = useCallback(
+    async (path: string) => {
+      const c = ctxRef.current;
+      if (!c) return;
+      if (store().robots[robotKey]?.tabs.some((x) => x.path === path)) return store().setActive(robotKey, path);
+      const file = await loadFile(c.source, path);
+      store().openFile(robotKey, { path, ...file });
+      // A saved draft of unsaved edits: restore silently when it was made from this very content.
+      const draft = await loadDraft(robotKey, path).catch(() => null);
+      if (!draft || file.kind === "binary") return;
+      if (draft.text === file.text) return void deleteDraft(robotKey, path);
+      if (isDraftStale(draft, file.text)) setDialog({ kind: "draft", path, draftText: draft.text, fileText: file.text });
+      else store().setText(robotKey, path, draft.text);
+    },
+    [robotKey, store],
+  );
+
+  // `?open=<path>`: open that file (an empty tab if it does not exist yet), then drop the parameter.
+  useEffect(() => {
+    const wanted = params.get("open");
+    if (!wanted || !source) return;
+    const path = wanted.startsWith("/") ? wanted : "/" + wanted;
+    void (async () => {
+      if (await exists(source, path)) await openPath(path);
+      else store().openFile(robotKey, { path, text: "", kind: path.endsWith(".blocks") ? "blocks" : "python" });
+      setParams((p) => (p.delete("open"), p), { replace: true });
+    })().catch((e) => setNotice(String(e.message ?? e)));
+  }, [params, source, openPath, robotKey, setParams, store]);
+
+  // Unsaved edits are kept as drafts (debounced), so a closed browser tab loses nothing.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      for (const tab of tabs) {
+        if (tab.dirty && tab.kind !== "binary") void saveDraft(robotKey, tab.path, tab.text, tab.savedText).catch(() => undefined);
+        else void deleteDraft(robotKey, tab.path).catch(() => undefined);
+      }
+    }, DRAFT_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [tabs, robotKey]);
+
+  // ---- actions -------------------------------------------------------------------------------
+
+  const needTab = (fn: () => void) => (active ? fn() : setNotice("no-activetab"));
+  const save = () => ctx && active && void guarded(() => saveTab(ctx, active.path));
+  const run = () => {
+    if (!ctx) return;
+    setRunning(true);
+    void guarded(() => runFile(ctx, activePath)).finally(() => {
+      setRunning(false);
+      setRefreshKey((k) => k + 1); // programs may write files
+    });
+  };
+  const stop = () => session && void guarded(() => session.stop());
+  const closeMenuThen = (fn: () => void) => () => (setMenu(null), fn());
+  const incFont = () => store().setFontSize(store().fontSize + 1);
+  const decFont = () => store().setFontSize(store().fontSize - 1);
+
+  const convertToPython = () =>
+    needTab(() => {
+      if (!ctx || !active || active.kind !== "blocks") return;
+      const dst = active.path.replace(/\.blocks$/, ".py");
+      void guarded(async () => {
+        await ctx.source.write(dst, encodeText(pythonOnly(active.text)));
+        await openPath(dst);
+        setRefreshKey((k) => k + 1);
+      });
+    });
+
+  // Conflict resolution targets the first conflicting path.
+  const conflictPath = dialog?.kind === "conflict" ? dialog.paths[0] : null;
+  const conflictText = conflictPath ? tabs.find((x) => x.path === conflictPath)?.text ?? "" : "";
+
+  if (!source || !ctx) {
+    return <p className="p-6 text-sm">{t("xrpcode.coding.connectToSee", "Connect to see the robot's files.")}</p>;
+  }
+
+  const menuItem = (label: string, fn: () => void, disabled = false) => (
+    <li key={label}>
+      <button role="menuitem" disabled={disabled} className="w-full whitespace-nowrap px-3 py-1 text-left hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-800" onClick={closeMenuThen(fn)}>
+        {label}
+      </button>
+    </li>
+  );
+  const dropdown = (id: "file" | "view", label: string, items: ReactNode) => (
+    <div className="relative">
+      <button className="px-2 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-800" aria-haspopup="menu" aria-expanded={menu === id} onClick={() => setMenu(menu === id ? null : id)}>
+        {label}
+      </button>
+      {menu === id && (
+        <ul role="menu" className="absolute left-0 top-full z-30 rounded border bg-white py-1 text-sm shadow dark:bg-neutral-900">
+          {items}
+        </ul>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="flex h-full flex-col text-sm">
+      {/* Toolbar */}
+      <div className="flex items-center gap-1 border-b border-neutral-300 px-2 dark:border-neutral-700">
+        {dropdown(
+          "file",
+          t("xrpcode.coding.file", "File"),
+          <>
+            {menuItem(t("xrpcode.coding.newFile", "New File") + "…", () => setDialog({ kind: "newFile" }))}
+            {menuItem(t("xrpcode.coding.uploadFiles", "Upload Files") + "…", () => setDialog({ kind: "upload" }))}
+            {menuItem(t("xrpcode.coding.exportToPc", "Export to PC"), () => needTab(() => void guarded(() => exportToComputer(source, [active!.path], { slug }))))}
+            {menuItem(t("xrpcode.coding.save", "Save"), () => needTab(save))}
+            {menuItem(t("xrpcode.coding.saveAs", "Save As") + "…", () => needTab(() => setDialog({ kind: "saveAs" })))}
+            {menuItem(t("xrpcode.coding.drivers", "Drivers") + "…", () => setDialog({ kind: "drivers" }))}
+            {menuItem(t("xrpcode.coding.backup", "Back up to ZIP") + "…", () => setDialog({ kind: "backup" }))}
+            {menuItem(t("xrpcode.coding.restore", "Restore from ZIP") + "…", () => setDialog({ kind: "restore" }))}
+          </>,
+        )}
+        {dropdown(
+          "view",
+          t("xrpcode.coding.view", "View"),
+          <>
+            {menuItem(t("xrpcode.coding.viewPython", "View Python"), () => needTab(() => active!.kind === "blocks" && setDialog({ kind: "viewPython" })))}
+            {menuItem(t("xrpcode.coding.convertToPython", "Convert to Python"), convertToPython)}
+            {menuItem(t("xrpcode.coding.increaseFont", "Increase Font"), incFont)}
+            {menuItem(t("xrpcode.coding.decreaseFont", "Decrease Font"), decFont)}
+          </>,
+        )}
+        <button className="px-2 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-800" onClick={save} title="Ctrl+S">
+          {t("xrpcode.coding.save", "Save")}
+        </button>
+        {running ? (
+          <button className="px-2 py-1 text-red-600" onClick={stop}>
+            {t("xrpcode.coding.stop", "Stop")}
+          </button>
+        ) : (
+          <button className="px-2 py-1 disabled:opacity-40" disabled={!session} title={session ? "F5" : t("xrpcode.coding.connectToRun", "Connect the robot to run")} onClick={run}>
+            {t("xrpcode.coding.run", "Run")}
+          </button>
+        )}
+        {appMode && robotId && (
+          <>
+            <button className="px-2 py-1" onClick={() => void guarded(async () => (await workspaceClient.upload(robotId), loadStatuses(true)))}>
+              {t("xrpcode.coding.uploadAll", "Upload all")}
+            </button>
+            <button className="px-2 py-1" onClick={() => void guarded(async () => (await workspaceClient.pull(robotId), setRefreshKey((k) => k + 1), loadStatuses(true)))}>
+              {t("xrpcode.coding.pull", "Pull")}
+            </button>
+            <button className="px-2 py-1" onClick={() => void guarded(() => workspaceClient.openFolder(robotId))}>
+              {t("xrpcode.coding.openFolder", "Open folder")}
+            </button>
+            <span className="ml-2 text-xs text-neutral-500" data-testid="sync-summary">
+              {t("xrpcode.coding.syncSummary", "{{up}} to upload, {{down}} to pull, {{c}} conflicts", { up: summary.toUpload, down: summary.toPull, c: summary.conflicts })}
+            </span>
+          </>
+        )}
+      </div>
+      {notice && (
+        <div role="alert" className="flex items-center justify-between bg-amber-100 px-2 py-1 text-amber-900">
+          <span>{noticeText(notice, t)}</span>
+          <button onClick={() => setNotice(null)} aria-label={t("xrpcode.coding.close", "Close")}>
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* Body: tree | (tabs + editor / console) */}
+      <div className="flex min-h-0 flex-1">
+        <aside className="w-60 shrink-0 resize-x overflow-auto border-r border-neutral-300 dark:border-neutral-700">
+          <FileTree
+            source={source}
+            statuses={appMode ? statuses : undefined}
+            slug={slug}
+            refreshKey={refreshKey}
+            session={session}
+            onOpen={(p) => void guarded(() => openPath(p))}
+            onRenamed={(o, n) => store().renameTab(robotKey, o, n)}
+            onDeleted={(p) => tabs.filter((x) => x.path === p || x.path.startsWith(p + "/")).forEach((x) => store().closeTab(robotKey, x.path))}
+            onUploadOne={appMode && robotId && session ? (p) => void guarded(async () => (await workspaceClient.upload(robotId, [p]), loadStatuses(true))) : undefined}
+            onPullOne={appMode && robotId && session ? (p) => void guarded(async () => (await workspaceClient.pull(robotId, [p]), await reloadFromSource(p), loadStatuses(true))) : undefined}
+          />
+        </aside>
+        <main className="flex min-w-0 flex-1 flex-col">
+          <EditorTabs tabs={tabs} activePath={activePath} onSelect={(p) => store().setActive(robotKey, p)} onClose={(p) => store().closeTab(robotKey, p)} />
+          <div className="min-h-0 flex-[7]">
+            <Suspense fallback={<p className="p-2">{t("xrpcode.coding.loading", "Loading editor…")}</p>}>
+              {active?.kind === "blocks" ? (
+                <BlocklyEditor key={active.path} path={active.path} robotKey={robotKey} text={active.text} fontSize={fontSize} onChange={(text) => store().setText(robotKey, active.path, text)} />
+              ) : active?.kind === "binary" ? (
+                <p className="p-3 text-neutral-500">{active.note}</p>
+              ) : active ? (
+                <PythonEditor key={active.path} path={active.path} text={active.text} language={languageForPath(active.path)} fontSize={fontSize} onSave={save} onRun={run} onChange={(text) => store().setText(robotKey, active.path, text)} />
+              ) : (
+                <p className="p-3 text-neutral-500">{t("xrpcode.coding.noTab", "Open a file from the tree, or create one with File > New File.")}</p>
+              )}
+            </Suspense>
+          </div>
+          <div className="min-h-[8rem] flex-[3] resize-y overflow-hidden border-t border-neutral-300 dark:border-neutral-700">
+            <Suspense fallback={null}><Console robotKey={robotKey} session={session} /></Suspense>
+          </div>
+        </main>
+      </div>
+
+      {/* Dialogs */}
+      {dialog?.kind === "newFile" && <NewFileDialog source={source} folder="/" onCreated={(p) => (setRefreshKey((k) => k + 1), void guarded(() => openPath(p)))} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "upload" && <UploadFilesDialog source={source} folder="/" onDone={() => setRefreshKey((k) => k + 1)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "saveAs" && active && <SaveAsDialog source={source} robotKey={robotKey} tab={active} onClose={() => (setDialog(null), setRefreshKey((k) => k + 1))} />}
+      {dialog?.kind === "viewPython" && active && <ViewPythonDialog python={pythonOnly(active.text)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "drivers" && <DriversDialog session={session} onInstalled={() => (setRefreshKey((k) => k + 1), appMode && robotId && void workspaceClient.pull(robotId))} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "backup" && (
+        <BackupDialog
+          source={source}
+          slug={slug}
+          robotChanges={summary.toPull}
+          onPullFirst={appMode && robotId ? async () => void (await workspaceClient.pull(robotId), await loadStatuses(true)) : undefined}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "restore" && (
+        <RestoreDialog
+          source={source}
+          onDone={async () => {
+            setRefreshKey((k) => k + 1);
+            if (appMode && robotId && session) await workspaceClient.upload(robotId); // App mode: Upload all
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "conflict" && session && conflictPath && (
+        <Suspense fallback={null}>
+        <ConflictDialog
+          path={conflictPath}
+          localText={conflictText}
+          session={session}
+          onKeepMine={async () => void (await workspaceClient.upload(robotId!, [conflictPath], true), await loadStatuses(true))}
+          onUseRobot={async () => {
+            await workspaceClient.pull(robotId!, [conflictPath]);
+            await reloadFromSource(conflictPath);
+            await loadStatuses(true);
+          }}
+          onClose={() => setDialog(null)}
+        />
+        </Suspense>
+      )}
+      {dialog?.kind === "draft" && (
+        <ConfirmDialog
+          title={t("xrpcode.coding.draftTitle", "Unsaved changes found")}
+          confirm={t("xrpcode.coding.restoreDraft", "Restore my unsaved changes")}
+          onConfirm={() => store().setText(robotKey, dialog.path, dialog.draftText)}
+          onClose={() => {
+            void deleteDraft(robotKey, dialog.path); // closing without restoring = Discard
+            setDialog(null);
+          }}
+        >
+          {t("xrpcode.coding.draftChanged", "{{name}} changed since you made these edits.", { name: baseName(dialog.path) })}
+        </ConfirmDialog>
+      )}
+      {power && (
+        <PowerDialogs
+          state={power}
+          onResult={(runAnyway: boolean) => {
+            setPower(null);
+            powerResolve.current?.(runAnyway);
+          }}
+        />
+      )}
+    </div>
+  );
+
+  /** Re-reads a file from the source into its open tab (after Pull / "Use robot version"). */
+  async function reloadFromSource(path: string) {
+    if (!store().robots[robotKey]?.tabs.some((x) => x.path === path)) return;
+    const f = await loadFile(source!, path);
+    store().reloadTab(robotKey, path, f.text);
+    await deleteDraft(robotKey, path).catch(() => undefined);
+  }
+}
+
+/** XRPWeb alert keys become readable messages. */
+function noticeText(notice: string, t: (k: string, d: string) => string): string {
+  switch (notice) {
+    case "no-activetab":
+      return t("xrpcode.coding.noActiveTab", "Open a file first.");
+    case "no-editor-run":
+      return t("xrpcode.coding.noEditorRun", "Open a Python or Blockly file to run it.");
+    case "XRP-not-connected":
+      return t("xrpcode.coding.notConnected", "The robot is not connected.");
+    default:
+      return notice;
+  }
+}
+
+export default CodingPanel;

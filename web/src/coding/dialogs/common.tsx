@@ -40,7 +40,7 @@ export function Actions({ onClose, confirm, disabled, onConfirm }: { onClose: ()
   const { t } = useTranslation();
   return (
     <div className="mt-4 flex justify-end gap-2">
-      <Button onClick={onClose}>{t("coding.cancel", "Cancel")}</Button>
+      <Button onClick={onClose}>{t("xrpcode.coding.cancel", "Cancel")}</Button>
       <Button primary disabled={disabled} onClick={onConfirm}>
         {confirm}
       </Button>
@@ -63,7 +63,7 @@ export function FolderPicker({ source, value, onChange }: { source: FileSource; 
     };
   }, [source, value]);
   return (
-    <div className="rounded border border-neutral-300 p-1 text-sm dark:border-neutral-700" aria-label={t("coding.folder", "Folder")}>
+    <div className="rounded border border-neutral-300 p-1 text-sm dark:border-neutral-700" aria-label={t("xrpcode.coding.folder", "Folder")}>
       <div className="px-1 pb-1 font-mono text-xs">{value}</div>
       <ul className="max-h-32 overflow-auto">
         {value !== "/" && (

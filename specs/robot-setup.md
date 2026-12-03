@@ -42,14 +42,14 @@ Tests: `tests/web/robot-setup/*.test.ts(x)`, `tests/app/robot-setup/*.test.ts`.
 - `latestVersions(boardId) -> Promise<{micropython: string; xrplib: string; projectDir: string}>`: reads the board's `micropython/project.json` and resolves it with `resolveInstall`.
 - `isVersionNewer(a, b)`: XRPWeb's comparison (numeric, dot-separated; `2026.10.1 > 2.2.3`).
 - `checkUpdates(session) -> Promise<{xrplib: {installed: string | null; latest: string; needed: boolean}; micropython: {installed: string; latest: string; needed: boolean}; boardId}>`: installed versions from `info()` (`xrplib` comes from `/lib/XRPLib/version.py`, the official location).
-- `installLibrary(session, onProgress)`: resolves the board's MicroPython project (`resolveInstall` → `libraryEntries`, `xrplibVersion`); deletes `/lib/XRPLib`, `/lib/ble`, `/lib/phew` (and `/lib/AgXRPLib`) when the manifest writes into them, exactly as XRPWeb `updateLibraryFromFirmwareManifest`; creates the destination folders; writes every `[dest, url]` entry with `session.writeFile` (fetching `url` from the website); writes `/lib/XRPLib/version.py` = `__version__ = '<version>'`; then `restart`. Never touches `/lib/xrpcode`, `/boot.py` or user files. Over Bluetooth it works but warns that it is slow (XRPWeb allows it too).
+- `installLibrary(session, onProgress, reconnect?)` (`reconnect` is called after the reset; the wizard's `installEntries(session, entries, version, onProgress)` writes already-resolved entries without a restart): resolves the board's MicroPython project (`resolveInstall` → `libraryEntries`, `xrplibVersion`); deletes `/lib/XRPLib`, `/lib/ble`, `/lib/phew` (and `/lib/AgXRPLib`) when the manifest writes into them, exactly as XRPWeb `updateLibraryFromFirmwareManifest`; creates the destination folders; writes every `[dest, url]` entry with `session.writeFile` (fetching `url` from the website); writes `/lib/XRPLib/version.py` = `__version__ = '<version>'`; then `restart`. Never touches `/lib/xrpcode`, `/boot.py` or user files. Over Bluetooth it works but warns that it is slow (XRPWeb allows it too).
 - `restart(session, reconnect: () => Promise<void>)`: `session.exec("import machine; machine.reset()")` without waiting for output (the transport closes), then `reconnect()` (Connection's `useConnection().reconnect(robotId)`). Used by `installLibrary`, the update prompt, the Restart button and XRP local's Wi-Fi setup dialog.
 - `enterBootsel(session)`: `exec("import machine; machine.bootloader()")` without waiting; the transport closes with `reset`.
 
 ### web/src/robot-setup/power.ts
 
 - `checkPower(session) -> Promise<"ok" | "switch_off" | "battery_low">`, called by the Coding Panel before every Run: `exec` of `from machine import ADC, Pin` / `print(ADC(Pin("BOARD_VIN_MEASURE")).read_u16())` (pin `28` on firmware without the board name), volts = `raw / (65536 / 14)`. `< 0.45 V` and not NanoXRP → `switch_off`; over Bluetooth, `< 5.0 V` (NanoXRP `< 3.6 V`) → `battery_low`; else `ok`. Verified on the robot (2026-11-20): the named pin exists on the RP2350 firmware and reads 24533 → 5.24 V.
-- `<PowerDialogs>` show XRPWeb's power-switch picture or low-battery warning with **Run anyway** / **Cancel**.
+- `<PowerDialogs state="switch_off" | "battery_low" onResult={(runAnyway: boolean) => void} />` (controlled; the Coding Panel renders it while a non-ok `checkPower` result awaits the user) shows XRPWeb's power-switch picture or low-battery warning with **Run anyway** / **Cancel**.
 
 ### Components
 
@@ -75,7 +75,7 @@ Tests: `tests/web/robot-setup/*.test.ts(x)`, `tests/app/robot-setup/*.test.ts`.
 
 ### tests/web/robot-setup/dialogs.test.tsx
 
-- `UpdatePrompt` opens once per robot per session when an update is needed, and shows the "need USB" text for a MicroPython update over Bluetooth. `PowerDialogs` Cancel resolves `false`, Run anyway `true`. The wizard in app mode calls `POST /api/setup/firmware` instead of the directory picker.
+- `UpdatePrompt` opens once per robot per session when an update is needed, and shows the "need USB" text for a MicroPython update over Bluetooth. `PowerDialogs` Cancel calls `onResult(false)`, Run anyway `onResult(true)`. The wizard in app mode calls `POST /api/setup/firmware` instead of the directory picker.
 
 ### tests/app/robot-setup/bootsel.test.ts
 

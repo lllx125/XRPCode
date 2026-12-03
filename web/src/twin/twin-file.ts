@@ -93,11 +93,13 @@ export function validateTwin(t: TwinFile): string | null {
 }
 
 /** Copies only the known fields of a parsed JSON value; null when its shape is wrong. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untrusted JSON, checked field by field
 function pick(raw: any): TwinFile | null {
   if (!raw || typeof raw !== "object" || raw.version !== 1) return null;
   const notes: Record<string, TwinNote> = {};
   if (raw.notes !== undefined) {
     if (typeof raw.notes !== "object" || raw.notes === null) return null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untrusted JSON
     for (const [id, n] of Object.entries<any>(raw.notes)) {
       if (!n || typeof n.text !== "string") return null;
       if (n.link !== undefined && typeof n.link !== "string") return null;

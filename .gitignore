@@ -10,3 +10,11 @@ web/public/xrpweb/
 web/.docs-build/
 web/public/docs-assets/
 web/.source/
+# Robot setup: official XRP_Firmware release staged by web/scripts/fetch-xrp-firmware.mjs
+web/public/firmware-loader/boards/
+web/public/firmware-loader/RELEASE
+# Build outputs
+web/build/
+web/public/robot-page/
+web/.react-router/
+.vercel/

@@ -95,14 +95,14 @@ export function Console({ robotKey, session }: { robotKey: string; session: Robo
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-neutral-300 px-2 py-0.5 text-xs dark:border-neutral-700">
-        <span className="font-medium">{t("coding.console", "Console")}</span>
+        <span className="font-medium">{t("xrpcode.coding.console", "Console")}</span>
         <button className="hover:underline" onClick={() => useCodingStore.getState().clearConsole(robotKey)}>
-          {t("coding.clear", "Clear")}
+          {t("xrpcode.coding.clear", "Clear")}
         </button>
         <button className="hover:underline" onClick={copyAll}>
-          {t("coding.copyAll", "Copy all")}
+          {t("xrpcode.coding.copyAll", "Copy all")}
         </button>
-        {!session && <span className="text-neutral-500">{t("coding.consoleOffline", "Not connected")}</span>}
+        {!session && <span className="text-neutral-500">{t("xrpcode.coding.consoleOffline", "Not connected")}</span>}
       </div>
       <div ref={host} className="min-h-0 flex-1" data-testid="console" />
     </div>

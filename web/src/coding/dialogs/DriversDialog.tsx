@@ -29,8 +29,8 @@ export function DriversDialog({ session, onInstalled, onClose }: { session: Robo
 
   if (!session) {
     return (
-      <Modal title={t("coding.drivers", "Drivers")} onClose={onClose}>
-        <p className="text-sm">{t("coding.driversLogin", "Connect to a robot to install drivers.")}</p>
+      <Modal title={t("xrpcode.coding.drivers", "Drivers")} onClose={onClose}>
+        <p className="text-sm">{t("xrpcode.coding.driversLogin", "Connect to a robot to install drivers.")}</p>
       </Modal>
     );
   }
@@ -56,7 +56,7 @@ export function DriversDialog({ session, onInstalled, onClose }: { session: Robo
   };
 
   return (
-    <Modal title={t("coding.drivers", "Drivers")} onClose={onClose}>
+    <Modal title={t("xrpcode.coding.drivers", "Drivers")} onClose={onClose}>
       <ul className="max-h-72 overflow-auto text-sm">
         {catalog.map((d) => (
           <li key={d.name} className="flex items-center gap-2 py-0.5">
@@ -71,18 +71,18 @@ export function DriversDialog({ session, onInstalled, onClose }: { session: Robo
               {d.friendlyName} <span className="text-neutral-500">({d.manufacturer}, v{d.version})</span>
             </span>
             <a href={d.docUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline">
-              {t("coding.docs", "Docs")}
+              {t("xrpcode.coding.docs", "Docs")}
             </a>
-            <span>{installed.has(d.name) ? t("coding.installed", "Installed") : ""}</span>
+            <span>{installed.has(d.name) ? t("xrpcode.coding.installed", "Installed") : ""}</span>
           </li>
         ))}
       </ul>
       {progress.length > 0 && <p className="mt-2 text-xs">{progress[progress.length - 1]}</p>}
       <ErrorLine message={error} />
       <div className="mt-4 flex justify-end gap-2">
-        <Button onClick={onClose}>{t("coding.close", "Close")}</Button>
+        <Button onClick={onClose}>{t("xrpcode.coding.close", "Close")}</Button>
         <Button primary disabled={busy || checked.size === 0} onClick={() => void install()}>
-          {t("coding.install", "Install")}
+          {t("xrpcode.coding.install", "Install")}
         </Button>
       </div>
     </Modal>
