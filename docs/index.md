@@ -11,6 +11,13 @@ These docs collect everything you need while working with the robot.
 | [XRP Official Docs](xrp-official-docs/index.md) | A copy of Open-STEM's XRP User's Guide (building, driving, motors, sensors, the gamepad) and the XRPLib API reference. Start here if you are new to the XRP. |
 | [XRPCode Official Issues](xrpcode-official-issues/index.md) | Known problems in the official XRP software (Bluetooth, Wi-Fi, firmware) and how XRPCode works around them. |
 
+## Official XRP resources
+
+- [XRPCode (official editor)](https://xrpcode.wpi.edu): the official browser IDE for the XRP.
+- [experiential.bot](https://experiential.bot): the XRP site (kits, news, community).
+- [XRP User's Guide](https://xrpusersguide.readthedocs.io/en/latest/): the up-to-date version of the guide copied in this site.
+- [XRPLib API docs](https://open-stem.github.io/XRP_MicroPython/): the up-to-date XRPLib reference.
+
 ## Where to start
 
 1. New to the robot? Read the [introduction](xrp-official-docs/users-guide/introduction.md) and [building](xrp-official-docs/users-guide/building.md) pages.
