@@ -1,18 +1,13 @@
-import { BookOpen, Moon, Settings, Sun } from "lucide-react";
-import { useState } from "react";
+import { BookOpen } from "lucide-react";
 import { Link } from "react-router";
 import { AppGate } from "@/components/connection/AppGate";
 import { ConnectionPanel } from "@/components/connection/ConnectionPanel";
-import { HelpMenu } from "@/site/HelpMenu";
 import { useTranslation } from "@/site/i18n";
-import { SettingsDialog } from "@/site/SettingsDialog";
-import { useTheme } from "@/site/theme";
+import { ThemeToggle } from "@/site/theme";
 
 /** Home page `/`: site header and the connection panel (behind the app gate). */
 export default function Home() {
   const { t } = useTranslation();
-  const { resolved, setTheme } = useTheme();
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   return (
     <div className="hero-glow min-h-full">
@@ -33,17 +28,7 @@ export default function Home() {
               <BookOpen size={16} aria-hidden />
               {t("xrpcode.home.docs")}
             </Link>
-            <HelpMenu />
-            <button className="icon-btn" aria-label={t("xrpcode.topbar.settings")} onClick={() => setSettingsOpen(true)}>
-              <Settings size={18} />
-            </button>
-            <button
-              className="icon-btn"
-              aria-label={t("xrpcode.topbar.theme")}
-              onClick={() => setTheme(resolved === "dark" ? "light" : "dark")}
-            >
-              {resolved === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
+            <ThemeToggle />
           </div>
         </div>
       </header>
@@ -52,7 +37,6 @@ export default function Home() {
           <ConnectionPanel />
         </AppGate>
       </main>
-      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
     </div>
   );
 }

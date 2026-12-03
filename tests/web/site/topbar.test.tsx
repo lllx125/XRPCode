@@ -6,7 +6,6 @@ vi.mock("@xrpcode/core", async () => (await import("./mock-modules")).core);
 vi.mock("@/connection/react", async () => (await import("./mock-modules")).connectionReact);
 vi.mock("@/control/ControlBridge", async () => (await import("./mock-modules")).controlBridge);
 vi.mock("@/robot-setup/UpdatePrompt", async () => (await import("./mock-modules")).updatePrompt);
-vi.mock("@/docs/pages", async () => (await import("./mock-modules")).docsPages);
 vi.mock("@/components/connection/ConnectPrompt", async () => (await import("./mock-modules")).connectPrompt);
 vi.mock("@/components/connection/RobotCard", async () => (await import("./mock-modules")).robotCard);
 vi.mock("@/vendor/xrpweb/locales/en/en.json", () => ({ default: {} }));
@@ -92,5 +91,24 @@ describe("TopBar", () => {
     useControl.mockReturnValue({ listening: true, gamepadName: "Xbox" });
     renderBar(robot(false));
     expect(await screen.findByTestId("gamepad-indicator")).toHaveAttribute("title", "Gamepad: Xbox");
+  });
+
+  it("has no Help or Settings button", async () => {
+    renderBar(robot(false));
+    await screen.findByRole("link", { name: "Code" });
+    expect(screen.queryByRole("button", { name: /help/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /settings/i })).toBeNull();
+  });
+
+  it("theme toggle: from system (light OS) the first click sets dark, the next sets light", async () => {
+    localStorage.removeItem("xrpcode.theme"); // stored choice: system (default)
+    renderBar(robot(false));
+    const toggle = await screen.findByRole("button", { name: "Toggle theme" });
+    act(() => toggle.click());
+    expect(localStorage.getItem("xrpcode.theme")).toBe("dark");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    act(() => toggle.click());
+    expect(localStorage.getItem("xrpcode.theme")).toBe("light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
   });
 });

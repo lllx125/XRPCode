@@ -326,6 +326,19 @@ export class BrowserConnectionManager {
       if (this.links.size === 0) this.stopPolling();
     });
     this.remember(info, kind, kind === "wifi" ? (detail ?? info.wifi.ip) : info.wifi.ip);
+
+    // A later refreshInfo() (e.g. after a rename in the Connection tab) must reach the robot
+    // list, so Site sees the new name and moves the URL to the new slug (bug #60).
+    const refresh = session.refreshInfo.bind(session);
+    session.refreshInfo = async () => {
+      const fresh = await refresh();
+      if (this.links.get(info.id) === link) {
+        link.info = fresh;
+        this.remember(fresh, kind, kind === "wifi" ? (detail ?? fresh.wifi.ip) : fresh.wifi.ip);
+        this.emit({ type: "changed" });
+      }
+      return fresh;
+    };
     if (kind === "wifi" && t instanceof WebSocketTransport) this.startPolling(t);
     this.emit({ type: "changed" });
     return session;

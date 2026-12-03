@@ -2,7 +2,7 @@
 // editor tabs (Python or Blockly), console, File / View menus, Run / Stop and, in the
 // local app, the workspace sync toolbar.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Play, Save, Square } from "lucide-react";
+import { Laptop, Play, Save, Square } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import type { FileStatus } from "@xrpcode/core";
 import { useConnection } from "@/connection/react";
@@ -21,6 +21,7 @@ import { encodeText, exportToComputer, exists, loadFile } from "./file-ops";
 import { fileSourceFor, baseName } from "./file-source";
 import { FileTree } from "./FileTree";
 import { runFile, saveTab, type PanelContext, type RunUi } from "./run";
+import { Splitter, useStoredSize } from "./Splitter";
 import { ensureConsoleSubscription, languageForPath, useCodingStore } from "./store";
 import { workspaceClient } from "./workspace-client";
 
@@ -36,6 +37,14 @@ const ConflictDialog = lazy(() => import("./ConflictDialog").then((m) => ({ defa
 /** Draft autosave delay. */
 const DRAFT_DEBOUNCE_MS = 500;
 const PHONE_QUERY = "(max-width: 767px)";
+
+/** File tree width limits and default (px); see specs/coding-panel.md -> Layout. */
+export const TREE_MIN_PX = 160;
+export const TREE_MAX_PX = 600;
+const TREE_DEFAULT_PX = 240;
+/** Smallest console height (px); the largest is 80% of the panel body (CSS max-height). */
+export const CONSOLE_MIN_PX = 80;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 type Dialog =
   | { kind: "newFile" | "upload" | "drivers" | "backup" | "restore" | "saveAs" | "viewPython" }
@@ -59,9 +68,11 @@ export function CodingPanel({ robot }: { robot: CurrentRobot }) {
   const phone = usePhone();
   if (phone) {
     return (
-      <div className="p-6 text-sm text-muted">
-        <p className="mb-2">{t("xrpcode.coding.phone", "Coding is done on a laptop. On a phone, use the Control page to drive and run programs.")}</p>
-        <Link className="text-brand hover:underline" to={subpageHref(robot.slug, "control")}>
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+        <Laptop aria-hidden size={64} strokeWidth={1.5} className="text-brand" />
+        <h2 className="text-lg font-semibold">{t("xrpcode.coding.phoneTitle", "Code on your laptop")}</h2>
+        <p className="max-w-xs text-sm text-muted">{t("xrpcode.coding.phone", "Coding is done on a laptop. On a phone, use the Control page to drive and run programs.")}</p>
+        <Link className="btn btn-primary" to={subpageHref(robot.slug, "control")}>
           {t("xrpcode.coding.openControl", "Open Control")}
         </Link>
       </div>
@@ -94,6 +105,19 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
   const powerResolve = useRef<((ok: boolean) => void) | null>(null);
   const [power, setPower] = useState<"switch_off" | "battery_low" | null>(null);
   const [params, setParams] = useSearchParams();
+
+  // Pane sizes (px), dragged with the splitters and remembered across visits.
+  const [treeWidth, setTreeWidth] = useStoredSize("xrpcode.coding.treeWidth", () => TREE_DEFAULT_PX);
+  const [consoleHeight, setConsoleHeight] = useStoredSize("xrpcode.coding.consoleHeight", () => Math.round(window.innerHeight * 0.3));
+  const dragStart = useRef(0); // pane size when the current drag started
+  const editorArea = useRef<HTMLElement>(null); // the column holding tabs, editor and console
+  /**
+   * Largest console height: 80% of the editor column (same limit as the CSS max-height).
+   * A column without a measured height (not laid out yet) falls back to the window height.
+   */
+  const consoleMax = () => Math.max(CONSOLE_MIN_PX, (editorArea.current?.clientHeight || window.innerHeight) * 0.8);
+  /** The console height actually shown (the stored value may be outside the limits). */
+  const consoleShown = () => clamp(consoleHeight, CONSOLE_MIN_PX, consoleMax());
 
   const ui: RunUi = useMemo(
     () => ({
@@ -346,7 +370,7 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
 
       {/* Body: tree | (tabs + editor / console) */}
       <div className="flex min-h-0 flex-1">
-        <aside className="w-60 shrink-0 resize-x overflow-auto border-r border-line bg-surface">
+        <aside className="shrink-0 overflow-auto bg-surface" style={{ width: clamp(treeWidth, TREE_MIN_PX, TREE_MAX_PX) }}>
           <FileTree
             source={source}
             statuses={appMode ? statuses : undefined}
@@ -360,9 +384,15 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
             onPullOne={appMode && robotId && session ? (p) => void guarded(async () => (await workspaceClient.pull(robotId, [p]), await reloadFromSource(p), loadStatuses(true))) : undefined}
           />
         </aside>
-        <main className="flex min-w-0 flex-1 flex-col bg-bg">
+        <Splitter
+          orientation="vertical"
+          label={t("xrpcode.coding.resizeTree", "Resize file tree")}
+          onStart={() => (dragStart.current = clamp(treeWidth, TREE_MIN_PX, TREE_MAX_PX))}
+          onDrag={(d) => setTreeWidth(clamp(dragStart.current + d, TREE_MIN_PX, TREE_MAX_PX))}
+        />
+        <main ref={editorArea} className="flex min-w-0 flex-1 flex-col bg-bg">
           <EditorTabs tabs={tabs} activePath={activePath} onSelect={(p) => store().setActive(robotKey, p)} onClose={(p) => store().closeTab(robotKey, p)} />
-          <div className="min-h-0 flex-[7]">
+          <div className="min-h-0 flex-1">
             <Suspense fallback={<p className="p-2 text-muted">{t("xrpcode.coding.loading", "Loading editor…")}</p>}>
               {active?.kind === "blocks" ? (
                 <BlocklyEditor key={active.path} path={active.path} robotKey={robotKey} text={active.text} fontSize={fontSize} onChange={(text) => store().setText(robotKey, active.path, text)} />
@@ -375,7 +405,14 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
               )}
             </Suspense>
           </div>
-          <div className="min-h-[8rem] flex-[3] resize-y overflow-hidden border-t border-line">
+          <Splitter
+            orientation="horizontal"
+            label={t("xrpcode.coding.resizeConsole", "Resize console")}
+            onStart={() => (dragStart.current = consoleShown())}
+            // The splitter sits above the console: dragging down makes the console smaller.
+            onDrag={(d) => setConsoleHeight(clamp(dragStart.current - d, CONSOLE_MIN_PX, consoleMax()))}
+          />
+          <div className="shrink-0 overflow-hidden" style={{ height: consoleHeight, minHeight: CONSOLE_MIN_PX, maxHeight: "80%" }}>
             <Suspense fallback={null}><Console robotKey={robotKey} session={session} /></Suspense>
           </div>
         </main>

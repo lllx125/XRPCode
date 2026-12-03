@@ -1,5 +1,6 @@
 // Lays a layout's widgets out on a CSS grid with square cells, scaled to the available area.
 import { useEffect, useRef, useState } from "react";
+import { isMobileDevice } from "./device";
 import type { InputState } from "./input-state";
 import type { PanelLayout, Widget } from "./layout";
 import { Abxy } from "./widgets/Abxy";
@@ -11,6 +12,8 @@ import { Slider } from "./widgets/Slider";
 
 /** Smallest comfortable thumb target (CSS px). */
 export const MIN_CELL_PX = 44;
+/** Largest cell on laptops (CSS px): a compact gamepad instead of one stretched over the window. */
+export const MAX_DESKTOP_CELL_PX = 72;
 /** Cell size used until the container could be measured (also in tests, where there is no layout). */
 const FALLBACK_CELL_PX = 56;
 
@@ -32,7 +35,11 @@ export function PanelCanvas({ layout, state, values, disabled }: { layout: Panel
     return () => ro.disconnect();
   }, []);
 
-  const cell = size ? Math.floor(Math.min(size.w / cols, size.h / rows)) : FALLBACK_CELL_PX;
+  const desktop = !isMobileDevice();
+  // The card around the grid on laptops takes 2 x 16 px padding from the available area.
+  const inset = desktop ? 32 : 0;
+  const fit = size ? Math.floor(Math.min((size.w - inset) / cols, (size.h - inset) / rows)) : FALLBACK_CELL_PX;
+  const cell = desktop ? Math.min(fit, MAX_DESKTOP_CELL_PX) : fit;
   const tooSmall = size !== null && cell < MIN_CELL_PX;
 
   return (
@@ -42,7 +49,12 @@ export function PanelCanvas({ layout, state, values, disabled }: { layout: Panel
       ) : (
         <div
           data-testid="panel-canvas"
-          className={"grid touch-none " + (disabled ? "opacity-50 pointer-events-none" : "")}
+          className={
+            "grid touch-none " +
+            // Laptops: a controller-like card around the grid.
+            (desktop ? "card rounded-3xl p-4 shadow-pop " : "") +
+            (disabled ? "opacity-50 pointer-events-none" : "")
+          }
           style={{ gridTemplateColumns: `repeat(${cols}, ${cell}px)`, gridTemplateRows: `repeat(${rows}, ${cell}px)` }}
         >
           {layout.widgets.map((w, i) => (

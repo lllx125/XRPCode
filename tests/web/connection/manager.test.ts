@@ -125,6 +125,24 @@ describe("connect", () => {
   });
 });
 
+describe("refreshInfo after a rename", () => {
+  it("updates the listed name and fires a changed event", async () => {
+    const a = new FakeRobot({ kind: "usb" });
+    a.writeFile("/lib/xrpcode/config.json", JSON.stringify({ name: "alice" }));
+    const mgr = new BrowserConnectionManager(env(), memoryStorage(), { createTransport: opened(a) });
+    const session = await mgr.connect(summaryOf(), "usb");
+    expect((await mgr.list())[0].name).toBe("alice");
+    const events: string[] = [];
+    mgr.subscribe((e) => events.push(e.type));
+    // The robot is renamed (what setName writes), then the tab re-reads the info.
+    a.writeFile("/lib/xrpcode/config.json", JSON.stringify({ name: "bob" }));
+    await session.refreshInfo();
+    expect((await mgr.list())[0].name).toBe("bob");
+    expect(events).toContain("changed");
+    await mgr.closeAll();
+  });
+});
+
 describe("openRobotPage", () => {
   it("opens http://<ip>/ for an IP and http://<name>.local/ for a name", () => {
     const navigate = vi.fn();

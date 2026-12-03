@@ -1,5 +1,7 @@
+import { Moon, Sun } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { useTranslation } from "./i18n";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -65,4 +67,23 @@ export function useTheme(): ThemeValue {
   const v = useContext(ThemeContext);
   if (!v) throw new Error("useTheme() must be used inside <ThemeProvider>");
   return v;
+}
+
+/**
+ * Sun/moon button used in every header. The stored choice starts as "system" (follow the
+ * OS); a click sets the opposite of what is shown, so later clicks switch dark <-> light.
+ */
+export function ThemeToggle() {
+  const { t } = useTranslation();
+  const { resolved, setTheme } = useTheme();
+  return (
+    <button
+      className="icon-btn"
+      aria-label={t("xrpcode.topbar.theme")}
+      title={t("xrpcode.topbar.theme")}
+      onClick={() => setTheme(resolved === "dark" ? "light" : "dark")}
+    >
+      {resolved === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+    </button>
+  );
 }

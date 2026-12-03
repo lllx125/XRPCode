@@ -13,9 +13,7 @@
       "keyboard": "Teclado",
       "gamepad": "Mando: {{name}}",
       "home": "Inicio de XRPCode",
-      "theme": "Cambiar tema",
-      "settings": "Configuración",
-      "help": "Ayuda"
+      "theme": "Cambiar tema"
     },
     "state": {
       "connecting": "conectando",
@@ -42,19 +40,6 @@
       "notFound": "Página no encontrada",
       "notFoundText": "No hay nada en esta dirección. Índice de documentos para asistentes: /llms.txt",
       "goHome": "Volver al inicio"
-    },
-    "settings": {
-      "title": "Configuración",
-      "language": "Idioma",
-      "theme": "Tema",
-      "themeLight": "Claro",
-      "themeDark": "Oscuro",
-      "themeSystem": "Sistema",
-      "save": "Guardar",
-      "cancel": "Cancelar"
-    },
-    "help": {
-      "xrpcodeDocs": "Documentación de XRPCode"
     },
     "changelog": {
       "title": "Novedades",
@@ -138,7 +123,10 @@
       "restoreFiles": "{{n}} files will be restored.",
       "restoreOverwrites": "{{n}} files will be overwritten.",
       "restoreNow": "Restore",
-      "folder": "Folder"
+      "folder": "Folder",
+      "phoneTitle": "Programa en tu portátil",
+      "resizeTree": "Cambiar el tamaño del árbol de archivos",
+      "resizeConsole": "Cambiar el tamaño de la consola"
     }
   }
 }

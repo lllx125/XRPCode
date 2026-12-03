@@ -170,6 +170,18 @@ describe("ConnectionTab", () => {
     expect(screen.getByRole("button", { name: "Open robot page" })).toBeTruthy();
   });
 
+  it("pressing Enter in the name field renames once (setName then refreshInfo)", async () => {
+    const { setName } = await import("@/xrp-local/robot-config");
+    const session = { info: vi.fn(async () => ({ name: "alice", wifi: { ip: null } })), refreshInfo: vi.fn(async () => ({})) };
+    conn = base({ robots: [robot()], sessionFor: () => session });
+    render(<ConnectionTab robotId="bd545c596a4d500a" />);
+    const input = screen.getByLabelText("Robot name");
+    fireEvent.change(input, { target: { value: "bob" } });
+    fireEvent.submit(input.closest("form")!);
+    await waitFor(() => expect(session.refreshInfo).toHaveBeenCalledTimes(1));
+    expect(setName).toHaveBeenCalledWith(session, "bob");
+  });
+
   it("app mode disables transports the robot does not offer", () => {
     conn = base({ mode: "app", robots: [robot({ transports: { usb: { available: true, detail: "" } } })] });
     render(<ConnectionTab robotId="bd545c596a4d500a" />);

@@ -2,6 +2,7 @@
 import { useRef } from "react";
 import type { InputState } from "../input-state";
 import { inputIndex, type InputName } from "../inputs";
+import { SquareBox } from "./SquareBox";
 
 const DEFAULT_INPUTS: [InputName, InputName, InputName, InputName] = ["DPAD_UP", "DPAD_DN", "DPAD_L", "DPAD_R"];
 const ARROWS = ["▲", "▼", "◀", "▶"];
@@ -40,6 +41,7 @@ export function Dpad({ state, inputs = DEFAULT_INPUTS, values, disabled }: { sta
   };
 
   return (
+    <SquareBox>
     <div
       ref={el}
       data-testid="dpad"
@@ -65,5 +67,6 @@ export function Dpad({ state, inputs = DEFAULT_INPUTS, values, disabled }: { sta
         </div>
       ))}
     </div>
+    </SquareBox>
   );
 }

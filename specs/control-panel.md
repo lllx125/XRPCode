@@ -22,7 +22,7 @@ Minimal robot rule (`specs/xrp-local.md`): the panel file is read once when the 
 - `web/src/control/keyboard.ts` (default key map, key source)
 - `web/src/control/gamepad-api.ts` (physical gamepad source)
 - `web/src/control/PanelCanvas.tsx` (lays widgets out on the grid)
-- `web/src/control/widgets/Joystick.tsx`, `Button.tsx`, `Slider.tsx`, `Dpad.tsx`, `Abxy.tsx`, `Label.tsx`
+- `web/src/control/widgets/Joystick.tsx`, `Button.tsx`, `Slider.tsx`, `Dpad.tsx`, `Abxy.tsx`, `Label.tsx`, `SquareBox.tsx` (`<SquareBox>`: the largest centered square, used by `Joystick`, `Dpad` and `Abxy`)
 - `web/src/control/ProgramBar.tsx` (pick and run a program from the panel)
 - `web/src/control/device.ts` (fullscreen, orientation lock, wake lock)
 
@@ -149,7 +149,9 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
 
 ### web/src/control/PanelCanvas.tsx and widgets
 
-- `<PanelCanvas layout state values>`: a CSS grid with `grid` columns × rows, scaled to fit the available area while keeping square cells; centered with empty margins.
+- `<PanelCanvas layout state values>`: a CSS grid with `grid` columns × rows, scaled to fit the available area while keeping square cells; centered with empty margins. The canvas takes the remaining height of the Control page (`flex-1 min-h-0`; the page itself is `h-full` inside Site's full-height shell), so the whole panel is visible without scrolling.
+  - **Laptops** (decision 2026-12-03, issue #57): when `isMobileDevice()` is false, the cell size is capped at `MAX_DESKTOP_CELL_PX = 72` (the default 12 × 6 gamepad is then at most 864 × 432 px) and the grid sits on a controller-like card (`card`, rounded, padded, soft shadow), centered. Phones are not capped (the panel fills the screen).
+  - `Joystick`, `Dpad` and `Abxy` draw in the largest centered **square** of their cell area (CSS container units: the widget's box has `container-type: size`, the inner square is `min(100cqw, 100cqh)` on each side), so the joystick base and the buttons stay round instead of stretching with a non-square widget.
 - All widgets use Pointer Events with `setPointerCapture`, so several fingers can use different widgets at once (multi-touch). `touch-action: none` on the canvas. Each widget writes to the `touch` source of `InputState`.
 - `Joystick`: knob follows the pointer within a circle; value = offset / radius per axis, clamped to the unit circle; release → 0, 0.
 - `Button`: pressed style while held; `toggle` mode flips on pointer down.
@@ -157,6 +159,7 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
 - `Dpad`: four zones; a pointer in a diagonal corner presses the two adjacent directions.
 - `Label`: static text.
 - Widgets are large enough for thumbs: minimum 44 × 44 CSS px; below that, the canvas shows "Rotate your phone or enlarge the window".
+
 
 ### web/src/control/ProgramBar.tsx
 

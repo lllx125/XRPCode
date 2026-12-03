@@ -38,9 +38,9 @@ export async function loader({ params }: Route.LoaderArgs) {
 }
 
 export function meta({ loaderData: data }: Route.MetaArgs) {
-  if (!data) return [{ title: "Not found - XRPCode Docs" }];
+  if (!data) return [{ title: "Not found - XRPCode" }];
   return [
-    { title: `${data.title} - XRPCode Docs` },
+    { title: `${data.title} - XRPCode` },
     ...(data.description ? [{ name: "description", content: data.description }] : []),
   ];
 }

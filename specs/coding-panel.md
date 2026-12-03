@@ -43,6 +43,7 @@ Website (`web/src/coding/`):
 - `web/src/coding/drivers.ts` and `web/src/coding/dialogs/DriversDialog.tsx` (ported from XRPWeb `components/dialogs/driver-installs.tsx`)
 - `web/src/coding/backup.ts` and `web/src/coding/dialogs/BackupDialog.tsx`, `RestoreDialog.tsx` (ZIP backup/restore; replaces XRPWeb's Drive `backupdlg.tsx` / `restoredlg.tsx`)
 - `web/src/coding/Console.tsx` (xterm.js console)
+- `web/src/coding/Splitter.tsx` (`Splitter` drag handle and `useStoredSize`, used by the layout)
 - `web/src/coding/ConflictDialog.tsx` (local vs robot diff)
 - `web/src/coding/run.ts` (`runFile`: power check, save all, upload, run)
 - `web/src/coding/xrpweb-url.ts` (`xrpwebAssetUrl`)
@@ -191,7 +192,8 @@ All operations work on a `FileSource`, so they behave the same on the robot and 
 ### web/src/coding/CodingPanel.tsx
 
 - `<CodingPanel robot: CurrentRobot>`.
-- Layout (desktop): file tree on the left (resizable, 240 px default), editor tabs in the center, console at the bottom (resizable, 30% default). **Phones** (`matchMedia("(max-width: 767px)")`): the editor is not rendered; the page shows "Coding is done on a laptop. On a phone, use the Control page to drive and run programs." with a link to the Control subpage (`subpageHref(slug, "control")`). Tablets and computers get the normal layout.
+- Layout (desktop): the panel fills its area exactly (`h-full`, inside Site's full-height shell; no page scrolling, the console's bottom edge is the window's bottom edge). File tree on the left, editor tabs in the center, console at the bottom. Both are **resizable by dragging a splitter** (decision 2026-12-03, issue #56): a 6 px handle between tree and editor (`role="separator"`, `aria-orientation="vertical"`, cursor `col-resize`) and one between editor and console (`aria-orientation="horizontal"`, cursor `row-resize`), highlighted in the brand color on hover/drag. Dragging uses Pointer Events with `setPointerCapture`. Tree width: default 240 px, clamped to 160–600 px; console height: default 30% of the window height, clamped to 80 px – 80% of the body. Both sizes are stored in `localStorage["xrpcode.coding.treeWidth"]` / `["xrpcode.coding.consoleHeight"]` (px) and restored. Arrow keys on a focused splitter move it by 16 px. The console's xterm refits on resize (fit addon on a `ResizeObserver`).
+- **Phones** (`matchMedia("(max-width: 767px)")`): the editor is not rendered; the page shows a centered message with a large **laptop icon** (lucide `Laptop`): "Code on your laptop", then "Coding is done on a laptop. On a phone, use the Control page to drive and run programs." and a button-styled link "Open Control" to the Control subpage (`subpageHref(slug, "control")`). Tablets and computers get the normal layout.
 - Toolbar: **File** menu, **View** menu, **Save** (Ctrl/Cmd+S), **Run** (F5) / **Stop** (shown while running), and in app mode **Upload all**, **Pull**, **Open folder**, and the sync summary ("3 files to upload", "1 conflict").
   - **File** (XRPWeb order): New File… (`NewFileDialog`: name, type Python / Blockly, folder), Upload Files… (`UploadFilesDialog`), Export to PC (active tab's file), Save, Save As… (`SaveAsDialog`: folder tree + name), then **Drivers…** (`DriversDialog`), **Back up to ZIP…**, **Restore from ZIP…**.
   - **View**: View Python (Blockly tab: `ViewPythonDialog` shows the generated Python read-only, with Copy), Convert to Python (Blockly tab: writes `<name>.py` with the generated Python next to the `.blocks` file and opens it; the `.blocks` file is kept), Increase Font, Decrease Font.
@@ -226,6 +228,11 @@ Replaces XRPWeb's Google Drive backup (user decision: no Drive).
 - `backupToZip(source, slug, {includeSystem = false}, onProgress): Promise<Blob>`: `walk(source, "/")`, read each file, zip with paths relative to `/`, plus `xrpcode-backup.json` = `{slug, createdAt, files: n, includeSystem}`. Downloaded as `<slug>-backup-<YYYYMMDD-HHmmss>.zip`. In app mode the source is the workspace (no robot traffic); if the sync summary shows robot changes, the dialog first offers **Pull first**.
 - `restoreFromZip(source, zip: File, onProgress)`: lists the entries (ignoring `xrpcode-backup.json` and system paths unless the backup has `includeSystem`), shows them with "N files will be overwritten" in `RestoreDialog`, then writes each one (parents created). App mode: written locally, then **Upload all**.
 - Robot setup's firmware wizard offers "Back up files first" before flashing (XRPWeb `firmware-backup-promptdlg`), calling `backupToZip` with a `RobotFileSource`.
+
+### web/src/coding/Splitter.tsx
+
+- `<Splitter orientation: "vertical" | "horizontal" label onStart() onDrag(delta)>`: the 6 px handle described in Layout. `onStart` fires on pointer down (and before each arrow-key step); `onDrag(delta)` gets the pointer movement since pointer down along its axis (positive = right/down), or ±`SPLITTER_KEY_STEP` (16) for ArrowRight/ArrowDown (vertical: ArrowLeft/ArrowRight; horizontal: ArrowUp/ArrowDown). The caller keeps the size at `onStart` and sets `start ± delta`, clamped.
+- `useStoredSize(key, initial: () => number): [px, set(px)]`: size state read from `localStorage[key]` (a positive number, else `initial()`), written (rounded) on each set; storage errors are ignored.
 
 ### web/src/coding/Console.tsx
 
@@ -359,6 +366,7 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 - App mode: Save writes locally and calls `upload` with the path; a conflict result opens the dialog; Run uploads all changed files before `run`.
 - No session in app mode: Save works, Run is disabled.
 - At 375 px width (mocked `matchMedia`) the editor is not rendered and the laptop message links to `/<slug>/control`.
+- Splitters: dragging the tree splitter by +100 px widens the tree by 100 px and stores the width; a stored width outside 160–600 is clamped; ArrowDown on the console splitter makes the console 16 px smaller (console splitter is above it).
 - File menu: New File creates `name.py` / `name.blocks` and opens it; Convert to Python writes the `.py` next to the `.blocks` file; Increase Font raises the store's font size by 1.
 
 ### tests/e2e/coding-editor.spec.ts (Playwright against `pnpm build && pnpm preview`, no robot)

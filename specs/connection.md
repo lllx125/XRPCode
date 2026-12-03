@@ -398,6 +398,7 @@ Browser-only connection management, used when the app is not available.
   - `searchUsb(): Promise<RobotSession>` (chooser → open → `info()` → remember).
   - `searchBluetooth(): Promise<RobotSession>`.
   - `connect(summary: RobotSummary, transport: TransportKind, opts?: {takeover?: boolean}): Promise<RobotSession>`: opens the transport (`WebSocketTransport` with `location.host` and `getBrowserClientId()` on the robot page), creates a `ReplRobotSession`, and on USB/Bluetooth calls `info()`. Then remembers the robot.
+  - A later `refreshInfo()` on an adopted session (e.g. after a rename) updates the link's info, re-remembers the robot and emits `changed`, so `list()` shows the new name and Site moves the URL to the new slug (bug #60, 2026-12-03). The manager wraps the session's `refreshInfo` for this when it adopts it.
     - If this browser already has a session to the same robot id, it closes the old one after the new `info()` matches (one active link).
     - On the robot page, polls `fetchRobotStatus` every 5 s while connected; 2 failures in a row → `transport.markLost()`.
   - `session(robotId: string): RobotSession | null`.
@@ -460,7 +461,7 @@ Browser-only connection management, used when the app is not available.
     - **Wi-Fi**: enabled when the robot's `info().wifi.ip` is known; labelled "Open robot page" and calls `openRobotPage(ip)`.
     - Unavailable transports are greyed out with a tooltip explaining why (e.g. "Bluetooth isn't supported in this browser").
   - A pin lasts until the robot disconnects; after a reconnect, the automatic order applies again.
-  - Also: **Rename** (XRP local's `setName(session, name)`, then `session.refreshInfo()`), **Set up Wi-Fi** (opens `<WifiSetupDialog>`), and Robot setup's `<RobotSetupCard>` (versions, updates, restart, firmware loader).
+  - Also: **Rename** (a `<form>`: pressing Enter in the name field or clicking Rename submits; XRP local's `setName(session, name)`, then `session.refreshInfo()`; the robot list then has the new name and Site redirects to `/<new-name>-<shortId>/connection`), **Set up Wi-Fi** (opens `<WifiSetupDialog>`), and Robot setup's `<RobotSetupCard>` (versions, updates, restart, firmware loader).
 
 ### web/src/components/connection/WifiSetupDialog.tsx
 
@@ -679,6 +680,7 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 ### tests/web/connection/manager.test.ts
 
 - `list()` merges granted Bluetooth devices with remembered robots by short id.
+- After `searchUsb()` (mocked transport), `session.refreshInfo()` returning a new name makes `list()` report the new name and fires a `changed` event.
 - `connect` to a robot that already has a session on another transport closes the old session only after the new `info()` matches. On mismatch, it keeps the old one.
 - `openRobotPage("10.49.242.25")` navigates to `http://10.49.242.25/`; `openRobotPage("Alice Bot")` → `http://alice-bot.local/`. Recent list is capped at 10 entries, most recent first.
 - `getBrowserClientId` returns the same id twice and stores it in the given `Storage`.
@@ -687,7 +689,7 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 
 - `AppGate`: renders children directly in app mode, robot-page mode, unsupported devices and when skipped. "Continue without the app" stores the skip flag.
 - `ConnectionPanel`: a robot available over USB and Bluetooth appears only in the USB row; an offline remembered robot appears greyed in its last row. In browser mode on iPhone, no Search buttons are shown, only the Wi-Fi field.
-- `ConnectionTab`: unavailable transports are disabled with a reason. In browser mode, the Wi-Fi button reads "Open robot page".
+- `ConnectionTab`: unavailable transports are disabled with a reason. In browser mode, the Wi-Fi button reads "Open robot page". Typing a valid new name and pressing Enter calls `setName` then `refreshInfo` once.
 - `WifiSetupDialog` (XRP local helpers mocked): an invalid name disables Save; while `setupWifi` is pending the progress view shows "Setting up Wi-Fi on the robot..." and the step reported through `onStep` ("Joining home"); a `wifi_failed` error with `status: -3` shows "Wrong password. (status -3)" (the real `wifiFailureReason` is kept in the mock).
 
 ### tests/app/connection/store.test.ts

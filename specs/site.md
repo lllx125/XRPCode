@@ -2,7 +2,7 @@
 
 The website frame at `xrpcode.cornellcuprobotics.com` (static site on Vercel, built with **Vite + React Router**): the repository's pnpm workspace skeleton, the project skeleton under `web/`, the root layout, the home page, and the robot page `/(name)-(short id)`, whose **top bar** links to one **subpage per module** (decision 2026-11-20). It also builds the robot-page bundle that robots serve to phones over Wi-Fi.
 
-The Site contains no feature logic: every subpage renders one component exported by its module. It also owns the cross-cutting UI that XRPWeb has in its navbar: languages (i18n), the Settings dialog, the Help menu and the changelog popup (official parity, issue #20).
+The Site contains no feature logic: every subpage renders one component exported by its module. It also owns the cross-cutting UI: languages (i18n, browser-detected) and the light/dark theme toggle. XRPWeb's Settings dialog, Help menu and changelog popup were dropped (issues #51, #52; 2026-12-03): the docs are linked from the home header and the theme is the only setting.
 
 Decision (2026-11-20, issue #25): **Vite instead of Next.js**, like XRPWeb, so XRPWeb's Monaco / Pyright / Blockly code and its Vite settings are reused as they are. The site needs no server: robot work runs in the browser or the local app, docs are prerendered to static files, and download links are Vercel redirects.
 
@@ -30,9 +30,6 @@ Decision (2026-11-20, issue #25): **Vite instead of Next.js**, like XRPWeb, so X
 - `web/src/site/i18n.ts` (i18next instance; XRPWeb's translations + ours)
 - `web/src/site/locales/en/xrpcode.json`, `web/src/site/locales/es/xrpcode.json` (strings XRPWeb does not have)
 - `web/src/vendor/xrpweb/locales/{en,es}/{en,es}.json`, `blockly.json` (vendored by Coding Panel's `vendor-xrpweb.mjs`, unchanged)
-- `web/src/site/SettingsDialog.tsx` (port of XRPWeb `dialogs/settings.tsx`)
-- `web/src/site/HelpMenu.tsx` and `web/src/site/ChangelogDialog.tsx` (port of XRPWeb `dialogs/changelog.tsx`)
-- `web/CHANGELOG.md` (release notes shown by the changelog dialog; content is written with releases, not by this spec)
 - `web/src/robot-page/main.tsx` (entry of the robot-page bundle)
 - `web/vite.robot-page.config.ts` (second Vite build: the robot-page bundle)
 
@@ -51,7 +48,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 - `<ControlBridge robot>` and `useControl()` from Control Panel (`web/src/control/ControlBridge.tsx`).
 - `docsPageExists(slug)` from Doc (`web/src/docs/pages.ts`).
 - Doc's route modules (`docs.tsx`, `llms*.ts`, `search.ts`) and prerender list (`docsPrerenderPaths()`); App shell's `/download/*` redirect entries in `vercel.json`.
-- External: `vite@7` (latest 7.x: fumadocs-mdx needs Vite ≥ 7; XRPWeb's Monaco setup relies on esbuild-based `optimizeDeps`, which Vite 8 replaced), `react-router@8` + `@react-router/dev@8` (framework mode), `react@19`, `@tailwindcss/vite@4`, `i18next@24`, `react-i18next@15`, `i18next-browser-languagedetector@8` (XRPWeb's versions), `react-markdown` (changelog), `path-to-regexp` (dev plugin).
+- External: `vite@7` (latest 7.x: fumadocs-mdx needs Vite ≥ 7; XRPWeb's Monaco setup relies on esbuild-based `optimizeDeps`, which Vite 8 replaced), `react-router@8` + `@react-router/dev@8` (framework mode), `react@19`, `@tailwindcss/vite@4`, `i18next@24`, `react-i18next@15`, `i18next-browser-languagedetector@8` (XRPWeb's versions), `path-to-regexp` (dev plugin).
 
 ## Implementations
 
@@ -125,7 +122,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 ### web/src/app/routes/home.tsx
 
-- Renders the site header (logo, **Docs** link to `/docs`, `<HelpMenu>`, Settings gear, theme toggle) and `<AppGate><ConnectionPanel /></AppGate>`.
+- Renders the site header (logo, **Docs** link to `/docs`, theme toggle) and `<AppGate><ConnectionPanel /></AppGate>`.
 
 ### web/src/site/RobotContext.tsx
 
@@ -137,6 +134,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 - `const { slug } = useParams()`; `const {robots, robot, session, state} = useRobot(slug)`.
 - **Several matches** (`robots.length > 1`): render `<RobotPicker robots>` instead of the `<Outlet/>`. Picking one navigates to the same subpage under that robot's full slug (`navigate(..., { replace: true })`).
 - **No match and not connected**: the subpage still renders (Code can work on the local workspace, Twin and Agent need only the robot id when known), and a banner under the top bar shows `<ConnectPrompt slug>` collapsed to one line ("Not connected — Connect"), expandable.
+- **Layout**: the shell fills the viewport and never scrolls as a whole: a column `h-dvh` with the top bar, the banners, and the subpage in a `min-h-0 flex-1 overflow-auto` container (on phones, `pb-16` so the fixed bottom tab bar does not cover it). Subpages that size to their area (Code, Control, Twin) use `h-full`; others scroll inside the container.
 - Provides `RobotContext` with `{slug, summary: robot, session, state, robotId: robot?.id ?? null}` and renders `<ControlBridge robot>` (Control Panel) around `<TopBar>` + `<Outlet/>`, so keyboard/gamepad driving works on every subpage, plus Robot setup's `<UpdatePrompt>` once (it checks versions after each connect).
 - When the robot's name changes (rename in the Connection tab), the URL is updated with `navigate(newPath, { replace: true })`, keeping the subpage.
 
@@ -156,7 +154,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 - `<TopBar robot: CurrentRobot>`:
   - Left: XRPCode logo (link to `/`), robot name and short id, a status chip: transport badge (USB / Wi-Fi / Bluetooth) and state (`connected`, `running`, `switching`, `disconnected`).
   - Center: one `<NavLink>` per entry of `SUBPAGES`, the current one highlighted (`isActive`). Entries with `needsApp` show a small lock icon outside app mode but stay clickable.
-  - Right: a **gamepad icon** while `useControl().listening` (XRPWeb shows the same indicator while a program reads the gamepad; tooltip = gamepad name or "Keyboard"); **Stop** button, visible while `session.running`; calls `session.stop()` (always reachable, whatever subpage is open); **Help** menu (`<HelpMenu>`); **Settings** (gear, `<SettingsDialog>`); theme toggle.
+  - Right: a **gamepad icon** while `useControl().listening` (XRPWeb shows the same indicator while a program reads the gamepad; tooltip = gamepad name or "Keyboard"); **Stop** button, visible while `session.running`; calls `session.stop()` (always reachable, whatever subpage is open); theme toggle. No Help or Settings buttons.
 - Below 640 px width the subpage links move to a fixed bottom tab bar (icons + labels); the robot name and Stop stay in the top bar.
 - Subpages are switched with client navigation, so module state that lives in providers above the page (connections, Coding Panel's open editors, see Coding Panel) is kept.
 
@@ -171,27 +169,9 @@ Tests: `tests/web/site/*.test.ts(x)`.
 - `export default i18n` and re-exports `useTranslation`. Coding Panel's vendored Blockly files import this module (alias rewrite `@/utils/i18n` → `@/site/i18n`).
 - New user-visible strings in any module go into `xrpcode.json` in both languages (Spanish may be machine-translated first; a missing key falls back to English).
 
-### web/src/site/SettingsDialog.tsx
-
-- Port of XRPWeb's settings dialog: **Language** (select of the supported languages, `i18n.changeLanguage`) and **Theme** (light / dark / system; XRPWeb has light/dark only), **Save** / **Cancel**. Opened from the gear in the top bar and from the home page header.
-
-### web/src/site/HelpMenu.tsx and ChangelogDialog.tsx
-
-- Menu entries (XRPWeb order and texts), each opening a new tab unless noted:
-  1. `userGuide` → `https://xrpusersguide.readthedocs.io/en/latest/course/introduction.html`
-  2. `apiReference` → `https://open-stem.github.io/XRP_MicroPython/`
-  3. `curriculum` → `https://introtoroboticsv2.readthedocs.io/en/latest/`
-  4. `userHelpForum` → `https://xrp.discourse.group/`
-  5. **XRPCode docs** → `/docs` (ours)
-  6. `bugs-submission` → `https://github.com/lllx125/XRPCode/issues` (bugs in this IDE are ours, not the official forum's)
-  7. `changeLog` → opens `<ChangelogDialog>` (same tab)
-  8. `privacyPolicy` → `/docs/privacy` if that docs page exists (`docsPageExists("privacy")`, a build-time list from Doc), otherwise the entry is hidden (XRPWeb's link is the official site's policy, which does not describe this site).
-- `<ChangelogDialog>`: imports `web/CHANGELOG.md` as text (`?raw`) and renders it with `react-markdown`; links open in a new tab.
-- **Popup on a new version** (XRPWeb shows the changelog on first visit after an update): on the first page load where `import.meta.env.VITE_SITE_VERSION` (from `web/package.json` `version`) differs from `localStorage["xrpcode.seenVersion"]`, open the dialog once and store the version. Not shown when the changelog is empty, and not on the very first visit (no stored version → just store it).
-
 ### web/src/site/theme.tsx
 
-- `ThemeProvider`: `"light" | "dark" | "system"`, stored in `localStorage["xrpcode.theme"]`, default `system`; sets `class="dark"` on `<html>`. `useTheme(): {theme, resolved, setTheme}` (`resolved` is `"light" | "dark"`; editors and the 3D view use it).
+- `ThemeProvider`: `"light" | "dark" | "system"`, stored in `localStorage["xrpcode.theme"]`, default `system` (follows the OS until the user clicks the toggle). The **theme toggle** (sun/moon icon, top bar and home header) sets the opposite of `resolved` (`"light"` or `"dark"`), so the first click leaves `system` and later clicks switch between dark and light; sets `class="dark"` on `<html>`. `useTheme(): {theme, resolved, setTheme}` (`resolved` is `"light" | "dark"`; editors and the 3D view use it).
 
 ### web/src/app.css - design system
 
@@ -215,7 +195,7 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 
 - `web/src/robot-page/main.tsx`: mounts into `#root` a reduced shell: `<I18nextProvider><ThemeProvider><ConnectionProvider>` (Connection detects `window.__XRP_ROBOT__` and runs in `robotPage` mode), connects to the robot automatically (`useConnection().connect` for the single robot), mounts `<UpdatePrompt>`, then a `createHashRouter` (React Router library mode) with the routes `#/control` (default) and `#/connection`, rendering the same `<TopBar>`, `<ControlBridge>` and subpage components.
 - Included subpages: **Control** (default) and **Connection** only. Code is not included: people are not expected to code on a phone (decision 2026-11-20, issue #23); the Control Panel's file dropdown runs existing programs. Twin and Agent are not included (Agent needs the app; Twin's 3D libraries are large).
-- i18n, Settings and Help are included (same components).
+- i18n and the theme toggle are included (same components).
 - `web/vite.robot-page.config.ts`: Vite library build (`build.lib = { entry: "src/robot-page/main.tsx", formats: ["es"], fileName: () => "robot-page.js" }`, `cssFileName: "robot-page"`), `minify: true`, target `es2020`, everything bundled into one file (`inlineDynamicImports`), output `web/public/robot-page/v1/` (`robot-page.js`, `robot-page.css`), run before `react-router build` so the files are copied into `build/client`. The `v1` path segment changes only when `robotPageVersion` changes in XRP local, so robots with an older service keep loading a compatible bundle.
 - `/robot-page/**` is served with `Access-Control-Allow-Origin: *` and `Cache-Control: public, max-age=300` (`vercel.json` headers, above).
 
@@ -237,14 +217,14 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 
 ### tests/web/site/robot-layout.test.tsx (React Testing Library, mocked `useRobot`, `createRoutesStub`)
 
-- One match: renders the top bar and the subpage; `useCurrentRobot()` inside it returns the robot.
+- One match: renders the top bar and the subpage inside the full-height column (`h-dvh`, subpage container `flex-1 min-h-0`); `useCurrentRobot()` inside it returns the robot.
 - Two matches: renders the picker, not the subpage; picking navigates (replace) to the full slug and the same subpage.
 - No match: renders the subpage and the "Not connected" banner.
 - A rename (summary name changes) navigates (replace) to the new slug.
 
 ### tests/web/site/topbar.test.tsx
 
-- The current subpage link is highlighted; Stop is visible only while `session.running` and calls `stop()`; at 375 px width (mocked `matchMedia`) the bottom tab bar is used; the Agent entry shows the lock icon in browser mode; the gamepad icon shows only while `useControl().listening` (mocked).
+- The current subpage link is highlighted; Stop is visible only while `session.running` and calls `stop()`; at 375 px width (mocked `matchMedia`) the bottom tab bar is used; the Agent entry shows the lock icon in browser mode; the gamepad icon shows only while `useControl().listening` (mocked); there is no Help or Settings button; the theme toggle with stored `system` and a light OS sets `dark`, a second click sets `light`.
 
 ### tests/web/site/robot-page.test.tsx
 
@@ -253,8 +233,3 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 ### tests/web/site/i18n.test.ts
 
 - XRPWeb keys and `xrpcode.json` keys do not overlap; every key in `en/xrpcode.json` exists in `es/xrpcode.json`; `changeLanguage("es")` makes `t("newFile")` return the Spanish text and updates `<html lang>`; an unknown key in `es` falls back to English.
-
-### tests/web/site/help-settings.test.tsx
-
-- The Help menu lists the entries in order with the URLs above; Privacy is hidden when the docs page does not exist (mocked `docsPageExists`). Settings saves language and theme.
-- Changelog popup: stored version differs → opens once and stores the new version; no stored version → stores it without opening; empty changelog → never opens.

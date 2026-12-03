@@ -13,10 +13,58 @@ const webDir = path.resolve(here, "..");
 
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"]);
 
-/** "wifi-setup" -> "Wifi setup": the fallback page title taken from a file or folder name. */
+/** Short words kept lowercase inside a title (book-title style), unless first or last. */
+const MINOR_WORDS = new Set(["a", "an", "the", "and", "but", "or", "nor", "for", "of", "on", "in", "at", "to", "by", "as", "via", "vs"]);
+
+/**
+ * Title-cases a page or folder title like a book title: "using a game pad" -> "Using a Game Pad",
+ * "wi-fi and firmware" -> "Wi-Fi and Firmware". Words that already contain an uppercase letter
+ * (XRP, XRPLib, iPad) or start with a non-letter (/law.py, `code`) are left alone.
+ */
+export function titleCase(text) {
+  const words = text.split(" ");
+  // Indexes of the first and last real words (ignoring empty strings from double spaces).
+  const real = words.map((w, i) => (w ? i : -1)).filter((i) => i >= 0);
+  const first = real[0];
+  const last = real[real.length - 1];
+  return words
+    .map((word, i) => {
+      if (!/^[a-z]/.test(word) || /[A-Z]/.test(word)) return word;
+      if (i !== first && i !== last && MINOR_WORDS.has(word)) return word;
+      // Capitalize each hyphen-separated part: "wi-fi" -> "Wi-Fi".
+      return word
+        .split("-")
+        .map((part) => (/^[a-z]/.test(part) ? part[0].toUpperCase() + part.slice(1) : part))
+        .join("-");
+    })
+    .join(" ");
+}
+
+/** "wifi-setup" -> "Wifi Setup": the fallback page title taken from a file or folder name. */
 export function titleFromName(name) {
   const text = name.replace(/[-_]+/g, " ").trim();
-  return text ? text[0].toUpperCase() + text.slice(1) : name;
+  return text ? titleCase(text) : name;
+}
+
+/**
+ * Title-cases a fumadocs `meta.json`: its `title` and every separator entry ("---Text---")
+ * of `pages`. Returns the new JSON text, or `null` when the input is not valid JSON.
+ */
+export function titleCaseMeta(raw) {
+  let meta;
+  try {
+    meta = JSON.parse(raw);
+  } catch {
+    return null; // reported by scripts/check_docs.py
+  }
+  if (typeof meta.title === "string") meta.title = titleCase(meta.title);
+  if (Array.isArray(meta.pages)) {
+    meta.pages = meta.pages.map((p) => {
+      const sep = typeof p === "string" ? /^---(.+)---$/.exec(p) : null;
+      return sep ? `---${titleCase(sep[1])}---` : p;
+    });
+  }
+  return JSON.stringify(meta, null, 2) + "\n";
 }
 
 /** Lists every file under `dir` as POSIX-style relative paths (sorted, deterministic). */
@@ -44,8 +92,10 @@ export function slugOf(rel) {
 export function completeMarkdown(raw, rel) {
   const parsed = matter(raw);
   if (typeof parsed.data.title === "string" && parsed.data.title.trim()) {
+    const title = titleCase(parsed.data.title);
     // Already complete: keep the file byte for byte.
-    return { text: raw, title: parsed.data.title };
+    if (title === parsed.data.title) return { text: raw, title };
+    return { text: matter.stringify(parsed.content, { ...parsed.data, title }), title };
   }
   const baseName = path.posix.basename(rel, ".md");
   const nameForTitle = baseName === "index" ? path.posix.basename(path.posix.dirname(rel)) : baseName;
@@ -56,7 +106,7 @@ export function completeMarkdown(raw, rel) {
   let body = parsed.content;
   if (h1) {
     // fumadocs renders the title itself, so drop the heading line from the body.
-    title = h1[1];
+    title = titleCase(h1[1]);
     body = [...lines.slice(0, first), ...lines.slice(first + 1)].join("\n");
   } else {
     title = titleFromName(nameForTitle === "." || nameForTitle === "" ? "docs" : nameForTitle);
@@ -99,16 +149,18 @@ export function prepareDocs(options = {}) {
       const publicTo = path.join(assetsDir, rel);
       fs.mkdirSync(path.dirname(publicTo), { recursive: true });
       fs.copyFileSync(from, publicTo);
+    } else if (path.posix.basename(rel) === "meta.json") {
+      const cased = titleCaseMeta(fs.readFileSync(from, "utf8"));
+      if (cased === null) {
+        // Invalid JSON is reported by scripts/check_docs.py; the build copies it and ignores the title.
+        fs.copyFileSync(from, to);
+      } else {
+        fs.writeFileSync(to, cased);
+        const meta = JSON.parse(cased);
+        if (typeof meta.title === "string") folderTitles[path.posix.dirname(rel)] = meta.title;
+      }
     } else {
       fs.copyFileSync(from, to);
-      if (path.posix.basename(rel) === "meta.json") {
-        try {
-          const meta = JSON.parse(fs.readFileSync(from, "utf8"));
-          if (typeof meta.title === "string") folderTitles[path.posix.dirname(rel)] = meta.title;
-        } catch {
-          // Invalid JSON is reported by scripts/check_docs.py; the build just ignores the title.
-        }
-      }
     }
   }
 
@@ -141,7 +193,7 @@ function generatedIndex(titles, folderTitles) {
   const list = items.length
     ? items.map((i) => (i.link ? `- [${i.title}](${i.link})` : `- ${i.title}`)).join("\n")
     : "No documentation yet.";
-  return `---\ntitle: XRPCode Docs\n---\n\n${list}\n`;
+  return `---\ntitle: Getting Started\n---\n\n${list}\n`;
 }
 
 // CLI entry: `node prepare-docs.mjs [--watch]` (other flags such as --offline are ignored).

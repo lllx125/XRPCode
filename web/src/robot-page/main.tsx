@@ -38,9 +38,14 @@ function RobotPageLayout() {
   return (
     <RobotContext.Provider value={current}>
       <ControlBridge robot={current}>
-        <TopBar robot={current} subpageIds={["control", "connection"]} basePath="" />
-        <UpdatePrompt />
-        <Outlet />
+        {/* Same full-height column as the site's robot shell (specs/site.md). */}
+        <div className="flex h-dvh flex-col">
+          <TopBar robot={current} subpageIds={["control", "connection"]} basePath="" />
+          <UpdatePrompt />
+          <div className="min-h-0 flex-1 overflow-auto pb-16 sm:pb-0">
+            <Outlet />
+          </div>
+        </div>
       </ControlBridge>
     </RobotContext.Provider>
   );

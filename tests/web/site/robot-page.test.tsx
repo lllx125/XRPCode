@@ -5,7 +5,6 @@ vi.mock("@xrpcode/core", async () => (await import("./mock-modules")).core);
 vi.mock("@/connection/react", async () => (await import("./mock-modules")).connectionReact);
 vi.mock("@/control/ControlBridge", async () => (await import("./mock-modules")).controlBridge);
 vi.mock("@/robot-setup/UpdatePrompt", async () => (await import("./mock-modules")).updatePrompt);
-vi.mock("@/docs/pages", async () => (await import("./mock-modules")).docsPages);
 vi.mock("@/components/connection/ConnectPrompt", async () => (await import("./mock-modules")).connectPrompt);
 vi.mock("@/components/connection/RobotCard", async () => (await import("./mock-modules")).robotCard);
 vi.mock("@/vendor/xrpweb/locales/en/en.json", () => ({ default: {} }));

@@ -2,6 +2,7 @@
 import type { InputState } from "../input-state";
 import type { InputName } from "../inputs";
 import { PressButton } from "./Button";
+import { SquareBox } from "./SquareBox";
 
 const POSITIONS: Array<{ input: InputName; label: string; left: string; top: string }> = [
   { input: "BUTTON_Y", label: "Y", left: "50%", top: "17%" },
@@ -12,6 +13,7 @@ const POSITIONS: Array<{ input: InputName; label: string; left: string; top: str
 
 export function Abxy({ state, values, disabled }: { state: InputState; values: number[]; disabled?: boolean }) {
   return (
+    <SquareBox>
     <div className="relative w-full h-full">
       {POSITIONS.map((p) => (
         <PressButton
@@ -27,5 +29,6 @@ export function Abxy({ state, values, disabled }: { state: InputState; values: n
         />
       ))}
     </div>
+    </SquareBox>
   );
 }

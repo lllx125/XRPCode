@@ -12,7 +12,6 @@ vi.mock("@/twin/DigitalTwin", async () => (await import("./mock-modules")).digit
 vi.mock("@/twin/ThumbnailProvider", async () => (await import("./mock-modules")).thumbnailProvider);
 vi.mock("@/agent/AgentChat", async () => (await import("./mock-modules")).agentChat);
 vi.mock("@/robot-setup/UpdatePrompt", async () => (await import("./mock-modules")).updatePrompt);
-vi.mock("@/docs/pages", async () => (await import("./mock-modules")).docsPages);
 vi.mock("@/components/connection/ConnectPrompt", async () => (await import("./mock-modules")).connectPrompt);
 vi.mock("@/components/connection/ConnectionTab", async () => (await import("./mock-modules")).connectionTab);
 vi.mock("@/components/connection/AppGate", async () => (await import("./mock-modules")).appGate);
@@ -23,7 +22,6 @@ vi.mock("@/vendor/xrpweb/locales/en/en.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/es/es.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/en/blockly.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/es/blockly.json", () => ({ default: {} }));
-vi.mock("../../../web/CHANGELOG.md?raw", () => ({ default: "" }));
 
 import routeConfig from "../../../web/src/app/routes";
 import { useRobot } from "./mock-modules";

@@ -81,6 +81,7 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
     };
   };
 
+  const canRename = isValidName(newName) && newName !== robot?.name;
   const rename = () =>
     run(async () => {
       if (!session) return;
@@ -122,14 +123,23 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
       {session && (
         <>
           <section className="card flex flex-wrap items-end gap-3 p-5">
-            <label className="label flex min-w-48 flex-1 flex-col gap-1.5">
-              {t("xrpcode.connection.robotName", "Robot name")}
-              <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} />
-            </label>
-            <button className="btn btn-secondary" disabled={!isValidName(newName) || newName === robot?.name} onClick={() => void rename()}>
-              <Pencil aria-hidden className="size-4" />
-              {t("xrpcode.connection.rename", "Rename")}
-            </button>
+            {/* A form so pressing Enter in the name field renames (same as the button). */}
+            <form
+              className="flex min-w-48 flex-1 flex-wrap items-end gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (canRename) void rename();
+              }}
+            >
+              <label className="label flex min-w-48 flex-1 flex-col gap-1.5">
+                {t("xrpcode.connection.robotName", "Robot name")}
+                <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} />
+              </label>
+              <button type="submit" className="btn btn-secondary" disabled={!canRename}>
+                <Pencil aria-hidden className="size-4" />
+                {t("xrpcode.connection.rename", "Rename")}
+              </button>
+            </form>
             <button className="btn btn-secondary" onClick={() => setWifiOpen(true)}>
               <Wifi aria-hidden className="size-4" />
               {t("xrpcode.connection.setupWifi", "Set up Wi-Fi")}

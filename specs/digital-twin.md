@@ -189,7 +189,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 ### web/src/twin/Connectors.tsx and ConnectorPopover.tsx
 
 - One small marker per connector (sphere, 4 mm, along `normal`), colored by kind; markers with a note have a dot. Hover → label tooltip; click → select.
-- `<ConnectorPopover connector note onSave onDelete>` (a plain DOM panel that `DigitalTwin` shows over the bottom center of the canvas, not a drei `<Html>`, so it works on phones and in tests): label, kind, pin names, the motor connected to it (if any), a note textarea (500 characters), a link field (validated as above; site links open in the same tab, URLs in a new tab), and for `motor`/`servo` connectors a code hint, e.g. `EncodedMotor.get_default_encoded_motor(3)` / `Servo.get_default_servo(1)`.
+- `<ConnectorPopover connector note onSave onDelete>` (a plain DOM panel that `DigitalTwin` shows in the **center** of the canvas (horizontally and vertically; decision 2026-12-03, issue #58), with a max height of the canvas minus 1.5 rem and its own scrolling, not a drei `<Html>`, so it works on phones and in tests): label, kind, pin names, the motor connected to it (if any), a note textarea (500 characters), a link field (validated as above; site links open in the same tab, URLs in a new tab), and for `motor`/`servo` connectors a code hint, e.g. `EncodedMotor.get_default_encoded_motor(3)` / `Servo.get_default_servo(1)`.
 
 ### web/src/twin/Motors.tsx and AddMotorDialog.tsx
 

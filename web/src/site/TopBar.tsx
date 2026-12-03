@@ -1,15 +1,13 @@
-import { Bot, Cable, Code, Gamepad2, Lock, Moon, Settings, Sparkles, Square, Sun } from "lucide-react";
+import { Bot, Cable, Code, Gamepad2, Lock, Sparkles, Square } from "lucide-react";
 import type { ComponentType } from "react";
 import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { useControl } from "@/control/ControlBridge";
-import { HelpMenu } from "./HelpMenu";
 import { useTranslation } from "./i18n";
 import type { CurrentRobot } from "./RobotContext";
 import { SUBPAGES } from "./routes";
 import type { SubpageId } from "./routes";
-import { SettingsDialog } from "./SettingsDialog";
-import { useTheme } from "./theme";
+import { ThemeToggle } from "./theme";
 
 const ICONS: Record<string, ComponentType<{ size?: number }>> = { Code, Gamepad2, Bot, Sparkles, Cable };
 
@@ -46,7 +44,7 @@ function useIsNarrow(): boolean {
 
 /**
  * Top bar of the robot page: identity and status on the left, subpage links in the
- * middle (bottom tab bar on phones), Stop / gamepad / Help / Settings / theme on the right.
+ * middle (bottom tab bar on phones), gamepad indicator / Stop / theme toggle on the right.
  * `appMode` only decides whether `needsApp` subpages show a lock.
  */
 export function TopBar({
@@ -63,10 +61,8 @@ export function TopBar({
   basePath?: string;
 }) {
   const { t } = useTranslation();
-  const { resolved, setTheme } = useTheme();
   const control = useControl();
   const narrow = useIsNarrow();
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const summary = robot.summary;
   const running = !!(robot.session?.running || summary?.running);
@@ -138,18 +134,7 @@ export function TopBar({
               {t("xrpcode.topbar.stop")}
             </button>
           )}
-          <HelpMenu />
-          <button className="icon-btn" aria-label={t("xrpcode.topbar.settings")} title={t("xrpcode.topbar.settings")} onClick={() => setSettingsOpen(true)}>
-            <Settings size={18} />
-          </button>
-          <button
-            className="icon-btn"
-            aria-label={t("xrpcode.topbar.theme")}
-            title={t("xrpcode.topbar.theme")}
-            onClick={() => setTheme(resolved === "dark" ? "light" : "dark")}
-          >
-            {resolved === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
+          <ThemeToggle />
         </div>
       </header>
       {narrow && (
@@ -157,7 +142,6 @@ export function TopBar({
           {links}
         </nav>
       )}
-      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
     </>
   );
 }

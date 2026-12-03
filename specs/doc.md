@@ -12,7 +12,6 @@ Framework (decision 2026-11-20, issue #25): fumadocs' React Router SPA setup (th
 - `web/source.config.ts` (fumadocs-mdx global config: `defineConfig()` defaults; imported by Site's `vite.config.ts` and by `prerender.ts`)
 - `web/src/docs/source.ts` (fumadocs-mdx collection over `.docs-build`, fumadocs `loader()`, `llms()` helper)
 - `web/src/docs/markdown.ts` (`markdownForPage`, URL helpers)
-- `web/src/docs/pages.ts` (`docsPageExists`, from the build-time page list)
 - `web/src/docs/stale.ts` (`reloadForMissingPage`, recovery for tabs running an older deploy)
 - `web/src/docs/prerender.ts` (`docsPrerenderPaths()`, used by `react-router.config.ts`)
 - `web/src/docs/layout.shared.tsx` (fumadocs `baseOptions()`)
@@ -40,9 +39,10 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`, `tests/docs/
 ### What `docs/` may contain (accepted input)
 
 - `.md` files (GitHub-flavored markdown). `.mdx` is rejected by `check_docs.py` (raw markdown must stay readable as-is).
-- **Title** of a page, first match wins: frontmatter `title`; the first line `# Heading` (the usual GitHub style, as in the existing `docs/xrpcode-official-issues/*.md`); the file name (`wifi-setup.md` → "Wifi setup").
+- **Title** of a page, first match wins: frontmatter `title`; the first line `# Heading` (the usual GitHub style, as in the existing `docs/xrpcode-official-issues/*.md`); the file name (`wifi-setup.md` → "Wifi Setup"). Every title shown on the site is **title-cased** at build time (`titleCase`, below), like a book title (decision 2026-12-03, issue #54).
 - **Description** (optional): frontmatter `description`; otherwise none (no text is invented).
 - Folders: `index.md` is the folder's landing page (optional). `meta.json` (`{"title": "...", "pages": ["index", "..."]}`, fumadocs format) is optional and gives the order and folder title; without it pages are sorted by title and the folder title comes from `index.md`'s title or the folder name.
+- `docs/index.md` is the **Getting Started** page (`# Getting Started`): a short introduction to the docs, what each top-level section contains, with links to them. Written by hand.
 - Links between pages: relative links to `.md` files (`[B3](bluetooth.md#b3-...)`), as on GitHub. Images next to the pages, referenced relatively.
 
 ### web/scripts/prepare-docs.mjs
@@ -50,10 +50,12 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`, `tests/docs/
 - Run by Site's `web/scripts/prepare.mjs` before `dev`, `build` and `test`; `pnpm dev` also starts it with `--watch` as a second process next to the dev server (re-runs on any change under `docs/`, using `fs.watch` with `recursive: true`).
 - `XRPCODE_DOCS_DIR` overrides the source folder (tests). The module exports `prepareDocs({docsDir, buildDir, assetsDir})` so tests can call it directly.
 - Deletes and recreates `web/.docs-build/` (gitignored), then for every file under `docs/`:
-  - `.md`: parses existing frontmatter (`gray-matter`). If `title` is missing and the body's first non-empty line is `# X`, sets `title: X` and removes that line from the body (fumadocs renders the title itself, so it would show twice); otherwise uses the file-name title. Keeps any `description`. Writes the file with the completed frontmatter. The body is otherwise byte-for-byte unchanged.
+  - `.md`: parses existing frontmatter (`gray-matter`). If `title` is missing and the body's first non-empty line is `# X`, sets `title: X` and removes that line from the body (fumadocs renders the title itself, so it would show twice); otherwise uses the file-name title. The title (also one given in frontmatter) is passed through `titleCase`. Keeps any `description`. A file whose frontmatter `title` is already title-cased is kept byte for byte; otherwise it is written with the completed frontmatter, the body unchanged.
   - Images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`): copied to `.docs-build/` (fumadocs-mdx bundles relative images in rendered pages) and to `web/public/docs-assets/<same path>` (gitignored; used by raw markdown).
-  - Every other file (`meta.json`) is copied unchanged.
-- If `docs/index.md` is missing, writes `.docs-build/index.md` with `title: XRPCode Docs` and a bullet list linking every top-level page and folder (by title), so `/docs` always exists. If `docs/` has no pages at all, the list is empty and the page says "No documentation yet."
+  - `meta.json`: written with its `title` and each separator entry of `pages` (`"---Text---"`) passed through `titleCase`; everything else unchanged (2-space JSON). Invalid JSON is copied unchanged (reported by `check_docs.py`).
+  - Every other file is copied unchanged.
+- `titleCase(text: string): string` (exported): splits on spaces; each word that has no uppercase letter gets its first letter uppercased (each `-`-separated part too: `wi-fi` → `Wi-Fi`), except the minor words `a an the and but or nor for of on in at to by as via vs` when not the first or last word. Words that already contain an uppercase letter (`XRP`, `XRPLib`, `BLE`, `iPad`) and words starting with a non-letter (`/law.py`, `` `code` ``) are unchanged. `titleFromName` returns `titleCase` of the name with `-`/`_` turned into spaces.
+- If `docs/index.md` is missing, writes `.docs-build/index.md` with `title: Getting Started` and a bullet list linking every top-level page and folder (by title), so `/docs` always exists. If `docs/` has no pages at all, the list is empty and the page says "No documentation yet."
 - Writes `.docs-build/.sources.json` (`{ "<build path>": "<original docs/ path>" }`, for "Edit on GitHub") and `.docs-build/pages.json` (sorted list of page slugs, e.g. `["", "xrpcode-official-issues", "xrpcode-official-issues/bluetooth"]`).
 
 ### web/src/docs/source.ts
@@ -78,7 +80,7 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`, `tests/docs/
 - `docs.tsx` follows the template's `routes/docs.tsx`: `loader` (runs at prerender time) finds `source.getPage(slugs)` (404 response if missing) and returns `{path, markdownUrl, pageTree}`; the component uses `useFumadocsLoader` and renders `DocsLayout` (`baseOptions()`, `tree`) with `DocsPage` (table of contents from `page.data.load()`; the loader awaits `load()` so prerendered HTML contains the body, and the content component sits in a `<Suspense>` so hydration keeps the server HTML while the lazy body loads in the browser; no `clientLoader`, which would prerender an empty fallback), `DocsTitle`, `DocsDescription` (only when set), `DocsBody` with the MDX body, `MarkdownCopyButton` and `ViewOptionsPopover` (both exported by `fumadocs-ui/layouts/docs/page`) (`markdownUrl` = `/docs/<page>.md`) and `ViewOptionsPopover` (Open as Markdown, Edit on GitHub: `https://github.com/lllx125/XRPCode/blob/main/docs/<pageFilePath>`, hidden for the generated index). `<title>` / `<meta name="description">` from the page. No OG image route (the template's `og.docs` is dropped).
 - Page missing from the client bundle (decision 2026-12-03, issue #48): a tab still running an older deploy's JS can navigate client-side to a page added by a newer deploy (the `.data` comes from the new deploy, the docs collection from the old bundle). The content component must not throw: when `source.getPages()` has no page with the loader's `path`, it renders `<StaleDocsPage path>`, which calls `reloadForMissingPage(path)` from `web/src/docs/stale.ts` in an effect and meanwhile shows "Loading the latest docs…".
   - `reloadForMissingPage(path, storage = sessionStorage, reload = () => location.reload()): boolean`: if `storage` has no key `xrpcode-docs-reload:<path>`, sets it and calls `reload()` (the full load fetches the new deploy's assets), returns `true`; otherwise (already reloaded once for this path: the page really is missing) removes the key and returns `false`, and the component shows "This page could not be loaded." with a link to `/docs`. Storage errors (private mode) count as "already reloaded" so it never loops.
-- `layout.shared.tsx`: `baseOptions()` = nav title "XRPCode Docs" linking to `/`, GitHub URL `https://github.com/lllx125/XRPCode`, a link "Robots" to `/`.
+- `layout.shared.tsx`: `baseOptions()` = nav title "XRPCode" linking to `/` (the robot selection page); no GitHub URL and no extra links; `themeSwitch: {enabled: false}` (the docs follow the site theme, set by Site's toggle or the OS; decision 2026-12-03, issue #53). Browser `<title>` of a page: `<page title> - XRPCode`.
 - `SearchDialog.tsx`: the template's dialog with `useStaticSearch()` (`fumadocs-core/search/client`), which downloads `/api/search` once and searches in the browser.
 
 ### Prerendering: web/src/docs/prerender.ts
@@ -100,10 +102,6 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`, `tests/docs/
 
 - `search.ts` (template, a `loader` that returns `staticGET()`): `createFromSource(source, { language: "english" }).staticGET()` → the Orama index JSON at `/api/search`, used by the docs search box.
 - `docs-index.json.ts`: a plain index for non-browser clients (the Agent's `docs_search`): `[{ title, description, url: publicMarkdownUrl(...), headings: string[], text }]` per page, `text` = the processed markdown. Plain JSON, so any client can search it without Orama.
-
-### web/src/docs/pages.ts
-
-- `docsPageExists(slug: string): boolean`: `slug` is in `.docs-build/pages.json` (imported at build time). Used by Site (Help menu's Privacy entry).
 
 ### scripts/check_docs.py
 
@@ -159,7 +157,7 @@ Decision (2026-12-03, issue #46): the site also serves a cached copy of Open-STE
 
 ### tests/web/docs/prepare-docs.test.ts
 
-- On a fixture `docs/` tree: a page with `# Title` gets `title: Title` and loses that line; a page with frontmatter keeps it unchanged; a page without either gets the file-name title; `meta.json` is copied byte for byte; images go to `.docs-build/` and `public/docs-assets/`; a missing `index.md` produces the generated index listing the top-level entries; `.sources.json` and `pages.json` are correct.
+- On a fixture `docs/` tree: a page with `# Title` gets `title: Title` and loses that line; a page with title-cased frontmatter keeps it byte for byte; frontmatter `title: setting up the robot` becomes `Setting Up the Robot`; a page without either gets the file-name title; `meta.json` gets its `title` and `---separator---` entries title-cased, other fields unchanged; `titleCase`: `"using a game pad"` → `"Using a Game Pad"`, `"wi-fi and firmware"` → `"Wi-Fi and Firmware"`, `"XRPLib API"` unchanged, `"what is /law.py"` → `"What Is /law.py"`; images go to `.docs-build/` and `public/docs-assets/`; a missing `index.md` produces the generated index (`title: Getting Started`) listing the top-level entries; `.sources.json` and `pages.json` are correct.
 
 ### tests/web/docs/stale.test.ts
 

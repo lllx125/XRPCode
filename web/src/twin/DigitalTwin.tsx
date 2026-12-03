@@ -228,8 +228,8 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
         </div>
       )}
 
-      {/* Selected connector or motor panel. */}
-      <div className="absolute bottom-10 left-1/2 max-w-[calc(100%-1.5rem)] -translate-x-1/2">
+      {/* Selected connector or motor panel, centered over the canvas. */}
+      <div className="absolute left-1/2 top-1/2 max-h-[calc(100%-1.5rem)] max-w-[calc(100%-1.5rem)] -translate-x-1/2 -translate-y-1/2 overflow-auto">
         {selectedConnector && (
           <ConnectorPopover
             connector={selectedConnector}

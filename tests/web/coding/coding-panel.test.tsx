@@ -68,3 +68,62 @@ describe("CodingPanel", () => {
     await waitFor(() => expect(source.text("/main.py")).toBe("print(2)"));
   });
 });
+
+describe("CodingPanel layout", () => {
+  beforeEach(() => {
+    useCodingStore.setState({ robots: {} });
+    mode = "browser";
+    localStorage.clear();
+  });
+
+  /** Makes `matchMedia` report a phone (max-width: 767px) or a laptop. */
+  function mockPhone(phone: boolean) {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("max-width: 767px") ? phone : false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as never;
+  }
+
+  it("on a phone shows the laptop message with a link to Control instead of the editor", () => {
+    mockPhone(true);
+    mount();
+    expect(screen.getByText("Code on your laptop")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Control" })).toHaveAttribute("href", "/xrp-1/control");
+    expect(screen.queryByTestId("console")).toBeNull();
+    mockPhone(false);
+  });
+
+  it("dragging the tree splitter widens the tree and stores the width", () => {
+    mockPhone(false);
+    mount();
+    const splitter = screen.getByRole("separator", { name: "Resize file tree" });
+    const tree = splitter.previousElementSibling as HTMLElement;
+    expect(tree.style.width).toBe("240px");
+    fireEvent.pointerDown(splitter, { clientX: 240, pointerId: 1 });
+    fireEvent.pointerMove(splitter, { clientX: 340, pointerId: 1 });
+    fireEvent.pointerUp(splitter, { pointerId: 1 });
+    expect(tree.style.width).toBe("340px");
+    expect(localStorage.getItem("xrpcode.coding.treeWidth")).toBe("340");
+  });
+
+  it("clamps a stored tree width to 160-600 px", () => {
+    mockPhone(false);
+    localStorage.setItem("xrpcode.coding.treeWidth", "5000");
+    mount();
+    const tree = screen.getByRole("separator", { name: "Resize file tree" }).previousElementSibling as HTMLElement;
+    expect(tree.style.width).toBe("600px");
+  });
+
+  it("ArrowDown on the console splitter makes the console 16 px smaller", () => {
+    mockPhone(false);
+    localStorage.setItem("xrpcode.coding.consoleHeight", "200");
+    mount();
+    const splitter = screen.getByRole("separator", { name: "Resize console" });
+    const consoleBox = splitter.nextElementSibling as HTMLElement;
+    expect(consoleBox.style.height).toBe("200px");
+    fireEvent.keyDown(splitter, { key: "ArrowDown" });
+    expect(consoleBox.style.height).toBe("184px");
+  });
+});

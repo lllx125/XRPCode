@@ -13,9 +13,7 @@
       "keyboard": "Keyboard",
       "gamepad": "Gamepad: {{name}}",
       "home": "XRPCode home",
-      "theme": "Toggle theme",
-      "settings": "Settings",
-      "help": "Help"
+      "theme": "Toggle theme"
     },
     "state": {
       "connecting": "connecting",
@@ -42,19 +40,6 @@
       "notFound": "Page not found",
       "notFoundText": "There is nothing at this address. Docs index for assistants: /llms.txt",
       "goHome": "Back to home"
-    },
-    "settings": {
-      "title": "Settings",
-      "language": "Language",
-      "theme": "Theme",
-      "themeLight": "Light",
-      "themeDark": "Dark",
-      "themeSystem": "System",
-      "save": "Save",
-      "cancel": "Cancel"
-    },
-    "help": {
-      "xrpcodeDocs": "XRPCode docs"
     },
     "changelog": {
       "title": "What's new",
@@ -138,7 +123,10 @@
       "restoreFiles": "{{n}} files will be restored.",
       "restoreOverwrites": "{{n}} files will be overwritten.",
       "restoreNow": "Restore",
-      "folder": "Folder"
+      "folder": "Folder",
+      "phoneTitle": "Code on your laptop",
+      "resizeTree": "Resize file tree",
+      "resizeConsole": "Resize console"
     }
   }
 }

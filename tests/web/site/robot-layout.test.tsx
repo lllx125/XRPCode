@@ -7,7 +7,6 @@ vi.mock("@xrpcode/core", async () => (await import("./mock-modules")).core);
 vi.mock("@/connection/react", async () => (await import("./mock-modules")).connectionReact);
 vi.mock("@/control/ControlBridge", async () => (await import("./mock-modules")).controlBridge);
 vi.mock("@/robot-setup/UpdatePrompt", async () => (await import("./mock-modules")).updatePrompt);
-vi.mock("@/docs/pages", async () => (await import("./mock-modules")).docsPages);
 vi.mock("@/components/connection/ConnectPrompt", async () => (await import("./mock-modules")).connectPrompt);
 vi.mock("@/components/connection/RobotCard", async () => (await import("./mock-modules")).robotCard);
 vi.mock("@/vendor/xrpweb/locales/en/en.json", () => ({ default: {} }));
@@ -65,6 +64,10 @@ describe("robot shell", () => {
     expect(await screen.findByText(/PAGE slug=alice-0c85e id=id1/)).toBeInTheDocument();
     expect(screen.getByText("XRPCode")).toBeInTheDocument(); // top bar logo
     expect(screen.queryByText(/Not connected/)).toBeNull();
+    // Full-height column: the subpage container takes the rest of the window.
+    const subpage = screen.getByTestId("subpage");
+    expect(subpage).toHaveClass("min-h-0", "flex-1");
+    expect(subpage.parentElement).toHaveClass("h-dvh", "flex-col");
   });
 
   it("two matches: renders the picker, not the subpage; picking navigates (replace) to the full slug", async () => {

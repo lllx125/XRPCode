@@ -68,10 +68,17 @@ export default function RobotShell() {
         <RobotPicker robots={robots} />
       ) : (
         <ControlBridge robot={current}>
-          <TopBar robot={current} appMode={mode === "app"} />
-          {!robot && !session && <NotConnectedBanner slug={slug} />}
-          <UpdatePrompt />
-          <Outlet />
+          {/* Full-height column: the page never scrolls as a whole; the subpage gets the rest
+              of the window (Code, Control and Twin size themselves to it with h-full). */}
+          <div className="flex h-dvh flex-col">
+            <TopBar robot={current} appMode={mode === "app"} />
+            {!robot && !session && <NotConnectedBanner slug={slug} />}
+            <UpdatePrompt />
+            {/* pb-16 on phones keeps content clear of the fixed bottom tab bar. */}
+            <div data-testid="subpage" className="min-h-0 flex-1 overflow-auto pb-16 sm:pb-0">
+              <Outlet />
+            </div>
+          </div>
         </ControlBridge>
       )}
     </RobotContext.Provider>

@@ -10,7 +10,6 @@ const passthrough = ({ children }: { children?: ReactNode }) => <>{children}</>;
 export const useRobot = vi.fn();
 export const useConnection = vi.fn(() => ({ mode: "browser", robots: [], connect: vi.fn() }));
 export const useControl = vi.fn(() => ({ listening: false, gamepadName: null as string | null }));
-export const docsPageExists = vi.fn((_slug: string) => true);
 
 export const connectionReact = { useRobot, useConnection, ConnectionProvider: passthrough };
 export const controlBridge = { useControl, ControlBridge: passthrough };
@@ -20,7 +19,6 @@ export const digitalTwin = { DigitalTwin: () => <div>DIGITAL-TWIN</div> };
 export const agentChat = { AgentChat: () => <div>AGENT-CHAT</div> };
 export const thumbnailProvider = { TwinThumbnailProvider: passthrough };
 export const updatePrompt = { UpdatePrompt: () => null };
-export const docsPages = { docsPageExists };
 export const connectPrompt = { ConnectPrompt: ({ slug }: { slug: string }) => <div>CONNECT-PROMPT {slug}</div> };
 export const connectionTab = { ConnectionTab: ({ robotId }: { robotId: string }) => <div>CONNECTION-TAB {robotId}</div> };
 export const appGate = { AppGate: ({ children }: { children?: ReactNode }) => <div>APP-GATE{children}</div> };
