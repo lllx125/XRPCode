@@ -82,6 +82,30 @@ describe("list", () => {
   });
 });
 
+describe("granted USB ports after a reboot (#55)", () => {
+  it("lists a single new unowned port under the single remembered USB robot", async () => {
+    const { XRP_USB_IDS } = await import("@xrpcode/core");
+    const fake = new FakeRobot({ kind: "usb" });
+    const storage = memoryStorage();
+    const mgr = new BrowserConnectionManager(env(), storage, { createTransport: opened(fake) });
+    await mgr.connect(summaryOf(), "usb"); // remembers the robot (last transport usb)
+    await mgr.closeAll(); // the reboot drops the link
+
+    const port = { getInfo: () => ({ usbVendorId: XRP_USB_IDS[0].vendorId, usbProductId: XRP_USB_IDS[0].productId }) };
+    vi.stubGlobal("navigator", { ...navigator, serial: { getPorts: async () => [port], addEventListener: () => undefined } });
+    const mgr2 = new BrowserConnectionManager(env({ webSerial: true }), storage);
+    let list = await mgr2.list();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: fake.id, name: expect.any(String) });
+    expect(list[0].transports.usb).toEqual({ available: true, detail: "USB port 1" });
+
+    // Two unowned ports: ambiguous, so they stay unidentified next to the offline robot.
+    vi.stubGlobal("navigator", { ...navigator, serial: { getPorts: async () => [port, { ...port }], addEventListener: () => undefined } });
+    list = await new BrowserConnectionManager(env({ webSerial: true }), storage).list();
+    expect(list).toHaveLength(3);
+  });
+});
+
 describe("connect", () => {
   let a: FakeRobot;
   let mgr: BrowserConnectionManager;

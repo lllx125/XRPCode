@@ -391,7 +391,7 @@ Browser-only connection management, used when the app is not available.
 - `class BrowserConnectionManager`
   - `constructor(env: Environment, storage: Storage = localStorage, deps: {createTransport?(summary, kind, opts): Promise<Transport>; navigate?(url): void} = {})`. `deps` is for tests: `createTransport` must return an already open transport; `navigate` replaces `location.assign`.
   - `list(): Promise<RobotSummary[]>`:
-    - Granted USB ports (`grantedXrpPorts`), unidentified until opened.
+    - Granted USB ports (`grantedXrpPorts`), unidentified until opened. A port is matched to a robot through its live link (`link.hardware === port`). A rebooted robot re-enumerates as a **new** port object, so: when exactly one granted port has no link and exactly one remembered robot whose `lastTransport` is `usb` has no live link, that port is listed under the remembered robot (no unnamed duplicate; `connect` still checks `expectedId`, bug #55).
     - Granted Bluetooth devices (`grantedXrpDevices`), with `shortId` from the device name and `name` from the remembered list.
     - On the robot page: the robot from `fetchRobotStatus(location.host)`.
     - Remembered robots from `storage["xrpcode.knownRobots"]` (`{id, shortId, name, model, lastTransport, lastIp, lastSeen}[]`) are merged in by `shortId`.

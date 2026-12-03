@@ -204,11 +204,23 @@ export class BrowserConnectionManager {
 
     if (this.env.webSerial) {
       const ports = await grantedXrpPorts().catch(() => [] as SerialPortLike[]);
+      const ownerOf = (port: SerialPortLike) => [...this.links.values()].find((l) => l.hardware === port);
+      // A rebooted robot comes back as a new port object that no link owns. When the match is
+      // unambiguous (one unowned port, one remembered USB robot without a link), list the port
+      // under that robot instead of as an unnamed duplicate (bug #55). `connect` still checks
+      // the id, so a different robot on that port fails with RobotMismatchError.
+      const unowned = ports.filter((p) => !ownerOf(p));
+      const offlineUsb = known.filter((k) => k.lastTransport === "usb" && !this.links.has(k.id));
+      const adopted = unowned.length === 1 && offlineUsb.length === 1 ? offlineUsb[0] : null;
       ports.forEach((port, i) => {
-        const owner = [...this.links.values()].find((l) => l.hardware === port);
+        const owner = ownerOf(port);
         const detail = `USB port ${i + 1}`;
         this.ports.set(detail, port);
-        const s = owner ? upsert(owner.info.shortId, owner.robotId) : upsert(null, "usb:" + detail);
+        const s = owner
+          ? upsert(owner.info.shortId, owner.robotId)
+          : adopted
+            ? upsert(adopted.shortId, adopted.id)
+            : upsert(null, "usb:" + detail);
         s.transports.usb = { available: true, detail };
         if (!owner) s.lastSeen = Date.now();
       });
