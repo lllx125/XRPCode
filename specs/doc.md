@@ -13,6 +13,7 @@ Framework (decision 2026-11-20, issue #25): fumadocs' React Router SPA setup (th
 - `web/src/docs/source.ts` (fumadocs-mdx collection over `.docs-build`, fumadocs `loader()`, `llms()` helper)
 - `web/src/docs/markdown.ts` (`markdownForPage`, URL helpers)
 - `web/src/docs/pages.ts` (`docsPageExists`, from the build-time page list)
+- `web/src/docs/stale.ts` (`reloadForMissingPage`, recovery for tabs running an older deploy)
 - `web/src/docs/prerender.ts` (`docsPrerenderPaths()`, used by `react-router.config.ts`)
 - `web/src/docs/layout.shared.tsx` (fumadocs `baseOptions()`)
 - `web/src/docs/mdx.tsx` (MDX components: fumadocs defaults)
@@ -75,6 +76,8 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`, `tests/docs/
 ### Rendered pages: web/src/app/routes/docs.tsx, layout.shared.tsx, mdx.tsx, SearchDialog.tsx
 
 - `docs.tsx` follows the template's `routes/docs.tsx`: `loader` (runs at prerender time) finds `source.getPage(slugs)` (404 response if missing) and returns `{path, markdownUrl, pageTree}`; the component uses `useFumadocsLoader` and renders `DocsLayout` (`baseOptions()`, `tree`) with `DocsPage` (table of contents from `page.data.load()`; the loader awaits `load()` so prerendered HTML contains the body, and the content component sits in a `<Suspense>` so hydration keeps the server HTML while the lazy body loads in the browser; no `clientLoader`, which would prerender an empty fallback), `DocsTitle`, `DocsDescription` (only when set), `DocsBody` with the MDX body, `MarkdownCopyButton` and `ViewOptionsPopover` (both exported by `fumadocs-ui/layouts/docs/page`) (`markdownUrl` = `/docs/<page>.md`) and `ViewOptionsPopover` (Open as Markdown, Edit on GitHub: `https://github.com/lllx125/XRPCode/blob/main/docs/<pageFilePath>`, hidden for the generated index). `<title>` / `<meta name="description">` from the page. No OG image route (the template's `og.docs` is dropped).
+- Page missing from the client bundle (decision 2026-12-03, issue #48): a tab still running an older deploy's JS can navigate client-side to a page added by a newer deploy (the `.data` comes from the new deploy, the docs collection from the old bundle). The content component must not throw: when `source.getPages()` has no page with the loader's `path`, it renders `<StaleDocsPage path>`, which calls `reloadForMissingPage(path)` from `web/src/docs/stale.ts` in an effect and meanwhile shows "Loading the latest docs…".
+  - `reloadForMissingPage(path, storage = sessionStorage, reload = () => location.reload()): boolean`: if `storage` has no key `xrpcode-docs-reload:<path>`, sets it and calls `reload()` (the full load fetches the new deploy's assets), returns `true`; otherwise (already reloaded once for this path: the page really is missing) removes the key and returns `false`, and the component shows "This page could not be loaded." with a link to `/docs`. Storage errors (private mode) count as "already reloaded" so it never loops.
 - `layout.shared.tsx`: `baseOptions()` = nav title "XRPCode Docs" linking to `/`, GitHub URL `https://github.com/lllx125/XRPCode`, a link "Robots" to `/`.
 - `SearchDialog.tsx`: the template's dialog with `useStaticSearch()` (`fumadocs-core/search/client`), which downloads `/api/search` once and searches in the browser.
 
@@ -157,6 +160,10 @@ Decision (2026-12-03, issue #46): the site also serves a cached copy of Open-STE
 ### tests/web/docs/prepare-docs.test.ts
 
 - On a fixture `docs/` tree: a page with `# Title` gets `title: Title` and loses that line; a page with frontmatter keeps it unchanged; a page without either gets the file-name title; `meta.json` is copied byte for byte; images go to `.docs-build/` and `public/docs-assets/`; a missing `index.md` produces the generated index listing the top-level entries; `.sources.json` and `pages.json` are correct.
+
+### tests/web/docs/stale.test.ts
+
+- `reloadForMissingPage`: with an empty in-memory storage, calls `reload` once, sets the key and returns `true`; a second call for the same path does not reload, removes the key and returns `false`; another path reloads again; a storage whose `getItem` throws returns `false` without reloading.
 
 ### tests/web/docs/markdown.test.ts
 

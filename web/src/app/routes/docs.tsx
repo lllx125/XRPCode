@@ -10,10 +10,12 @@ import {
   MarkdownCopyButton,
   ViewOptionsPopover,
 } from "fumadocs-ui/layouts/docs/page";
-import { Suspense, use } from "react";
+import { Suspense, use, useEffect, useState } from "react";
+import { Link } from "react-router";
 import { baseOptions, GITHUB_URL } from "@/docs/layout.shared";
 import { getMDXComponents } from "@/docs/mdx";
 import { pageFilePath, source } from "@/docs/source";
+import { reloadForMissingPage } from "@/docs/stale";
 import type { Route } from "./+types/docs";
 
 export async function loader({ params }: Route.LoaderArgs) {
@@ -64,7 +66,9 @@ function DocsContent({ path, title, description, markdownUrl, githubUrl }: {
   githubUrl: string | null;
 }) {
   // `load()` is memoized per page; it is already resolved when prerendering.
-  const page = source.getPages().find((p) => p.path === path)!;
+  const page = source.getPages().find((p) => p.path === path);
+  // A tab running an older deploy may not have this page in its bundle (issue #48).
+  if (!page) return <StaleDocsPage path={path} />;
   const { toc, body: Body } = use(page.data.load());
   return (
     <DocsPage toc={toc}>
@@ -76,6 +80,27 @@ function DocsContent({ path, title, description, markdownUrl, githubUrl }: {
       </div>
       <DocsBody>
         <Body components={getMDXComponents()} />
+      </DocsBody>
+    </DocsPage>
+  );
+}
+
+/** Shown when the page is missing from this tab's bundle: reload once to get the new deploy. */
+function StaleDocsPage({ path }: { path: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!reloadForMissingPage(path)) setFailed(true);
+  }, [path]);
+  return (
+    <DocsPage>
+      <DocsBody>
+        {failed ? (
+          <p>
+            This page could not be loaded. <Link to="/docs">Back to the docs</Link>
+          </p>
+        ) : (
+          <p>Loading the latest docs…</p>
+        )}
       </DocsBody>
     </DocsPage>
   );
