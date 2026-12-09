@@ -240,6 +240,15 @@ export class ReplRobotSession implements RobotSession {
     return this.xppActiveListeners.add(cb);
   }
 
+  /**
+   * Sets the XPP active window without a PROGRAM_START / end of program on this
+   * session: used by the app's ManagedSession when it adopts a running program
+   * after a USB <-> Wi-Fi switch (the PROGRAM_START arrived on the old link).
+   */
+  adoptXpp(active: boolean): void {
+    this.setXppActive(active);
+  }
+
   private handleXpp(msg: XppMessage): void {
     if (msg.type === "program_start") this.setXppActive(true);
     this.xppListeners.emit(msg);

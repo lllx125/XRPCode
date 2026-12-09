@@ -269,6 +269,8 @@ export class ManagedSession implements RobotSession {
    * followed over the new link (see the spec: switching while running).
    */
   attach(session: ReplRobotSession, transport: Transport, adopt: boolean): void {
+    // The program's XPP window was opened on the old link; carry it over (issue #44).
+    const xppWasActive = adopt && (this.inner?.xppActive ?? false);
     this.detach();
     this.inner = session;
     this.transport = transport;
@@ -278,6 +280,8 @@ export class ManagedSession implements RobotSession {
       const done = run.adopted;
       this.adoptDetector = new RunEndDetector(run.out, (r) => {
         this.adoptDetector = null;
+        // The adopted program ended: close the XPP window the new session took over.
+        session.adoptXpp(false);
         done.resolve(r);
       });
     }
@@ -290,6 +294,8 @@ export class ManagedSession implements RobotSession {
       session.onXppActive((a) => this.xppActiveListeners.emit(a)),
     ];
     this.detachInner = () => offs.forEach((off) => off());
+    // After the listeners, so the Control Panel hears the window open again on the new link.
+    if (xppWasActive && this.adoptDetector) session.adoptXpp(true);
   }
 
   /** Drops the inner session (it is closed by the manager). */

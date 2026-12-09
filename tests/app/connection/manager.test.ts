@@ -13,7 +13,7 @@ vi.mock("@xrpcode/core", async (importOriginal) => ({
 }));
 
 import { FakeRobot } from "../../core/connection/fake-robot";
-import { RobotBusyError, utf8Decode, utf8Encode, summaryKey } from "@xrpcode/core";
+import { RobotBusyError, encodeXpp, utf8Decode, utf8Encode, summaryKey } from "@xrpcode/core";
 import { ConnectionManager, type AppEvent } from "../../../app/src/connection/manager";
 import type { KnownRobotStore } from "../../../app/src/connection/store";
 import {
@@ -173,6 +173,34 @@ describe("automatic upgrade", () => {
     const r = await run;
     expect(r.stdout).toContain("last line");
     expect(s.running).toBe(false);
+  });
+
+  it("USB ↔ Wi-Fi while running keeps the XPP window open on the new link (issue #44)", async () => {
+    const wifi = addRobot("wifi", "10.0.0.5");
+    const usb = addRobot("usb", "/dev/a");
+    wifi.setProgram("/main.py", FakeRobot.programLoop());
+    await store.upsert(known(ID));
+    disc.set({ wifi: wifiMap("10.0.0.5") });
+    const s = await mgr.connect(ID);
+    const active: boolean[] = [];
+    s.onXppActive((a) => active.push(a));
+    const run = s.run("/main.py", () => {});
+    await until(() => wifi.busy);
+    // The gamepad program announces itself over Wi-Fi.
+    wifi.transport.deliver(encodeXpp({ type: "program_start" }));
+    await until(() => s.xppActive);
+    disc.set({ usb: [usbSeen("/dev/a")] });
+    await until(() => s.currentKind === "usb");
+    expect(s.xppActive).toBe(true);
+    expect(active).toEqual([true, true]);
+    // Gamepad input now goes out over USB.
+    const writeXpp = vi.spyOn(usb.transport, "writeXpp");
+    await s.sendXpp({ type: "subscribe", id: 19, rateHz: 50 });
+    expect(writeXpp).toHaveBeenCalled();
+    // The adopted run ends: the window closes.
+    usb.transport.deliver(utf8Encode("\x04\x04>"));
+    await run;
+    expect(s.xppActive).toBe(false);
   });
 });
 
