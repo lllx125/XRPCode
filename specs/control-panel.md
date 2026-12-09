@@ -142,10 +142,15 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
 
 - `<ControlPanel robot: CurrentRobot>`.
 - On mount (and **Reload layout**): if `robot.session` exists and not running, `session.readFile("/control_panel.json")`; a missing file → default layout. If a program is running (commands are refused while running), uses the layout cached in `localStorage["xrpcode.control.layout." + robotId]` from the last read, else the default. A successful read updates the cache.
-- Renders: header (title, listening state, gamepad name, keyboard legend toggle, menu: Reload layout, Edit layout, Create from default, Default panel preference, Fullscreen), `<ProgramBar>`, `<PanelCanvas>`.
+- Renders: header (title, listening state, gamepad name, **Full screen** button, keyboard legend toggle, menu: Reload layout, Edit layout, Create from default, Default panel preference), `<ProgramBar>`, `<PanelCanvas>`.
   - **Create from default**: writes `DEFAULT_LAYOUT` as formatted JSON to `/control_panel.json` (asks before overwriting), then opens it like Edit layout.
 - Uses `useControl()` (no own sender): widgets write to its `InputState` `touch` source; a loaded layout's `keys` are passed with `setLayoutKeys` and cleared on unmount.
 - Without a session: widgets are shown disabled with "Connect to control the robot".
+- **Full screen** (decisions 2026-12-09, issues #78 and #76): a **Full screen** button (`aria-label="Full screen"`, `Maximize` icon, label text hidden on narrow screens) in the header on all devices (laptop, tablet, phone). It is also offered by `<PanelCanvas>` when the canvas is too small (see below).
+  - Entering (from a user tap): sets the `fullScreen` state, then calls `enterControlMode(root)` (browser Fullscreen API on the panel root, landscape lock where allowed, wake lock).
+  - While `fullScreen`: the panel root is a CSS overlay (`fixed inset-0 z-50`, `bg-bg`) so it covers the site's top bar, tab bar and banners even where the Fullscreen API is missing (iOS Safari); the header, keyboard legend, notices, warning banner, `<ProgramBar>` and the "Connect to control the robot" line are not rendered; only the canvas (or the empty / error view) fills the viewport. One small floating **Exit full screen** button (`aria-label="Exit full screen"`, `Minimize` icon, `absolute top-2 left-1/2 -translate-x-1/2`, top center so it does not cover the default layout's widgets, which sit in the side and lower parts).
+  - Leaving: the Exit button, `Escape` (keydown on `window`), or the browser leaving fullscreen (`fullscreenchange` with `document.fullscreenElement === null` after the panel had been the fullscreen element) clear `fullScreen` and call `exitControlMode()`. Unmounting the panel while full screen also calls `exitControlMode()`.
+  - The running program, the `InputState` and the sender are not touched by entering or leaving.
 - **Immersive** (`useImmersive().immersive`, a landscape phone, see `specs/site.md`): the header is compact (`py-1`, no title) and has a **Show navigation** button (`aria-label="Show navigation"`, `PanelTop` icon) calling `showNavigation()`; the Stop button of the program bar stays available since the top bar is hidden.
 
 ### web/src/control/PanelCanvas.tsx and widgets
@@ -159,7 +164,8 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
 - `Slider`: thumb along the track; `spring` returns to 0 on release.
 - `Dpad`: four zones; a pointer in a diagonal corner presses the two adjacent directions.
 - `Label`: static text.
-- Widgets are large enough for thumbs: minimum 44 × 44 CSS px; below that, the canvas shows "Rotate your phone or enlarge the window".
+- Widgets are large enough for thumbs: minimum `MIN_CELL_PX = 44` CSS px per cell. Below that (issue #76), the canvas shows, instead of the grid, a **Full screen** button (`btn btn-primary`, `Maximize` icon) that calls the `onFullScreen` prop (the panel's full-screen entry, which also asks for landscape). When `onFullScreen` is not given (already full screen), it shows the text "Enlarge the window or rotate your phone".
+- Props: `<PanelCanvas layout state values disabled? onFullScreen?: () => void>`.
 
 
 ### web/src/control/ProgramBar.tsx
@@ -170,7 +176,7 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
 ### web/src/control/device.ts
 
 - `enterControlMode(el)`: on a user tap, `el.requestFullscreen()`, then `screen.orientation.lock("landscape")` (ignored where unsupported, e.g. iOS), and `navigator.wakeLock.request("screen")` (re-requested when the page becomes visible again). `exitControlMode()` releases them.
-- `isMobileDevice()`: user-agent check (Android/iOS/Mobile). On mobile, the panel shows a **Start controller** button that calls `enterControlMode`.
+- `isMobileDevice()`: user-agent check (Android/iOS/Mobile). Used for the laptop cell cap; the old phone-only **Start controller** button is replaced by the **Full screen** button on all devices (issue #78).
 
 ## Tests
 
@@ -203,6 +209,8 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
 - Missing `/control_panel.json` → default layout; a valid file → its widgets; an invalid file → error with Edit layout. While running, the cached layout is used and no `readFile` happens.
 - A layout with a `readout` widget loads with a warning and without that widget.
 - "Create from default" asks before overwriting an existing file.
+- Full screen: clicking **Full screen** hides the header (no `Menu` button) and the program bar, shows **Exit full screen**, and calls `requestFullscreen` on the panel root (mocked); clicking **Exit full screen** or pressing `Escape` restores the header; a `fullscreenchange` event with `document.fullscreenElement` back to `null` also restores it.
+- With the canvas measured too small (mocked `getBoundingClientRect` + `ResizeObserver`), a **Full screen** button replaces the grid and enters full screen when clicked.
 
 ### Manual / hardware checks
 

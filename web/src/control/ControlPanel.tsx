@@ -1,13 +1,13 @@
 // The `/(slug)/control` subpage: loads `/control_panel.json` (or the default gamepad) and shows it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { Gamepad2, Keyboard, MoreVertical, PanelTop, X } from "lucide-react";
+import { Gamepad2, Keyboard, Maximize, Minimize, MoreVertical, PanelTop, X } from "lucide-react";
 import { RobotError, utf8Decode, utf8Encode } from "@xrpcode/core";
 import { useImmersive } from "@/site/immersive";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { useControl } from "./ControlBridge";
 import { DEFAULT_LAYOUT, readDefaultPref, writeDefaultPref, type DefaultPref } from "./default-layout";
-import { enterControlMode, exitControlMode, isMobileDevice } from "./device";
+import { enterControlMode, exitControlMode } from "./device";
 import { buildKeyMap, describeKeys } from "./keyboard";
 import { parseLayout, type PanelLayout } from "./layout";
 import { PanelCanvas } from "./PanelCanvas";
@@ -60,6 +60,9 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [pref, setPref] = useState<DefaultPref>(readDefaultPref);
   const [notice, setNotice] = useState<string | null>(null);
+  // Full screen (issues #78/#76): only the canvas and an Exit button; a CSS overlay plus the
+  // browser Fullscreen API where available (iOS Safari only gets the overlay).
+  const [fullScreen, setFullScreen] = useState(false);
 
   // Read the panel file once per mount / Reload layout (minimal robot rule).
   useEffect(() => {
@@ -113,6 +116,46 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
     };
   }, [state]);
 
+  /** Enters full screen from a user tap (the Fullscreen API and the landscape lock need one). */
+  const enterFullScreen = useCallback(() => {
+    setFullScreen(true);
+    setMenuOpen(false);
+    if (root.current) void enterControlMode(root.current);
+  }, []);
+
+  const leaveFullScreen = useCallback(() => {
+    setFullScreen(false);
+    void exitControlMode();
+  }, []);
+
+  // While full screen: Escape leaves it, and so does the browser leaving its own fullscreen
+  // (Esc / back gesture handled by the browser, which never reaches our keydown listener).
+  useEffect(() => {
+    if (!fullScreen) return;
+    // The browser may already be fullscreen when this runs (the request resolves before the effect).
+    let wasBrowserFullscreen = !!document.fullscreenElement;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") leaveFullScreen();
+    };
+    const onFsChange = () => {
+      if (document.fullscreenElement) wasBrowserFullscreen = true;
+      else if (wasBrowserFullscreen) leaveFullScreen();
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("fullscreenchange", onFsChange);
+    };
+  }, [fullScreen, leaveFullScreen]);
+
+  // Leaving the page while full screen releases fullscreen, orientation and wake locks.
+  const fullScreenRef = useRef(false);
+  fullScreenRef.current = fullScreen;
+  useEffect(() => () => {
+    if (fullScreenRef.current) void exitControlMode();
+  }, []);
+
   const edit = useCallback(() => navigate(`/${slug}/code?open=${encodeURIComponent(PANEL_PATH)}`), [navigate, slug]);
 
   const createFromDefault = async () => {
@@ -138,7 +181,24 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
   const keyMap = buildKeyMap(layoutKeys);
 
   return (
-    <div ref={root} className="flex flex-col h-full min-h-0 bg-bg text-fg">
+    <div
+      ref={root}
+      // Full screen: a fixed overlay over the whole site shell (works without the Fullscreen API).
+      className={"flex flex-col min-h-0 bg-bg text-fg " + (fullScreen ? "fixed inset-0 z-50" : "h-full relative")}
+    >
+      {fullScreen && (
+        // The only control left in full screen; top center, clear of the default layout's widgets.
+        <button
+          type="button"
+          aria-label="Exit full screen"
+          title="Exit full screen"
+          className="icon-btn absolute top-2 left-1/2 -translate-x-1/2 z-10 border border-line bg-surface/90 shadow-pop"
+          onClick={leaveFullScreen}
+        >
+          <Minimize size={16} />
+        </button>
+      )}
+      {!fullScreen && (<>
       {/* Immersive (landscape phone, no site bars): compact header with "Show navigation". */}
       <header className={"flex flex-wrap items-center gap-x-3 gap-y-1 px-3 border-b border-line bg-surface/80 backdrop-blur text-sm " + (immersive ? "py-1" : "py-2")}>
         {immersive ? (
@@ -158,11 +218,10 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
           </span>
         )}
         <div className="ml-auto flex items-center gap-2 relative">
-          {isMobileDevice() && (
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => root.current && void enterControlMode(root.current)}>
-              Start controller
-            </button>
-          )}
+          <button type="button" aria-label="Full screen" title="Full screen" className="btn btn-primary btn-sm" onClick={enterFullScreen}>
+            <Maximize size={14} />
+            <span className="hidden sm:inline">Full screen</span>
+          </button>
           <button type="button" aria-label="Keyboard" aria-pressed={legend} className="icon-btn border border-line bg-surface" onClick={() => setLegend((v) => !v)}>
             <Keyboard size={16} />
           </button>
@@ -176,9 +235,6 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
               <MenuItem disabled={!connected || busy} onClick={() => void createFromDefault()}>Create from default</MenuItem>
               <MenuItem onClick={() => changePref(pref === "gamepad" ? "none" : "gamepad")}>
                 Default panel: {pref === "gamepad" ? "gamepad (click for none)" : "none (click for gamepad)"}
-              </MenuItem>
-              <MenuItem onClick={() => { setMenuOpen(false); if (document.fullscreenElement) void exitControlMode(); else if (root.current) void enterControlMode(root.current); }}>
-                Fullscreen
               </MenuItem>
             </div>
           )}
@@ -200,8 +256,9 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
 
       <ProgramBar session={session} robotId={robotId} />
       {!connected && <p className="px-3 py-1 text-sm text-muted">Connect to control the robot</p>}
+      </>)}
 
-      {view.kind === "layout" && <PanelCanvas layout={view.layout} state={state} values={values} disabled={!connected} />}
+      {view.kind === "layout" && <PanelCanvas layout={view.layout} state={state} values={values} disabled={!connected} onFullScreen={fullScreen ? undefined : enterFullScreen} />}
       {view.kind === "empty" && (
         <div className="flex-1 flex flex-col items-center justify-center gap-2 text-muted">
           <p>This robot has no control panel.</p>

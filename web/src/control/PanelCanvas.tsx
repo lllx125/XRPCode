@@ -1,5 +1,6 @@
 // Lays a layout's widgets out on a CSS grid with square cells, scaled to the available area.
 import { useEffect, useRef, useState } from "react";
+import { Maximize } from "lucide-react";
 import { isMobileDevice } from "./device";
 import type { InputState } from "./input-state";
 import type { PanelLayout, Widget } from "./layout";
@@ -17,7 +18,24 @@ export const MAX_DESKTOP_CELL_PX = 72;
 /** Cell size used until the container could be measured (also in tests, where there is no layout). */
 const FALLBACK_CELL_PX = 56;
 
-export function PanelCanvas({ layout, state, values, disabled }: { layout: PanelLayout; state: InputState; values: number[]; disabled?: boolean }) {
+/**
+ * `onFullScreen`: offered when the cells would be smaller than a thumb (issue #76), e.g. a
+ * landscape phone where the header and program row leave little height. Omitted when the
+ * panel is already full screen.
+ */
+export function PanelCanvas({
+  layout,
+  state,
+  values,
+  disabled,
+  onFullScreen,
+}: {
+  layout: PanelLayout;
+  state: InputState;
+  values: number[];
+  disabled?: boolean;
+  onFullScreen?: () => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [cols, rows] = layout.grid;
@@ -45,7 +63,13 @@ export function PanelCanvas({ layout, state, values, disabled }: { layout: Panel
   return (
     <div ref={box} className="flex-1 min-h-0 flex items-center justify-center overflow-hidden touch-none p-2">
       {tooSmall ? (
-        <p className="text-muted text-sm">Rotate your phone or enlarge the window</p>
+        onFullScreen ? (
+          <button type="button" className="btn btn-primary" onClick={onFullScreen}>
+            <Maximize size={16} /> Full screen
+          </button>
+        ) : (
+          <p className="text-muted text-sm">Enlarge the window or rotate your phone</p>
+        )
       ) : (
         <div
           data-testid="panel-canvas"

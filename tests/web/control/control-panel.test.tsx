@@ -113,3 +113,65 @@ describe("ControlPanel", () => {
     expect(s.sendXpp).not.toHaveBeenCalled();
   });
 });
+
+// Full screen (issues #78 and #76): see specs/control-panel.md -> ControlPanel "Full screen".
+describe("ControlPanel full screen", () => {
+  it("hides everything but the canvas and an Exit button, and restores on Exit / Escape / fullscreenchange", async () => {
+    const requestFullscreen = vi.fn(async function (this: HTMLElement) {
+      Object.defineProperty(document, "fullscreenElement", { configurable: true, value: this });
+      document.dispatchEvent(new Event("fullscreenchange"));
+    });
+    (HTMLElement.prototype as any).requestFullscreen = requestFullscreen;
+    try {
+      renderPanel(session());
+      await screen.findByText("LB");
+
+      // Enter, then leave with the Exit button.
+      fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+      expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
+      expect(screen.queryByLabelText("Program")).toBeNull();
+      expect(screen.getByText("LB")).toBeInTheDocument();
+      await waitFor(() => expect(requestFullscreen).toHaveBeenCalled());
+      fireEvent.click(screen.getByRole("button", { name: "Exit full screen" }));
+      expect(screen.getByRole("button", { name: "Menu" })).toBeInTheDocument();
+
+      // Escape leaves too.
+      fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.getByRole("button", { name: "Menu" })).toBeInTheDocument();
+
+      // The browser leaving its fullscreen leaves ours.
+      fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+      await waitFor(() => expect(document.fullscreenElement).not.toBeNull());
+      act(() => {
+        Object.defineProperty(document, "fullscreenElement", { configurable: true, value: null });
+        document.dispatchEvent(new Event("fullscreenchange"));
+      });
+      expect(screen.getByRole("button", { name: "Menu" })).toBeInTheDocument();
+    } finally {
+      delete (HTMLElement.prototype as any).requestFullscreen;
+      Object.defineProperty(document, "fullscreenElement", { configurable: true, value: null });
+    }
+  });
+
+  it("offers Full screen instead of the grid when the canvas is too small", async () => {
+    const RO = globalThis.ResizeObserver;
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    // A 600 x 150 px area: 12 x 6 grid -> 25 px cells, under the 44 px minimum.
+    (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
+    HTMLElement.prototype.getBoundingClientRect = () => ({ width: 600, height: 150, top: 0, left: 0, right: 600, bottom: 150, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    try {
+      renderPanel(session());
+      // The header button is there at once; the canvas one once the layout has loaded.
+      await waitFor(() => expect(screen.getAllByRole("button", { name: /Full screen/ })).toHaveLength(2));
+      const buttons = screen.getAllByRole("button", { name: /Full screen/ });
+      expect(screen.queryByTestId("panel-canvas")).toBeNull();
+      fireEvent.click(buttons[buttons.length - 1]); // the canvas one (the header one comes first)
+      expect(screen.getByRole("button", { name: "Exit full screen" })).toBeInTheDocument();
+      expect(screen.getByText("Enlarge the window or rotate your phone")).toBeInTheDocument();
+    } finally {
+      (globalThis as any).ResizeObserver = RO;
+      HTMLElement.prototype.getBoundingClientRect = rect;
+    }
+  });
+});
