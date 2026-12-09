@@ -21,6 +21,7 @@ Decision (2026-11-20, issue #25): **Vite instead of Next.js**, like XRPWeb, so X
 - `web/src/app/routes/download.tsx` (Download page `/download`)
 - `web/src/site/SiteHeader.tsx` (header of the home and Download pages)
 - `web/src/site/media.ts` (`useMediaQuery`)
+- `web/src/site/CupLogo.tsx` (`CupLogo`, `CupLogoLink`, `CUP_HOME_URL`: the Cornell Cup Robotics logo link in the header bars)
 - `web/src/site/immersive.tsx` (`ImmersiveContext`, `useImmersive`)
 - `web/src/app/routes/robot.tsx` (robot shell `/robot/:slug`: resolves the robot, top bar)
 - `web/src/app/routes/legacy-robot.tsx` (redirects old `/<slug>[/<tab>]` links to `/robot/...`)
@@ -136,6 +137,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 ### web/src/app/routes/home.tsx
 
 - Renders the site header and `<AppGate><ConnectionPanel /></AppGate>`.
+- `CupLogoLink` (issue #80): an `icon-btn` `<a href="https://cornellcuprobotics.com" target="_blank" rel="noopener noreferrer">` with `aria-label`/`title` `t("xrpcode.cupHome")` ("Cornell Cup Robotics home page"), drawing the club's single-color logo (paths from `https://cornellcuprobotics.com/logo.svg`, `viewBox="0 0 512 515"`, 18 px) as inline SVG with `fill="currentColor"`, colored `text-black dark:text-white` (black in light mode, white in dark mode). Shown in `SiteHeader` and `TopBar` right before the theme toggle.
 - `SiteHeader` (exported from `web/src/site/SiteHeader.tsx`, also used by the Download page): brand mark `<img src="/icon.svg">` (28 px) + "XRPCode" wordmark followed by a smaller muted byline `t("xrpcode.byline")` ("by Cornell Cup Robotics" / "por Cornell Cup Robotics"; `text-xs font-medium text-muted`, baseline-aligned, hidden below 640 px), all one link to `/` (issue #79); right side: **Agent sidebar** toggle (`Sparkles` icon, `aria-label="Agent sidebar"`, `aria-pressed` = open) when the `agentSidebar: {open: boolean; toggle(): void}` prop is given (the shell passes it in app mode on laptops, except on the Agent tab); **Download** link to `/download` (`Download` icon + "Download", label hidden below 640 px) hidden in app mode (`useConnection().mode === "app"`), **Docs** link to `/docs`, theme toggle.
 
 ### web/src/app/routes/download.tsx - Download page
@@ -260,6 +262,7 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 ### tests/web/site/topbar.test.tsx
 
 - The Download link to `/download` shows in browser mode and not in app mode; the current subpage link is highlighted; Stop is visible only while `session.running` and calls `stop()`; when `PHONE_QUERY` matches (mocked `matchMedia`) the bottom tab bar is used; the Agent entry shows the lock icon in browser mode; the gamepad icon shows only while `useControl().listening` (mocked); there is no Help or Settings button; the theme toggle with stored `system` and a light OS sets `dark`, a second click sets `light`.
+- The Cornell Cup Robotics logo link (`aria-label` "Cornell Cup Robotics home page") points to `https://cornellcuprobotics.com`, opens in a new tab and has `text-black dark:text-white`.
 
 ### tests/web/site/download.test.tsx
 

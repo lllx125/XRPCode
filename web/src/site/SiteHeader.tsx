@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { useConnection } from "@/connection/react";
 import { useTranslation } from "@/site/i18n";
 import { ThemeToggle } from "@/site/theme";
+import { CupLogoLink } from "@/site/CupLogo";
 
 export function SiteHeader() {
   const { t } = useTranslation();
@@ -34,6 +35,7 @@ export function SiteHeader() {
             <BookOpen size={16} aria-hidden />
             {t("xrpcode.home.docs")}
           </Link>
+          <CupLogoLink />
           <ThemeToggle />
         </div>
       </div>

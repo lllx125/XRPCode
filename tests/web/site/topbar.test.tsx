@@ -102,6 +102,14 @@ describe("TopBar", () => {
     expect(await screen.findByTestId("gamepad-indicator")).toHaveAttribute("title", "Gamepad: Xbox");
   });
 
+  it("shows the Cornell Cup Robotics logo link (issue #80)", async () => {
+    renderBar(robot(false));
+    const link = await screen.findByRole("link", { name: "Cornell Cup Robotics home page" });
+    expect(link).toHaveAttribute("href", "https://cornellcuprobotics.com");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.className).toContain("dark:text-white");
+  });
+
   it("has no Help or Settings button", async () => {
     renderBar(robot(false));
     await screen.findByRole("link", { name: "Code" });

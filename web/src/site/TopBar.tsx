@@ -8,6 +8,7 @@ import { useMediaQuery } from "./media";
 import { PHONE_QUERY, SUBPAGES, robotHref } from "./routes";
 import type { SubpageId } from "./routes";
 import { ThemeToggle } from "./theme";
+import { CupLogoLink } from "./CupLogo";
 
 const ICONS: Record<string, ComponentType<{ size?: number }>> = { Code, Gamepad2, Bot, Sparkles, Cable };
 
@@ -147,6 +148,7 @@ export function TopBar({
               {!narrow && <span>{t("xrpcode.download.get", "Get xrpVibe")}</span>}
             </Link>
           )}
+          <CupLogoLink />
           <ThemeToggle />
         </div>
       </header>
