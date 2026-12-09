@@ -195,7 +195,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 
 - `<AddMotorDialog>`: type (XRP motor / N20), label, port (free motor connectors; "not connected" allowed). Adds the motor at a default position beside its port.
 - Each motor is drawn from its GLB; selecting it shows a `TransformControls` gizmo (translate/rotate, toggled) to place it on the model; changes are saved on release.
-- A wire (tube along a quadratic curve) connects the motor's `connector` node to the port's connector position.
+- A wire (tube along a quadratic curve) connects the motor's `connector` node to the port's connector position. The wire follows the motor **while it is dragged** (issue #44): the gizmo's `onObjectChange` copies the group's position and rotation into a local `live` placement that the wire geometry is built from (`wireStart(connectorLocal, position, rotation)`: the connector node's local position transformed by the placement), and `live` is cleared when the saved placement changes; only saving waits for the release. The previous tube geometry is disposed when a new one is built.
 - Motor menu: change port, rename, delete.
 
 ### web/src/twin/ImportModelDialog.tsx and model-import.worker.ts
@@ -268,6 +268,7 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 
 ### tests/web/twin/scene.test.ts
 
+- `wireStart(new Vector3(0.01, 0, 0), [0.1, 0, 0], [0, Math.PI / 2, 0])` is `(0.1, 0, -0.01)` (within 1e-9): the connector offset is rotated, then translated.
 - `fitDistance(1.6) === 0.5`, `fitDistance(0.45)` is larger than `1.2` (a portrait phone moves the camera back), and the result never exceeds the zoom limit of 2 m for aspects ≥ 0.3.
 
 ### tests/web/twin/build-twin-assets.test.ts (Node, fixtures under `tests/web/twin/fixtures/`)
