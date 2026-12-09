@@ -169,7 +169,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 ### web/src/twin/DigitalTwin.tsx
 
 - `<DigitalTwin robot: CurrentRobot>`: full-area `<Scene>` with overlays:
-  - Overlays (issue #70): one `absolute inset-x-3 top-3 flex flex-col gap-2` column (`pointer-events-none`, children `pointer-events-auto`): a row (`flex flex-wrap items-start justify-between gap-2`) with `<StatusPanel>` on the left and the toolbar on the right, then the status banners (centered, `max-w-md`, `text-xs` on phones). Nothing is positioned with per-breakpoint `top-*` offsets, so on a phone the overlays take at most two short rows.
+  - Overlays (issue #70): one `absolute inset-x-3 top-3 flex flex-col gap-2` column (`pointer-events-none`, children `pointer-events-auto`): a row (`flex flex-wrap items-start justify-between gap-2`) with `<StatusPanel>` on the left and the toolbar on the right, then the status banners (centered, `max-w-md`, `text-xs` on phones). Nothing is positioned with per-breakpoint `top-*` offsets, so on a phone the overlays take at most two short rows. Phones below 640 px (issue #77): the row does not wrap (`flex-nowrap`), so it is one tidy top row: the collapsed `<StatusPanel>` is a compact chip (`w-auto`, it widens to `w-64` only when opened) on the left and the toolbar pill on the right; **Reset view** and **Notes** are icon buttons (`RotateCcw` and `StickyNote` icons; the text label is kept for screen readers with `max-sm:sr-only`, so their accessible names do not change). The banners below are full width (`w-full`, `sm:max-w-md`), left-aligned text on phones, `py-1.5`.
   - Toolbar: **Add motor**, **Import model** / **Use standard model**, **Reset view**, **Save picture** (re-renders the thumbnail), save state ("Saved to robot", "Will save when connected", error). Below 640 px only **Reset view**, **Notes** and the save state are shown (`max-sm:hidden` on the others: customizing is a laptop task).
   - Bottom-right: a small "Model credits" link to `/models/CREDITS.md` (CC BY-SA attribution).
   - The selected connector's `<ConnectorPopover>`; a list of notes in a side drawer ("Notes") for keyboard and screen-reader users.
@@ -236,7 +236,7 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 - Connection: state, current transport, and its `detail` (USB port name, Bluetooth device name, or IP); other transports that are available.
 - Wi-Fi: configured (yes/no), SSID, connected, IP from `info().wifi`; if connected over Wi-Fi, RSSI from the last `/xrp/status` reply Connection received (`summary.transports.wifi.detail` is the IP; the panel calls `fetchRobotStatus(ip)` **once** when it opens, and on a **Refresh** click).
 - Robot: name, short id, model, firmware, XRPLib version, XRP local service version (with "update available" when it differs from `SERVICE_VERSION`), running.
-- Collapsible; on phones collapsed by default.
+- Collapsible; on phones collapsed by default. Collapsed below 640 px it is a compact chip (`max-sm:w-auto`, `p-2`); open, or on wider screens, it is `w-64`.
 
 ### Interfaces this module relies on in other modules (already in their specs)
 

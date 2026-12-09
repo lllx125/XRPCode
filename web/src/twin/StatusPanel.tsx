@@ -50,8 +50,8 @@ export function StatusPanel({ robot }: { robot: CurrentRobot }) {
   const updateAvailable = info?.service != null && info.service !== SERVICE_VERSION;
 
   return (
-    <section aria-label="Robot status" className="card bg-surface/80 backdrop-blur-md w-64 max-w-[calc(100vw-1.5rem)] p-3 text-xs">
-      <button type="button" className="flex w-full items-center justify-between text-sm font-semibold" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+    <section aria-label="Robot status" className={"card bg-surface/80 backdrop-blur-md max-w-[calc(100vw-1.5rem)] text-xs " + (open ? "w-64 p-3" : "w-64 p-3 max-sm:w-auto max-sm:p-2")}>
+      <button type="button" className="flex w-full items-center justify-between gap-2 text-sm font-semibold" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="flex items-center gap-2"><span aria-hidden className={"dot " + (connection ? "dot-success" : "")} />Status</span> <span>{open ? "-" : "+"}</span>
       </button>
       {open && (

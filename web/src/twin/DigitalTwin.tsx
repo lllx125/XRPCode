@@ -1,4 +1,5 @@
 // The /(slug)/twin page: 3D robot with notes on connectors, motors, a custom model and status.
+import { RotateCcw, StickyNote } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "@react-three/fiber";
 import * as THREE from "three";
@@ -164,12 +165,13 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
       {/* One overlay column (issue #70): status + toolbar in one wrapping row, banners under
           it. No per-breakpoint offsets, so phones get at most two short rows. */}
       <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-col items-center gap-2">
-      <div className="flex w-full flex-wrap items-start justify-between gap-2">
+      {/* Phones (issue #77): one non-wrapping row, compact status chip left, icon toolbar right. */}
+      <div className="flex w-full flex-nowrap sm:flex-wrap items-start justify-between gap-2">
       <div className="pointer-events-auto">
         <StatusPanel robot={robot} />
       </div>
 
-      <div className="pointer-events-auto ml-auto max-w-full card bg-surface/80 backdrop-blur-md flex flex-wrap items-center justify-end gap-1 p-1.5 text-sm">
+      <div className="pointer-events-auto ml-auto max-w-full shrink-0 card bg-surface/80 backdrop-blur-md flex flex-wrap items-center justify-end gap-1 p-1.5 text-sm">
         {!readOnly && (
           <>
             <button type="button" className="btn btn-ghost btn-sm max-sm:hidden aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setAddMotor(true)} disabled={noMap || twin.motors.length >= 4}>
@@ -197,8 +199,9 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
             )}
           </>
         )}
-        <button type="button" className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => scene.current?.resetView()}>
-          Reset view
+        <button type="button" title="Reset view" className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => scene.current?.resetView()}>
+          <RotateCcw size={14} className="sm:hidden" aria-hidden />
+          <span className="max-sm:sr-only">Reset view</span>
         </button>
         {!readOnly && (
           <button
@@ -212,15 +215,16 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
             Save picture
           </button>
         )}
-        <button type="button" className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setNotesOpen((o) => !o)}>
-          Notes
+        <button type="button" className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setNotesOpen((o) => !o)} title="Notes">
+          <StickyNote size={14} className="sm:hidden" aria-hidden />
+          <span className="max-sm:sr-only">Notes</span>
         </button>
         {!readOnly && <span role="status" className="chip">{SAVE_LABEL[saved]}</span>}
       </div>
       </div>
 
       {(error || mapError || noMap || missingModel || readOnly) && (
-        <div role="status" className="pointer-events-auto w-full max-w-md space-y-2 text-center text-xs sm:text-sm">
+        <div role="status" className="pointer-events-auto w-full sm:max-w-md space-y-2 text-left sm:text-center text-xs sm:text-sm [&>p]:max-sm:py-1.5">
           {readOnly && <p className="banner banner-brand rounded-xl border backdrop-blur-md">Connect once to customize this robot.</p>}
           {error && <p className="banner banner-danger rounded-xl border backdrop-blur-md">{error}</p>}
           {mapError && <p className="banner banner-danger rounded-xl border backdrop-blur-md">Could not load the connector map.</p>}
