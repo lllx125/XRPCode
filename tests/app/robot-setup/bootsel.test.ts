@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { copyUf2, findBootselDrive, FIRMWARE_URL_PREFIX } from "../../../app/src/robot-setup/bootsel";
+import { copyUf2, findBootselDrive, firmwareUrlAllowed, FIRMWARE_URL_PREFIX } from "../../../app/src/robot-setup/bootsel";
 
 /** A temp "volumes" folder with a plain volume and a BOOTSEL volume. */
 function volumes() {
@@ -37,6 +37,13 @@ describe("copyUf2", () => {
     await expect(copyUf2("https://evil.example/fw.uf2", { listVolumes: v.list })).rejects.toThrow(/firmware-loader/);
     expect(existsSync(path.join(v.boot, "firmware.uf2"))).toBe(false);
   });
+  it("allows the local dev servers' firmware-loader path only in dev mode (issue #44)", () => {
+    expect(firmwareUrlAllowed("http://localhost:5173/firmware-loader/x.uf2", false)).toBe(false);
+    expect(firmwareUrlAllowed("http://localhost:5173/firmware-loader/x.uf2", true)).toBe(true);
+    expect(firmwareUrlAllowed("http://localhost:5173/other/x.uf2", true)).toBe(false);
+    expect(firmwareUrlAllowed(FIRMWARE_URL_PREFIX + "x.uf2", false)).toBe(true);
+  });
+
   it("reports no_bootsel_drive", async () => {
     await expect(copyUf2(url, { listVolumes: async () => [], timeoutMs: 30, pollMs: 10 })).rejects.toMatchObject({
       code: "no_bootsel_drive",

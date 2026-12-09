@@ -8,7 +8,7 @@ import pkg from "../package.json";
 import { APP_NAME, HOST, PORT } from "./constants.js";
 import { errorHandler } from "./errors.js";
 import { dataDir, logDir, workspacesDir } from "./paths.js";
-import { securityHook } from "./security.js";
+import { devEnabled, securityHook } from "./security.js";
 import type { Settings } from "./settings.js";
 import * as updates from "./updates.js";
 
@@ -41,7 +41,7 @@ export interface ServerModules {
   createWorkspaces(manager: ManagerLike, root: string): WorkspacesLike;
   createAgent(deps: { manager: ManagerLike; workspaces: WorkspacesLike; settings: Settings }): AgentLike;
   connectionRoutes(manager: ManagerLike): FastifyPluginAsync;
-  setupRoutes(): FastifyPluginAsync;
+  setupRoutes(opts: { devMode: () => boolean }): FastifyPluginAsync;
   workspaceRoutes(workspaces: WorkspacesLike): FastifyPluginAsync;
 }
 
@@ -77,7 +77,7 @@ async function defaultModules(): Promise<ServerModules> {
     createWorkspaces: (manager, root) => new ws.WorkspaceManager(manager as InstanceType<typeof conn.ConnectionManager>, root, dataDir()),
     createAgent: (deps) => agent.createAgent(deps),
     connectionRoutes: (m) => api.connectionRoutes(m as InstanceType<typeof conn.ConnectionManager>),
-    setupRoutes: () => setup.setupRoutes(),
+    setupRoutes: (opts) => setup.setupRoutes(opts),
     workspaceRoutes: (w) => wsApi.workspaceRoutes(w as InstanceType<typeof ws.WorkspaceManager>, { pickFolder: electronPickFolder }),
   };
   return real;
@@ -133,7 +133,7 @@ export async function createServer(settings: Settings, modules?: ServerModules):
   const agent = mods.createAgent({ manager, workspaces, settings });
 
   await fastify.register(mods.connectionRoutes(manager), { prefix: "/api/connection" });
-  await fastify.register(mods.setupRoutes(), { prefix: "/api/setup" });
+  await fastify.register(mods.setupRoutes({ devMode: () => devEnabled(settings) }), { prefix: "/api/setup" });
   await fastify.register(mods.workspaceRoutes(workspaces), { prefix: "/api/workspace" });
   await fastify.register(agent.routes, { prefix: "/api/agent" });
 

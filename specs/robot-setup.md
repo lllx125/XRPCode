@@ -24,7 +24,7 @@ Tests: `tests/web/robot-setup/*.test.ts(x)`, `tests/app/robot-setup/*.test.ts`.
 - `useConnection()` (`mode`, `reconnect(robotId)`), `appRequest` from Connection (website).
 - `backupToZip(source, slug, opts, onProgress)` and `RobotFileSource` from Coding Panel (firmware wizard's optional backup step).
 - `useTranslation()` from Site (XRPWeb's dialog texts are in the vendored locales).
-- App shell registers `setupRoutes()` with prefix `/api/setup`.
+- App shell registers `setupRoutes({devMode})` with prefix `/api/setup`.
 
 ## Implementations
 
@@ -61,8 +61,8 @@ Tests: `tests/web/robot-setup/*.test.ts(x)`, `tests/app/robot-setup/*.test.ts`.
 ### app/src/robot-setup/bootsel.ts and api.ts
 
 - `findBootselDrive(timeoutMs = 30000): Promise<string | null>`: polls every 1 s for a mounted volume containing `INFO_UF2.TXT` with label `RP2350` or `RPI-RP2` (Windows: drive letters `D:`–`Z:`; macOS: `/Volumes/*`).
-- `copyUf2(url: string): Promise<void>`: downloads from the website (only URLs under `https://xrpcode.cornellcuprobotics.com/firmware-loader/`), writes `firmware.uf2` to the drive.
-- `setupRoutes(): FastifyPluginAsync`: `POST /firmware` body `{uf2Url}` → `204` after the copy; `404 {code: "no_bootsel_drive"}` when no drive appears.
+- `copyUf2(url: string, opts?: {devMode?: boolean, ...}): Promise<void>`: downloads from the website (only URLs under `FIRMWARE_URL_PREFIX = https://xrpcode.cornellcuprobotics.com/firmware-loader/`; with `devMode` also under `<origin>/firmware-loader/` for each of the App shell's `DEV_ORIGINS`, so the loader works against `pnpm dev` / `vite preview` (issue #44)), writes `firmware.uf2` to the drive. `firmwareUrlAllowed(url, devMode): boolean` is that check.
+- `setupRoutes(opts: {devMode: () => boolean}): FastifyPluginAsync` (`devMode` is read on every request, so turning dev mode on in the settings needs no restart): `POST /firmware` body `{uf2Url}` → `204` after the copy; `404 {code: "no_bootsel_drive"}` when no drive appears.
 
 ## Tests
 
@@ -79,4 +79,4 @@ Tests: `tests/web/robot-setup/*.test.ts(x)`, `tests/app/robot-setup/*.test.ts`.
 
 ### tests/app/robot-setup/bootsel.test.ts
 
-- `findBootselDrive` finds a temp folder with `INFO_UF2.TXT` (mocked volume list); `copyUf2` writes `firmware.uf2` (mocked `fetch`) and refuses a URL outside the firmware-loader path.
+- `findBootselDrive` finds a temp folder with `INFO_UF2.TXT` (mocked volume list); `copyUf2` writes `firmware.uf2` (mocked `fetch`) and refuses a URL outside the firmware-loader path; `http://localhost:5173/firmware-loader/x.uf2` is refused without `devMode` and allowed with it; `http://localhost:5173/other/x.uf2` is refused either way.

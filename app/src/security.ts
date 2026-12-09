@@ -5,7 +5,7 @@ import { DEV_ORIGINS, PORT, WEBSITE_ORIGIN } from "./constants.js";
 import type { Settings } from "./settings.js";
 
 /** True when dev origins are enabled by settings or by `XRPCODE_DEV=1`. */
-function devEnabled(settings: Settings): boolean {
+export function devEnabled(settings: Settings): boolean {
   return settings.devMode || process.env.XRPCODE_DEV === "1";
 }
 

@@ -31,7 +31,7 @@ Tests: `tests/app/electron-mock.ts` (the `app` project aliases `electron` to it)
 ## Imports
 
 - `KnownRobotStore`, `Discovery`, `ConnectionManager`, `connectionRoutes(manager)` from Connection (`app/src/connection/`); `RobotError` and its subclasses from Connection (`@xrpcode/core`).
-- `setupRoutes()` from Robot setup (`app/src/robot-setup/api.ts`).
+- `setupRoutes({devMode})` from Robot setup (`app/src/robot-setup/api.ts`).
 - `WorkspaceManager`, `workspaceRoutes(manager)` from Coding Panel (`app/src/workspace/`).
 - `createAgent(deps) -> {routes: FastifyPluginAsync; mcpHandler: (req: IncomingMessage, res: ServerResponse, parsedBody: unknown) => Promise<void>; close(): Promise<void>}` from Agent (`app/src/agent/index.ts`).
 - The "Local app contract" in `specs/connection.md` (port, `/api/health`, Origin rule, URL scheme) is implemented here.
@@ -93,7 +93,7 @@ The local server accepts requests only from the XRPCode website (any local progr
   - `ServerModules` is a set of factories (`createStore`, `createDiscovery`, `createManager`, `createWorkspaces`, `createAgent`, `connectionRoutes`, `setupRoutes`, `workspaceRoutes`); when omitted, the real modules are imported lazily. Tests inject fakes.
   - Fastify with `@fastify/websocket`, `securityHook`, `errorHandler`, a raw-body parser for `application/octet-stream` (limit 2 MB), and the logger below.
   - Builds, in this order: `KnownRobotStore()`, `Discovery(store, onChange)`, `ConnectionManager(store, discovery, settings.clientId)`, `WorkspaceManager(manager, workspacesDir(), dataDir())`, `createAgent({manager, workspaces, settings})`.
-  - Registers: `connectionRoutes` at `/api/connection`, `setupRoutes` at `/api/setup`, `workspaceRoutes(workspaces, {openPath, pickFolder})` at `/api/workspace` (`pickFolder` = Electron `dialog.showOpenDialog({properties: ["openDirectory", "createDirectory"]})` → first path or `null`; after `app.focus({steal: true})`; passed by the real `ServerModules` in `server.ts`, absent with injected test modules), `agent.routes` at `/api/agent`, and `/mcp` (all methods) handed to `agent.mcpHandler(request.raw, reply.raw, request.body)` with `reply.hijack()` (Fastify has already parsed the JSON body).
+  - Registers: `connectionRoutes` at `/api/connection`, `setupRoutes({devMode: () => devEnabled(settings)})` at `/api/setup` (`devEnabled(settings)`, exported by `security.ts`: `settings.devMode || XRPCODE_DEV === "1"`, the same rule as the dev origins), `workspaceRoutes(workspaces, {openPath, pickFolder})` at `/api/workspace` (`pickFolder` = Electron `dialog.showOpenDialog({properties: ["openDirectory", "createDirectory"]})` → first path or `null`; after `app.focus({steal: true})`; passed by the real `ServerModules` in `server.ts`, absent with injected test modules), `agent.routes` at `/api/agent`, and `/mcp` (all methods) handed to `agent.mcpHandler(request.raw, reply.raw, request.body)` with `reply.hijack()` (Fastify has already parsed the JSON body).
   - `GET /api/health` → `{"app": "xrpcode", "version": <package version>, "client_id": settings.clientId, "update": updates.latest() ?? null}`.
   - `GET /` → a small HTML page "xrpVibe is running. Open xrpcode.cornellcuprobotics.com" with a link (for users who open the port by hand).
   - `start()`: `discovery.start()`, `updates.startCheck()`, `fastify.listen({host: HOST, port: PORT})` (rejects with `EADDRINUSE` if the port is taken).
