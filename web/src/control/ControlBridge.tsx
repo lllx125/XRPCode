@@ -37,6 +37,8 @@ export function ControlBridge({ robot, children }: { robot: CurrentRobot; childr
   const [gamepadName, setGamepadName] = useState<string | null>(null);
 
   // A fresh InputState for every session, so no key stays "held" across robots.
+  // `session` is the intended key here although the factory does not read it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const state = useMemo(() => new InputState(), [session]);
 
   // Sender and physical gamepads live as long as the session.

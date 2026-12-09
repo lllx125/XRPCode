@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { AgentEvent, ApprovalDecision } from "@xrpcode/core";
+import { useTranslation } from "@/site/i18n";
 import { subpageHref } from "@/site/routes";
 import { agentClient } from "./agent-client";
 
@@ -68,6 +69,7 @@ export function reduce(s: ViewState, e: AgentEvent): ViewState {
 }
 
 export function ChatView({ slug, chatId }: { slug: string; chatId: string }) {
+  const { t } = useTranslation();
   const [state, setState] = useState<ViewState>(EMPTY);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -94,15 +96,15 @@ export function ChatView({ slug, chatId }: { slug: string; chatId: string }) {
   useEffect(() => bottom.current?.scrollIntoView?.({ block: "end" }), [state.events.length, state.live]);
 
   const send = async () => {
-    const t = text.trim();
-    if (!t) return;
+    const message = text.trim();
+    if (!message) return;
     setText("");
     setError(null);
     try {
-      await agentClient.send(chatId, t);
+      await agentClient.send(chatId, message);
     } catch (e) {
       setError((e as Error).message);
-      setText(t);
+      setText(message);
     }
   };
   const guard = (p: Promise<void>) => p.catch((e: Error) => setError(e.message));
@@ -133,7 +135,7 @@ export function ChatView({ slug, chatId }: { slug: string; chatId: string }) {
         }}
       >
         <textarea
-          aria-label="Message"
+          aria-label={t("xrpcode.agent.message", "Message")}
           className="max-h-40 flex-1 resize-none bg-transparent px-2 py-1.5 text-fg outline-none placeholder:text-muted"
           rows={2}
           value={text}
@@ -148,12 +150,12 @@ export function ChatView({ slug, chatId }: { slug: string; chatId: string }) {
         {state.running ? (
           <button type="button" className="btn btn-secondary h-9 shrink-0 rounded-full" onClick={() => guard(agentClient.interrupt(chatId))}>
             <Square size={14} aria-hidden="true" />
-            Stop
+            {t("xrpcode.agent.stop", "Stop")}
           </button>
         ) : (
           <button className="btn btn-primary h-9 shrink-0 rounded-full" disabled={!text.trim()}>
             <ArrowUp size={16} aria-hidden="true" />
-            Send
+            {t("xrpcode.agent.send", "Send")}
           </button>
         )}
       </form>
@@ -162,6 +164,7 @@ export function ChatView({ slug, chatId }: { slug: string; chatId: string }) {
 }
 
 function EventCard({ slug, e, resolved, onResolve }: { slug: string; e: AgentEvent; resolved: Record<string, string>; onResolve(id: string, d: ApprovalDecision): void }) {
+  const { t } = useTranslation();
   switch (e.type) {
     case "user":
       return <div className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-brand-soft px-4 py-2.5 text-fg">{e.text}</div>;
@@ -208,18 +211,18 @@ function EventCard({ slug, e, resolved, onResolve }: { slug: string; e: AgentEve
           {done ? (
             <div className="flex items-center gap-1.5 text-sm text-muted">
               <Check size={14} aria-hidden="true" />
-              {done === "decline" ? "Declined" : "Allowed"}
+              {done === "decline" ? t("xrpcode.agent.declined", "Declined") : t("xrpcode.agent.allowed", "Allowed")}
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
               <button className="btn btn-primary btn-sm" onClick={() => onResolve(e.requestId, "accept")}>
-                Allow
+                {t("xrpcode.agent.allow", "Allow")}
               </button>
               <button className="btn btn-secondary btn-sm" onClick={() => onResolve(e.requestId, "accept_for_chat")}>
-                Allow for this chat
+                {t("xrpcode.agent.allowChat", "Allow for this chat")}
               </button>
               <button className="btn btn-ghost btn-sm" onClick={() => onResolve(e.requestId, "decline")}>
-                Decline
+                {t("xrpcode.agent.decline", "Decline")}
               </button>
             </div>
           )}
@@ -227,9 +230,9 @@ function EventCard({ slug, e, resolved, onResolve }: { slug: string; e: AgentEve
       );
     }
     case "turn_end":
-      return e.reason === "error" ? <div role="alert" className="banner banner-danger">{e.error ?? "The turn failed."}</div> : e.reason === "interrupted" ? <div className="text-sm text-muted">Stopped.</div> : null;
+      return e.reason === "error" ? <div role="alert" className="banner banner-danger">{e.error ?? t("xrpcode.agent.turnFailed", "The turn failed.")}</div> : e.reason === "interrupted" ? <div className="text-sm text-muted">{t("xrpcode.agent.stopped", "Stopped.")}</div> : null;
     case "status":
-      return e.ready ? null : <div className="text-sm text-muted">{e.message ?? `${e.provider} is not ready`}</div>;
+      return e.ready ? null : <div className="text-sm text-muted">{e.message ?? t("xrpcode.agent.notReady", "{{provider}} is not ready", { provider: e.provider })}</div>;
     default:
       return null;
   }

@@ -1,4 +1,5 @@
 // Lays a layout's widgets out on a CSS grid with square cells, scaled to the available area.
+import { useTranslation } from "@/site/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Maximize } from "lucide-react";
 import { isMobileDevice } from "./device";
@@ -36,6 +37,7 @@ export function PanelCanvas({
   disabled?: boolean;
   onFullScreen?: () => void;
 }) {
+  const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [cols, rows] = layout.grid;
@@ -65,10 +67,10 @@ export function PanelCanvas({
       {tooSmall ? (
         onFullScreen ? (
           <button type="button" className="btn btn-primary" onClick={onFullScreen}>
-            <Maximize size={16} /> Full screen
+            <Maximize size={16} /> {t("xrpcode.control.fullScreen", "Full screen")}
           </button>
         ) : (
-          <p className="text-muted text-sm">Enlarge the window or rotate your phone</p>
+          <p className="text-muted text-sm">{t("xrpcode.control.enlarge", "Enlarge the window or rotate your phone")}</p>
         )
       ) : (
         <div

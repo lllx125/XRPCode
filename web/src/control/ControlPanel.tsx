@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Gamepad2, Keyboard, Maximize, Minimize, MoreVertical, PanelTop, X } from "lucide-react";
 import { RobotError, utf8Decode, utf8Encode } from "@xrpcode/core";
+import { useTranslation } from "@/site/i18n";
 import { useImmersive } from "@/site/immersive";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { useControl } from "./ControlBridge";
@@ -47,6 +48,7 @@ function viewFromText(text: string): View {
 }
 
 export function ControlPanel({ robot }: { robot: CurrentRobot }) {
+  const { t } = useTranslation();
   const { session, robotId, slug } = robot;
   const control = useControl();
   const { immersive, showNavigation } = useImmersive();
@@ -63,6 +65,9 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
   // Full screen (issues #78/#76): only the canvas and an Exit button; a CSS overlay plus the
   // browser Fullscreen API where available (iOS Safari only gets the overlay).
   const [fullScreen, setFullScreen] = useState(false);
+
+  const tRef = useRef(t);
+  tRef.current = t;
 
   // Read the panel file once per mount / Reload layout (minimal robot rule).
   useEffect(() => {
@@ -90,7 +95,8 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
       } catch (e) {
         if (cancelled) return;
         if (e instanceof RobotError && e.code === "not_found") setView(defaultView());
-        else setView({ kind: "error", error: "Could not read /control_panel.json: " + (e as Error).message });
+        // Translated through a ref: a language change must not re-read the file (minimal robot rule).
+        else setView({ kind: "error", error: tRef.current("xrpcode.control.readFailed", "Could not read /control_panel.json: {{message}}", { message: (e as Error).message }) });
       }
     })();
     return () => {
@@ -161,12 +167,12 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
   const createFromDefault = async () => {
     setMenuOpen(false);
     if (!session) return;
-    if (view.kind !== "loading" && "source" in view && view.source === "file" && !window.confirm("Replace the existing /control_panel.json with the default panel?")) return;
+    if (view.kind !== "loading" && "source" in view && view.source === "file" && !window.confirm(t("xrpcode.control.replaceConfirm", "Replace the existing /control_panel.json with the default panel?"))) return;
     try {
       await session.writeFile(PANEL_PATH, utf8Encode(JSON.stringify(DEFAULT_LAYOUT, null, 2) + "\n"));
       edit();
     } catch (e) {
-      setNotice("Could not write the panel file: " + (e as Error).message);
+      setNotice(t("xrpcode.control.writeFailed", "Could not write the panel file: {{message}}", { message: (e as Error).message }));
     }
   };
 
@@ -190,8 +196,8 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
         // The only control left in full screen; top center, clear of the default layout's widgets.
         <button
           type="button"
-          aria-label="Exit full screen"
-          title="Exit full screen"
+          aria-label={t("xrpcode.control.exitFullScreen", "Exit full screen")}
+          title={t("xrpcode.control.exitFullScreen", "Exit full screen")}
           className="icon-btn absolute top-2 left-1/2 -translate-x-1/2 z-10 border border-line bg-surface/90 shadow-pop"
           onClick={leaveFullScreen}
         >
@@ -202,15 +208,15 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
       {/* Immersive (landscape phone, no site bars): compact header with "Show navigation". */}
       <header className={"flex flex-wrap items-center gap-x-3 gap-y-1 px-3 border-b border-line bg-surface/80 backdrop-blur text-sm " + (immersive ? "py-1" : "py-2")}>
         {immersive ? (
-          <button type="button" aria-label="Show navigation" title="Show navigation" className="icon-btn border border-line bg-surface" onClick={showNavigation}>
+          <button type="button" aria-label={t("xrpcode.control.showNavigation", "Show navigation")} title={t("xrpcode.control.showNavigation", "Show navigation")} className="icon-btn border border-line bg-surface" onClick={showNavigation}>
             <PanelTop size={16} />
           </button>
         ) : (
-          <h1 className="font-semibold tracking-tight truncate">{view.kind === "layout" && view.layout.title ? view.layout.title : "Control"}</h1>
+          <h1 className="font-semibold tracking-tight truncate">{view.kind === "layout" && view.layout.title ? view.layout.title : t("xrpcode.control.title", "Control")}</h1>
         )}
         <span className={"chip " + (control.listening ? "chip-success" : "")}>
           <span aria-hidden className={"dot " + (control.listening ? "dot-success" : "")} />
-          {control.listening ? "Robot is listening" : "Run a program that uses the gamepad"}
+          {control.listening ? t("xrpcode.control.listening", "Robot is listening") : t("xrpcode.control.notListening", "Run a program that uses the gamepad")}
         </span>
         {control.gamepadName && (
           <span className="chip chip-brand truncate" title={control.gamepadName}>
@@ -218,23 +224,23 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
           </span>
         )}
         <div className="ml-auto flex items-center gap-2 relative">
-          <button type="button" aria-label="Full screen" title="Full screen" className="btn btn-primary btn-sm" onClick={enterFullScreen}>
+          <button type="button" aria-label={t("xrpcode.control.fullScreen", "Full screen")} title={t("xrpcode.control.fullScreen", "Full screen")} className="btn btn-primary btn-sm" onClick={enterFullScreen}>
             <Maximize size={14} />
-            <span className="hidden sm:inline">Full screen</span>
+            <span className="hidden sm:inline">{t("xrpcode.control.fullScreen", "Full screen")}</span>
           </button>
-          <button type="button" aria-label="Keyboard" aria-pressed={legend} className="icon-btn border border-line bg-surface" onClick={() => setLegend((v) => !v)}>
+          <button type="button" aria-label={t("xrpcode.control.keyboard", "Keyboard")} aria-pressed={legend} className="icon-btn border border-line bg-surface" onClick={() => setLegend((v) => !v)}>
             <Keyboard size={16} />
           </button>
-          <button type="button" aria-label="Menu" className="icon-btn border border-line bg-surface" onClick={() => setMenuOpen((v) => !v)}>
+          <button type="button" aria-label={t("xrpcode.control.menu", "Menu")} className="icon-btn border border-line bg-surface" onClick={() => setMenuOpen((v) => !v)}>
             <MoreVertical size={16} />
           </button>
           {menuOpen && (
             <div role="menu" className="card absolute right-0 top-full mt-1 z-10 w-60 overflow-hidden p-1 shadow-pop text-left">
-              <MenuItem disabled={!connected || busy} onClick={() => { setMenuOpen(false); setReloadTick((n) => n + 1); }}>Reload layout</MenuItem>
-              <MenuItem onClick={() => { setMenuOpen(false); edit(); }}>Edit layout</MenuItem>
-              <MenuItem disabled={!connected || busy} onClick={() => void createFromDefault()}>Create from default</MenuItem>
+              <MenuItem disabled={!connected || busy} onClick={() => { setMenuOpen(false); setReloadTick((n) => n + 1); }}>{t("xrpcode.control.reloadLayout", "Reload layout")}</MenuItem>
+              <MenuItem onClick={() => { setMenuOpen(false); edit(); }}>{t("xrpcode.control.editLayout", "Edit layout")}</MenuItem>
+              <MenuItem disabled={!connected || busy} onClick={() => void createFromDefault()}>{t("xrpcode.control.createFromDefault", "Create from default")}</MenuItem>
               <MenuItem onClick={() => changePref(pref === "gamepad" ? "none" : "gamepad")}>
-                Default panel: {pref === "gamepad" ? "gamepad (click for none)" : "none (click for gamepad)"}
+                {pref === "gamepad" ? t("xrpcode.control.defaultGamepad", "Default panel: gamepad (click for none)") : t("xrpcode.control.defaultNone", "Default panel: none (click for gamepad)")}
               </MenuItem>
             </div>
           )}
@@ -242,7 +248,7 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
       </header>
 
       {legend && (
-        <div className="px-3 py-1.5 text-xs text-muted border-b border-line flex flex-wrap gap-x-3 gap-y-1" aria-label="Keyboard legend">
+        <div className="px-3 py-1.5 text-xs text-muted border-b border-line flex flex-wrap gap-x-3 gap-y-1" aria-label={t("xrpcode.control.keyboardLegend", "Keyboard legend")}>
           {describeKeys(keyMap).map((s) => <span key={s} className="kbd">{s}</span>)}
         </div>
       )}
@@ -250,25 +256,25 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
       {view.kind === "layout" && view.warnings.length > 0 && !bannerDismissed && (
         <div role="status" className="banner banner-warning flex items-start gap-2">
           <ul className="flex-1 list-disc pl-4">{view.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
-          <button type="button" aria-label="Dismiss warnings" onClick={() => setBannerDismissed(true)}><X size={14} /></button>
+          <button type="button" aria-label={t("xrpcode.control.dismissWarnings", "Dismiss warnings")} onClick={() => setBannerDismissed(true)}><X size={14} /></button>
         </div>
       )}
 
       <ProgramBar session={session} robotId={robotId} />
-      {!connected && <p className="px-3 py-1 text-sm text-muted">Connect to control the robot</p>}
+      {!connected && <p className="px-3 py-1 text-sm text-muted">{t("xrpcode.control.connectToControl", "Connect to control the robot")}</p>}
       </>)}
 
       {view.kind === "layout" && <PanelCanvas layout={view.layout} state={state} values={values} disabled={!connected} onFullScreen={fullScreen ? undefined : enterFullScreen} />}
       {view.kind === "empty" && (
         <div className="flex-1 flex flex-col items-center justify-center gap-2 text-muted">
-          <p>This robot has no control panel.</p>
-          <button type="button" className="btn btn-secondary" disabled={!connected || busy} onClick={() => void createFromDefault()}>Create one</button>
+          <p>{t("xrpcode.control.noPanel", "This robot has no control panel.")}</p>
+          <button type="button" className="btn btn-secondary" disabled={!connected || busy} onClick={() => void createFromDefault()}>{t("xrpcode.control.createOne", "Create one")}</button>
         </div>
       )}
       {view.kind === "error" && (
         <div className="flex-1 flex flex-col items-center justify-center gap-2 p-4 text-center">
           <p role="alert" className="text-danger">{view.error}</p>
-          <button type="button" className="btn btn-primary" onClick={edit}>Edit layout</button>
+          <button type="button" className="btn btn-primary" onClick={edit}>{t("xrpcode.control.editLayout", "Edit layout")}</button>
         </div>
       )}
     </div>

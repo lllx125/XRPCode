@@ -96,7 +96,6 @@ export function UpdatePrompt(props: UpdatePromptProps = {}) {
     if (!connected || !session || !robotId || alreadyChecked(robotId)) return;
     markChecked(robotId);
     void run(session, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected, session, robotId]);
 
   // `openUpdatePrompt(robotId, reason)`.
@@ -108,7 +107,6 @@ export function UpdatePrompt(props: UpdatePromptProps = {}) {
     };
     opener.addEventListener("open", onOpen);
     return () => opener.removeEventListener("open", onOpen);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (view === "closed" || !check || !session) return null;

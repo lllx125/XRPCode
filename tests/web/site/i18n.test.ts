@@ -22,6 +22,14 @@ function leafKeys(obj: Record<string, unknown>, prefix = ""): string[] {
   );
 }
 
+/** Dotted path -> leaf string. */
+function leaves(obj: Record<string, unknown>): Record<string, string> {
+  return Object.fromEntries(leafKeys(obj).map((k) => [k, k.split(".").reduce<unknown>((o, p) => (o as Record<string, unknown>)[p], obj) as string]));
+}
+
+/** Words that are the same in English and Spanish (brand and technical names). */
+const SAME_WORDS = /USB|Wi-Fi|Bluetooth|XRPLib|XRPCode|xrpVibe|Python|Blockly|Control|Robot|Chat|Codex|Claude|ChatGPT|OpenAI|Anthropic|API|SSID|GHz|ZIP/g;
+
 describe("i18n", () => {
   it("our keys never overlap XRPWeb's (all under the top-level key `xrpcode`)", () => {
     expect(Object.keys(en)).toEqual(["xrpcode"]);
@@ -35,6 +43,18 @@ describe("i18n", () => {
   it("every key in en/xrpcode.json exists in es/xrpcode.json", () => {
     const spanish = new Set(leafKeys(es));
     expect(leafKeys(en).filter((k) => !spanish.has(k))).toEqual([]);
+  });
+
+  it("no es value is an untranslated English copy (brand and technical names excepted)", () => {
+    const enLeaves = leaves(en);
+    const esLeaves = leaves(es);
+    const copies = Object.keys(enLeaves).filter((k) => {
+      if (esLeaves[k] !== enLeaves[k]) return false;
+      // Nothing to translate once placeholders, brand words and punctuation are removed.
+      const rest = enLeaves[k].replace(/\{\{[^}]*\}\}/g, "").replace(SAME_WORDS, "");
+      return /\p{L}/u.test(rest);
+    });
+    expect(copies).toEqual([]);
   });
 
   it("changeLanguage('es') translates XRPWeb keys and updates <html lang>", async () => {

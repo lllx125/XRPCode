@@ -2,10 +2,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Play, Square } from "lucide-react";
 import { utf8Decode, type RobotSession } from "@xrpcode/core";
+import { useTranslation } from "@/site/i18n";
 
 const storageKey = (robotId: string | null) => "xrpcode.control.program." + (robotId ?? "");
 
 export function ProgramBar({ session, robotId }: { session: RobotSession | null; robotId: string | null }) {
+  const { t } = useTranslation();
   const [files, setFiles] = useState<string[]>([]);
   const [selected, setSelected] = useState<string>(() => {
     try {
@@ -63,29 +65,29 @@ export function ProgramBar({ session, robotId }: { session: RobotSession | null;
     <div className="border-b border-line bg-surface/60 px-3 py-2 text-sm">
       <div className="flex items-center gap-2">
         <select
-          aria-label="Program"
+          aria-label={t("xrpcode.control.program", "Program")}
           className="input min-w-0 flex-1"
           disabled={disabled || running}
           value={selected}
           onChange={(e) => choose(e.target.value)}
         >
-          <option value="">Select a program</option>
+          <option value="">{t("xrpcode.control.selectProgram", "Select a program")}</option>
           {/* keep a remembered program selectable before the list loads */}
           {selected && !files.includes(selected) && <option value={selected}>{selected}</option>}
           {files.map((f) => (
             <option key={f} value={f}>{f}</option>
           ))}
         </select>
-        <button type="button" aria-label="Refresh programs" className="icon-btn border border-line bg-surface" disabled={disabled || running} onClick={() => void refresh()}>
+        <button type="button" aria-label={t("xrpcode.control.refreshPrograms", "Refresh programs")} className="icon-btn border border-line bg-surface" disabled={disabled || running} onClick={() => void refresh()}>
           <RefreshCw size={16} />
         </button>
         {running ? (
           <button type="button" className="btn btn-danger" onClick={() => void session?.stop()}>
-            <Square size={14} /> Stop
+            <Square size={14} /> {t("xrpcode.control.stop", "Stop")}
           </button>
         ) : (
           <button type="button" className="btn btn-primary" disabled={disabled || !selected} onClick={() => void run()}>
-            <Play size={14} /> Run
+            <Play size={14} /> {t("xrpcode.control.run", "Run")}
           </button>
         )}
       </div>

@@ -24,7 +24,10 @@ import { fileSourceFor, baseName } from "./file-source";
 import { FileTree } from "./FileTree";
 import { runFile, saveTab, type PanelContext, type RunUi } from "./run";
 import { Splitter, useStoredSize } from "./Splitter";
-import { ensureConsoleSubscription, languageForPath, useCodingStore } from "./store";
+import { ensureConsoleSubscription, languageForPath, useCodingStore, type Tab } from "./store";
+
+/** Stable empty list, so effects that depend on `tabs` do not re-run on every render. */
+const NO_TABS: Tab[] = [];
 import { workspaceClient } from "./workspace-client";
 
 // The editors are heavy (Monaco, Blockly): load them only when a tab needs them.
@@ -95,7 +98,7 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
 
   const slice = useCodingStore((s) => s.robots[robotKey]);
   const fontSize = useCodingStore((s) => s.fontSize);
-  const tabs = slice?.tabs ?? [];
+  const tabs = slice?.tabs ?? NO_TABS;
   const activePath = slice?.activePath ?? null;
   const active = tabs.find((x) => x.path === activePath) ?? null;
   const store = useCodingStore.getState;

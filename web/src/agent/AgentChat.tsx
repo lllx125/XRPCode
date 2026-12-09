@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import type { AgentProviderId, Chat, ProviderInfo } from "@xrpcode/core";
 import type { CurrentRobot } from "@/site/RobotContext";
+import { useTranslation } from "@/site/i18n";
 import { agentClient } from "./agent-client";
 import { readLastChat, writeLastChat } from "./last-chat";
 import { ChatView } from "./ChatView";
@@ -10,6 +11,7 @@ import { ProviderSetup } from "./ProviderSetup";
 import { TerminalSetup } from "./TerminalSetup";
 
 export function AgentChat({ robot }: { robot: CurrentRobot }) {
+  const { t } = useTranslation();
   const robotId = robot.robotId;
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [provider, setProvider] = useState<AgentProviderId>("codex");
@@ -62,31 +64,31 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
     }
   };
 
-  if (!robotId) return <p className="p-6 text-muted">Select a robot to chat with the agent.</p>;
+  if (!robotId) return <p className="p-6 text-muted">{t("xrpcode.agent.selectRobot", "Select a robot to chat with the agent.")}</p>;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg">
       {/* Toolbar: provider, new chat, chat picker, delete */}
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2.5">
-        <select aria-label="Provider" className="input w-auto" value={provider} onChange={(e) => setProvider(e.target.value as AgentProviderId)}>
+        <select aria-label={t("xrpcode.agent.provider", "Provider")} className="input w-auto" value={provider} onChange={(e) => setProvider(e.target.value as AgentProviderId)}>
           <option value="codex">Codex</option>
           <option value="claude">Claude</option>
         </select>
         <button className="btn btn-primary btn-sm" disabled={!ready} onClick={create}>
-          New chat
+          {t("xrpcode.agent.newChat", "New chat")}
         </button>
         {chats.length > 0 && (
-          <select aria-label="Chat" className="input w-auto max-w-[16rem]" value={chatId ?? ""} onChange={(e) => setChatId(e.target.value || null)}>
+          <select aria-label={t("xrpcode.agent.chat", "Chat")} className="input w-auto max-w-[16rem]" value={chatId ?? ""} onChange={(e) => setChatId(e.target.value || null)}>
             {chats.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.title || "New chat"}
+                {c.title || t("xrpcode.agent.newChat", "New chat")}
               </option>
             ))}
           </select>
         )}
         {chatId && (
           <button className="btn btn-ghost btn-sm" onClick={() => remove(chatId)}>
-            Delete chat
+            {t("xrpcode.agent.deleteChat", "Delete chat")}
           </button>
         )}
       </div>
@@ -101,7 +103,7 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
             <div aria-hidden="true" className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-brand to-brand-2 text-brand-fg">
               <Sparkles size={22} />
             </div>
-            <p className="text-muted">Start a new chat to ask the agent to write code or drive the robot.</p>
+            <p className="text-muted">{t("xrpcode.agent.startHint", "Start a new chat to ask the agent to write code or drive the robot.")}</p>
           </div>
         )}
       </div>
