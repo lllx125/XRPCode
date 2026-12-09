@@ -197,6 +197,9 @@ Tests: `tests/web/site/*.test.ts(x)`.
 - Languages: `en`, `es` (XRPWeb's). The choice is stored by the detector in `localStorage["i18nextLng"]` (detector default, as XRPWeb).
 - `export default i18n` and re-exports `useTranslation`. Coding Panel's vendored Blockly files import this module (alias rewrite `@/utils/i18n` → `@/site/i18n`).
 - New user-visible strings in any module go into `xrpcode.json` in both languages (Spanish may be machine-translated first; a missing key falls back to English).
+  - Keys are grouped per module: `xrpcode.connection.*` (`web/src/connection/`), `xrpcode.control.*` (`web/src/control/`), `xrpcode.agent.*` (`web/src/agent/`), `xrpcode.coding.*`, `xrpcode.twin.*`, `xrpcode.setup.*` (`web/src/robot-setup/`); site-wide keys (`nav`, `topbar`, `state`, `transport`, `home`, `robot`, `byline`) stay at the top level. Components call `t("xrpcode.<module>.<key>", "<English default>")` so a missing key still shows English. Interpolation uses `{{name}}`.
+  - Every key exists in both `en` and `es`; the Spanish value is a real translation (not an English copy), except brand and technical names that are the same in both languages (`USB`, `Wi-Fi`, `Bluetooth`, `XRPLib`, `Python`, `Blockly`, `Control`). A test checks that both files have the same key set (`tests/web/site/i18n.test.ts`).
+  - Not translated: robot output, file names, error text coming from the robot or the operating system, and developer-only logs.
 
 ### web/src/site/theme.tsx
 
@@ -269,4 +272,4 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 
 ### tests/web/site/i18n.test.ts
 
-- XRPWeb keys and `xrpcode.json` keys do not overlap; every key in `en/xrpcode.json` exists in `es/xrpcode.json`; `changeLanguage("es")` makes `t("newFile")` return the Spanish text and updates `<html lang>`; an unknown key in `es` falls back to English.
+- XRPWeb keys and `xrpcode.json` keys do not overlap; `en/xrpcode.json` and `es/xrpcode.json` have the same key set; no `es` value equals its `en` value unless the value is in the brand/technical allow-list or has no letters after removing `{{…}}` placeholders, brand words and punctuation; `changeLanguage("es")` makes `t("newFile")` return the Spanish text and updates `<html lang>`; an unknown key in `es` falls back to English.

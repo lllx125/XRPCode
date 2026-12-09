@@ -11,6 +11,7 @@ export default tseslint.config(
       "**/build/**",
       "**/dist/**",
       "**/.react-router/**",
+      "**/.vercel/**",
       "**/.source/**",
       "web/public/**",
       "web/src/vendor/**",

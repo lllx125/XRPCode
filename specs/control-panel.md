@@ -37,7 +37,7 @@ Tests: `tests/web/control/*.test.ts(x)`.
 
 ## Implementations
 
-UI strings are plain English for now (not yet in the i18n files).
+UI strings follow Site's i18n rule (`specs/site.md` → `web/src/site/i18n.ts`): keys under `xrpcode.control.*`.
 
 ### web/src/control/inputs.ts
 
