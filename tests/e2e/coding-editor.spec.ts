@@ -1,17 +1,83 @@
-// Browser smoke test for the Coding panel (specs/coding-panel.md -> Tests). Needs a running
-// site (`pnpm --filter web dev`, base URL in E2E_BASE_URL) and Playwright; it is not part of
-// the vitest projects. Without a robot, only the panel shell is checked.
-import { expect, test } from "@playwright/test";
+// Browser test for the Coding panel (specs/coding-panel.md -> tests/e2e/coding-editor.spec.ts).
+// Runs against the production build (see playwright.config.ts) with the connection mocked by a
+// fake Web Serial port wired to `FakeRobot` (tests/e2e/fake-serial.ts, bundled with esbuild and
+// injected before the page loads). Proves Monaco/Pyright and Blockly work in our Vite build.
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test, type Page } from "@playwright/test";
+import { build } from "esbuild";
 
-const base = process.env.E2E_BASE_URL ?? "http://localhost:5173";
+const here = path.dirname(fileURLToPath(import.meta.url));
+// FakeRobot id "0000000000000000" -> short id 00000 -> slug `xrp-00000`.
+const CODE_URL = "/robot/xrp-00000/code";
+
+let fakeSerialScript = "";
+test.beforeAll(async () => {
+  const out = await build({
+    entryPoints: [path.join(here, "fake-serial.ts")],
+    bundle: true,
+    write: false,
+    format: "iife",
+    platform: "browser",
+  });
+  fakeSerialScript = out.outputFiles[0].text;
+});
+
+/** Opens the code page with the fake robot attached (a granted USB port). */
+async function openCodePage(page: Page) {
+  await page.addInitScript({ content: fakeSerialScript });
+  await page.goto(CODE_URL);
+  // Connect > Search USB: the fake `requestPort` hands out the fake robot's port.
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Search USB" }).click();
+  // The fake robot has no XRPLib, so the site offers an update; dismiss that dialog.
+  await page.getByRole("button", { name: "Later" }).click({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "File", exact: true })).toBeVisible({ timeout: 30_000 });
+}
+
+/** File > New File, then creates `name` of the given type (Python or Blockly). */
+async function createFile(page: Page, name: string, type: "python" | "blocks") {
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "New File" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox").first().fill(name);
+  await dialog.getByRole("combobox").first().selectOption(type);
+  await dialog.getByRole("button", { name: "Create" }).click();
+}
 
 test("the code page shows the connect hint without a robot", async ({ page }) => {
-  await page.goto(`${base}/xrp-1/code`);
+  await page.goto(CODE_URL);
   await expect(page.getByText("Connect to see the robot's files.")).toBeVisible();
 });
 
 test("phones get a pointer to the Control page", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto(`${base}/xrp-1/code`);
+  await page.goto(CODE_URL);
   await expect(page.getByRole("link", { name: "Open Control" })).toBeVisible();
+});
+
+test("Python tab: Pyright completes XRPLib and flags a type error", async ({ page }) => {
+  await openCodePage(page);
+  await createFile(page, "e2e", "python");
+
+  const editor = page.locator(".monaco-editor").first();
+  await expect(editor).toBeVisible({ timeout: 60_000 });
+  await editor.click();
+  await page.keyboard.type("from XRPLib.differential_drive import DifferentialDrive\nDifferentialDrive.");
+  // Pyright needs a while to load the stdlib / XRPLib stubs; ask for completions until it answers.
+  await expect(async () => {
+    await page.keyboard.press("Control+Space");
+    await expect(page.locator(".suggest-widget")).toContainText("get_default_differential_drive", { timeout: 3_000 });
+  }).toPass({ timeout: 75_000 });
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.type('\nx: int = "a"');
+  await expect(page.locator(".monaco-editor .squiggly-error").first()).toBeVisible({ timeout: 30_000 });
+});
+
+test("Blockly tab renders the toolbox with the Drive Train category", async ({ page }) => {
+  await openCodePage(page);
+  await createFile(page, "e2eblocks", "blocks");
+  // XRPWeb names the category "DriveTrain" (the spec writes "Drive Train").
+  await expect(page.locator(".blocklyToolboxCategory", { hasText: /Drive ?Train/ })).toBeVisible({ timeout: 60_000 });
 });

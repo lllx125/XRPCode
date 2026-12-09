@@ -412,9 +412,12 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 - Splitters: dragging the tree splitter by +100 px widens the tree by 100 px and stores the width; a stored width outside 160–600 is clamped; ArrowDown on the console splitter makes the console 16 px smaller (console splitter is above it).
 - File menu: New File creates `name.py` / `name.blocks` and opens it; Convert to Python writes the `.py` next to the `.blocks` file; Increase Font raises the store's font size by 1.
 
-### tests/e2e/coding-editor.spec.ts (Playwright against `pnpm build && pnpm preview`, no robot)
+### tests/e2e/coding-editor.spec.ts (Playwright; `tests/e2e/playwright.config.ts`, run with `pnpm test:e2e`, no robot)
 
-- Opening `/test-00000/code` in app-less browser mode with a mocked connection: creating a Python tab and typing `from XRPLib.differential_drive import DifferentialDrive` then `DifferentialDrive.` shows a Pyright completion list containing `get_default_differential_drive`; typing `x: int = "a"` shows a diagnostic. A Blockly tab renders the toolbox with the Drive Train category. (Proves the Monaco/Pyright and Blockly integration in our Vite build.)
+- Config: chromium only, 1280 × 800, `webServer` = `pnpm --filter ./web build && node tests/e2e/serve-static.mjs 4173` (`serve-static.mjs` serves `web/build/client` with the SPA fallback `__spa-fallback.html`, since `vite preview` does not serve deep links of the static build), `baseURL` `http://localhost:4173`.
+- Mocked connection: `tests/e2e/fake-serial.ts` is bundled with esbuild and injected before the page loads; it installs a fake `navigator.serial` whose port talks to Connection's `FakeRobot` (`tests/core/connection/fake-robot.ts`). The test connects through the normal browser flow (Connect → Search USB) and dismisses Robot setup's update prompt with **Later** (the fake robot reports older library/firmware).
+- Without a robot, `/robot/xrp-00000/code` shows "Connect to see the robot's files."; at 390 px width the "Open Control" link is shown.
+- Connected: creating a Python tab and typing `from XRPLib.differential_drive import DifferentialDrive` then `DifferentialDrive.` shows a Pyright completion list containing `get_default_differential_drive`; typing `x: int = "a"` shows a diagnostic. A Blockly tab renders the toolbox with the DriveTrain category (XRPWeb's name, "DriveTrain"). (Proves the Monaco/Pyright and Blockly integration in our Vite build.)
 
 ### tests/core/workspace/state.test.ts
 

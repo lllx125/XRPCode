@@ -18,3 +18,7 @@ web/build/
 web/public/robot-page/
 web/.react-router/
 .vercel/
+
+# Playwright output
+test-results/
+playwright-report/
