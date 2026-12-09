@@ -16,7 +16,11 @@ export function SiteHeader() {
         <Link to="/" className="flex items-center gap-2.5 text-lg">
           {/* Brand mark: the XRPCode icon next to the wordmark. */}
           <img src="/icon.svg" alt="" aria-hidden className="h-7 w-7" />
-          <span className="logo">XRPCode</span>
+          <span className="flex items-baseline gap-1.5">
+            <span className="logo">XRPCode</span>
+            {/* Byline (issue #79): smaller and muted next to the wordmark. */}
+            <span className="hidden text-xs font-medium text-muted sm:inline">{t("xrpcode.byline", "by Cornell Cup Robotics")}</span>
+          </span>
         </Link>
         <div className="flex items-center gap-1">
           {/* The app is already installed and running in app mode: no download link. */}

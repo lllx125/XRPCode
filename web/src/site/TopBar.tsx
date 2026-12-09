@@ -92,8 +92,10 @@ export function TopBar({
     <>
       <header className="app-header flex h-14 items-center justify-between gap-3 px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-3">
-          <Link to="/" className="logo shrink-0 text-lg" title={t("xrpcode.topbar.home")}>
-            XRPCode
+          <Link to="/" className="flex shrink-0 items-baseline gap-1.5 text-lg" title={t("xrpcode.topbar.home")}>
+            <span className="logo">XRPCode</span>
+            {/* Byline (issue #79); only on wide screens, the robot name and status need the room. */}
+            <span className="hidden text-xs font-medium text-muted lg:inline">{t("xrpcode.byline", "by Cornell Cup Robotics")}</span>
           </Link>
           <span aria-hidden className="hidden h-5 w-px shrink-0 bg-line sm:block" />
           <span className="min-w-12 truncate text-sm font-semibold">

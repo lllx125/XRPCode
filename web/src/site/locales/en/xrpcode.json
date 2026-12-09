@@ -155,6 +155,7 @@
       "stateLocalOnly": "Only in the folder",
       "stateRobotOnly": "Only on the robot",
       "stateUnknown": "Not compared"
-    }
+    },
+    "byline": "by Cornell Cup Robotics"
   }
 }
