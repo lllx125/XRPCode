@@ -145,7 +145,7 @@ export function TopBar({
           {showDownload && (
             <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the xrpVibe app")}>
               <Download size={16} aria-hidden />
-              {!narrow && <span>{t("xrpcode.download.get", "Get xrpVibe")}</span>}
+              {!narrow && <span>{t("xrpcode.download.link", "XRPVibe")}</span>}
             </Link>
           )}
           <CupLogoLink />

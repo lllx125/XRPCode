@@ -28,7 +28,7 @@ function leaves(obj: Record<string, unknown>): Record<string, string> {
 }
 
 /** Words that are the same in English and Spanish (brand and technical names). */
-const SAME_WORDS = /USB|Wi-Fi|Bluetooth|XRPLib|XRPCode|xrpVibe|Python|Blockly|Control|Robot|Chat|Codex|Claude|ChatGPT|OpenAI|Anthropic|API|SSID|GHz|ZIP/g;
+const SAME_WORDS = /USB|Wi-Fi|Bluetooth|XRPLib|XRPCode|xrpVibe|XRPVibe|Python|Blockly|Control|Robot|Chat|Codex|Claude|ChatGPT|OpenAI|Anthropic|API|SSID|GHz|ZIP/g;
 
 describe("i18n", () => {
   it("our keys never overlap XRPWeb's (all under the top-level key `xrpcode`)", () => {

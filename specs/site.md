@@ -46,7 +46,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 - `ConnectionProvider`, `useConnection()`, `useRobot(slug)` from Connection (`web/src/connection/react.tsx`); `formatSlug`, `RobotSummary`, `RobotSession`, `ConnectionState` from Connection (`@xrpcode/core`).
 - `<UpdatePrompt>` from Robot setup (`web/src/robot-setup/UpdatePrompt.tsx`).
 - Generator scripts run by `prepare.mjs`: `vendor-xrpweb.mjs` (Coding Panel), `prepare-docs.mjs` (Doc), `fetch-xrp-firmware.mjs` and `gen-firmware-manifests.mjs` (Robot setup), `gen-service-files.mjs` (XRP local).
-- `<AppGate>`, `<ConnectionPanel>`, `<ConnectionTab>`, `<ConnectPrompt>`, `<RobotCard>` from Connection.
+- `<ConnectionPanel>`, `<ConnectionTab>`, `<ConnectPrompt>`, `<RobotCard>` from Connection.
 - `<CodingPanel robot>` from Coding Panel (`web/src/coding/CodingPanel.tsx`).
 - `<ControlPanel robot>` from Control Panel (`web/src/control/ControlPanel.tsx`).
 - `<DigitalTwin robot>` and `<TwinThumbnailProvider>` from Digital Twin (`web/src/twin/`).
@@ -136,9 +136,9 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 ### web/src/app/routes/home.tsx
 
-- Renders the site header and `<AppGate><ConnectionPanel /></AppGate>`.
+- Renders the site header and `<ConnectionPanel />`. There is no app gate or "Use the xrpVibe app" link on the page (issue #81): the header's **XRPVibe** link is the only way to the Download page.
 - `CupLogoLink` (issue #80): an `icon-btn` `<a href="https://cornellcuprobotics.com" target="_blank" rel="noopener noreferrer">` with `aria-label`/`title` `t("xrpcode.cupHome")` ("Cornell Cup Robotics home page"), drawing the club's single-color logo (paths from `https://cornellcuprobotics.com/logo.svg`, `viewBox="0 0 512 515"`, 18 px) as inline SVG with `fill="currentColor"`, colored `text-black dark:text-white` (black in light mode, white in dark mode). Shown in `SiteHeader` and `TopBar` right before the theme toggle.
-- `SiteHeader` (exported from `web/src/site/SiteHeader.tsx`, also used by the Download page): brand mark `<img src="/icon.svg">` (28 px) + "XRPCode" wordmark followed by a smaller muted byline `t("xrpcode.byline")` ("by Cornell Cup Robotics" / "por Cornell Cup Robotics"; `text-xs font-medium text-muted`, baseline-aligned, hidden below 640 px), all one link to `/` (issue #79); right side: **Agent sidebar** toggle (`Sparkles` icon, `aria-label="Agent sidebar"`, `aria-pressed` = open) when the `agentSidebar: {open: boolean; toggle(): void}` prop is given (the shell passes it in app mode on laptops, except on the Agent tab); **Download** link to `/download` (`Download` icon + "Download", label hidden below 640 px) hidden in app mode (`useConnection().mode === "app"`), **Docs** link to `/docs`, theme toggle.
+- `SiteHeader` (exported from `web/src/site/SiteHeader.tsx`, also used by the Download page): brand mark `<img src="/icon.svg">` (28 px) + "XRPCode" wordmark followed by a smaller muted byline `t("xrpcode.byline")` ("by Cornell Cup Robotics" / "por Cornell Cup Robotics"; `text-xs font-medium text-muted`, baseline-aligned, hidden below 640 px), all one link to `/` (issue #79); right side: **Agent sidebar** toggle (`Sparkles` icon, `aria-label="Agent sidebar"`, `aria-pressed` = open) when the `agentSidebar: {open: boolean; toggle(): void}` prop is given (the shell passes it in app mode on laptops, except on the Agent tab); **XRPVibe** link to `/download` (`Download` icon + "XRPVibe", label hidden below 640 px; title "Download the xrpVibe app"; issue #81) hidden in app mode (`useConnection().mode === "app"`), **Docs** link to `/docs`, theme toggle.
 
 ### web/src/app/routes/download.tsx - Download page
 
@@ -185,7 +185,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
   - Subpage links are `subpageHref(robot.slug, id)` (the robot-page bundle passes `basePath=""` for its hash routes).
   - Left: XRPCode logo (link to `/`; the same smaller byline "by Cornell Cup Robotics" as `SiteHeader` inside the link, shown from 1024 px up since the robot name and status chip need the room on smaller screens, issue #79), robot name and short id, a status chip: transport badge (USB / Wi-Fi / Bluetooth) and state (`connected`, `running`, `switching`, `disconnected`).
   - Center: one `<NavLink>` per entry of `SUBPAGES`, the current one highlighted (`isActive`). Entries with `needsApp` show a small lock icon outside app mode but stay clickable.
-  - Right: a **gamepad icon** while `useControl().listening` (XRPWeb shows the same indicator while a program reads the gamepad; tooltip = gamepad name or "Keyboard"); **Stop** button, visible while `session.running`; calls `session.stop()` (always reachable, whatever subpage is open); **Download** link to `/download` (`Download` icon; label "Get xrpVibe" hidden below 640 px; title "Download the xrpVibe app") when `showDownload` (prop, default `!appMode`; the robot-page bundle passes `false` since its links point to the robot); theme toggle. No Help or Settings buttons.
+  - Right: a **gamepad icon** while `useControl().listening` (XRPWeb shows the same indicator while a program reads the gamepad; tooltip = gamepad name or "Keyboard"); **Stop** button, visible while `session.running`; calls `session.stop()` (always reachable, whatever subpage is open); **XRPVibe** link to `/download` (`Download` icon; label "XRPVibe" hidden below 640 px; title "Download the xrpVibe app") when `showDownload` (prop, default `!appMode`; the robot-page bundle passes `false` since its links point to the robot); theme toggle. No Help or Settings buttons.
 - On a phone (`useMediaQuery(PHONE_QUERY)`: narrow portrait, or a landscape touch screen; issue #68) the subpage links move to a fixed bottom tab bar (icons + labels); the robot name and Stop stay in the top bar.
 - Subpages are switched with client navigation, so module state that lives in providers above the page (connections, Coding Panel's open editors, see Coding Panel) is kept.
 
@@ -261,7 +261,7 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 
 ### tests/web/site/topbar.test.tsx
 
-- The Download link to `/download` shows in browser mode and not in app mode; the current subpage link is highlighted; Stop is visible only while `session.running` and calls `stop()`; when `PHONE_QUERY` matches (mocked `matchMedia`) the bottom tab bar is used; the Agent entry shows the lock icon in browser mode; the gamepad icon shows only while `useControl().listening` (mocked); there is no Help or Settings button; the theme toggle with stored `system` and a light OS sets `dark`, a second click sets `light`.
+- The XRPVibe link to `/download` shows in browser mode and not in app mode; the current subpage link is highlighted; Stop is visible only while `session.running` and calls `stop()`; when `PHONE_QUERY` matches (mocked `matchMedia`) the bottom tab bar is used; the Agent entry shows the lock icon in browser mode; the gamepad icon shows only while `useControl().listening` (mocked); there is no Help or Settings button; the theme toggle with stored `system` and a light OS sets `dark`, a second click sets `light`.
 - The Cornell Cup Robotics logo link (`aria-label` "Cornell Cup Robotics home page") points to `https://cornellcuprobotics.com`, opens in a new tab and has `text-black dark:text-white`.
 
 ### tests/web/site/download.test.tsx

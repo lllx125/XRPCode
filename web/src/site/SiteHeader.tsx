@@ -28,7 +28,7 @@ export function SiteHeader() {
           {mode !== "app" && (
             <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the xrpVibe app")}>
               <Download size={16} aria-hidden />
-              <span className="hidden sm:inline">{t("xrpcode.download.link", "Download")}</span>
+              <span className="hidden sm:inline">{t("xrpcode.download.link", "XRPVibe")}</span>
             </Link>
           )}
           <Link to="/docs" className="nav-link">

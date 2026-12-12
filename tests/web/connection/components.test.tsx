@@ -28,7 +28,6 @@ vi.mock("@/connection/app-client", async (importOriginal) => ({
   waitForApp: vi.fn(async () => null),
 }));
 
-import { AppGate } from "@/components/connection/AppGate";
 import { AppUpdateBanner, DISMISS_KEY } from "@/components/connection/AppUpdateBanner";
 import { ConnectionPanel } from "@/components/connection/ConnectionPanel";
 import { ConnectionTab } from "@/components/connection/ConnectionTab";
@@ -80,44 +79,6 @@ const inRouter = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRo
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
-
-// -- AppGate ------------------------------------------------------------------
-
-describe("AppGate", () => {
-  const child = <div data-testid="child" />;
-
-  it("shows the gate in browser mode where the app can run", () => {
-    conn = base();
-    render(<AppGate>{child}</AppGate>);
-    expect(screen.queryByTestId("child")).toBeNull();
-    expect(screen.getByText("Continue without the app")).toBeTruthy();
-  });
-
-  it.each([
-    ["app mode", { mode: "app" }],
-    ["robot page mode", { mode: "robotPage", env: env({ onRobotPage: true, appSupported: false }) }],
-    ["an unsupported device", { env: env({ os: "ios", mobile: true, appSupported: false }) }],
-  ])("renders its children in %s", (_n, o) => {
-    conn = base(o);
-    render(<AppGate>{child}</AppGate>);
-    expect(screen.getByTestId("child")).toBeTruthy();
-  });
-
-  it("'Continue without the app' stores the skip flag and shows the children", () => {
-    conn = base();
-    render(<AppGate>{child}</AppGate>);
-    fireEvent.click(screen.getByText("Continue without the app"));
-    expect(screen.getByTestId("child")).toBeTruthy();
-    expect(localStorage.getItem("xrpcode.appGate")).toBe("skip");
-  });
-
-  it("renders children when the skip flag was stored before", () => {
-    localStorage.setItem("xrpcode.appGate", "skip");
-    conn = base();
-    render(<AppGate>{child}</AppGate>);
-    expect(screen.getByTestId("child")).toBeTruthy();
-  });
-});
 
 // -- ConnectionPanel ----------------------------------------------------------
 

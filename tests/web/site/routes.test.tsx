@@ -14,7 +14,6 @@ vi.mock("@/agent/AgentChat", async () => (await import("./mock-modules")).agentC
 vi.mock("@/robot-setup/UpdatePrompt", async () => (await import("./mock-modules")).updatePrompt);
 vi.mock("@/components/connection/ConnectPrompt", async () => (await import("./mock-modules")).connectPrompt);
 vi.mock("@/components/connection/ConnectionTab", async () => (await import("./mock-modules")).connectionTab);
-vi.mock("@/components/connection/AppGate", async () => (await import("./mock-modules")).appGate);
 vi.mock("@/components/connection/ConnectionPanel", async () => (await import("./mock-modules")).connectionPanel);
 vi.mock("@/components/connection/RobotCard", async () => (await import("./mock-modules")).robotCard);
 // i18n.ts imports XRPWeb's vendored locale files, which Coding Panel's script generates.

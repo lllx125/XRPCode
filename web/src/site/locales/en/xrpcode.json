@@ -211,21 +211,12 @@
       "running": "xrpVibe v{{version}} is running.",
       "phone": "xrpVibe runs on Windows and macOS laptops. On this phone you can still drive and run programs on your robot from the website.",
       "title": "Download the xrpVibe app",
-      "link": "Download",
-      "get": "Get xrpVibe"
+      "link": "XRPVibe"
     },
     "connection": {
       "download": "Download for {{platform}}",
       "allReleases": "All releases",
-      "useApp": "Use the xrpVibe app",
-      "gateTitle": "Get the most out of XRPCode",
-      "gateText": "The xrpVibe app connects to your robot over USB, Bluetooth and Wi-Fi and unlocks the agent.",
-      "launching": "Starting the app...",
       "launch": "Launch XRPCode",
-      "launchFailed": "App didn't start.",
-      "downloadShort": "Download it",
-      "localNetworkNote": "Chrome asks once for permission to talk to apps on your computer (local network access). Allow it so the website can find the app.",
-      "continueWithout": "Continue without the app",
       "connectRobot": "Connect to {{name}}",
       "searchUsb": "Search USB",
       "searchBluetooth": "Search Bluetooth",

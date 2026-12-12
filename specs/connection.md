@@ -47,7 +47,6 @@ Website (`web/src/connection/`):
 - `web/src/connection/app-client.ts` (`appRequest`, `appSocket`, `AppClient`, `AppRobotSession`)
 - `web/src/connection/manager.ts` (`BrowserConnectionManager`, `getBrowserClientId`)
 - `web/src/connection/react.tsx` (`ConnectionProvider`, hooks)
-- `web/src/components/connection/AppGate.tsx` (download / launch / skip)
 - `web/src/components/connection/ConnectionPanel.tsx` (home-page robot selection)
 - `web/src/components/connection/RobotCard.tsx` (one robot widget)
 - `web/src/components/connection/ConnectionTab.tsx` (Connection subpage content)
@@ -423,17 +422,6 @@ Browser-only connection management, used when the app is not available.
 - `ThumbnailContext: React.Context<(robotId: string) => string | null>`, default `() => null`. Provided by Digital Twin's `<TwinThumbnailProvider>` (mounted by Site); read by `RobotCard`.
 - After a full page reload in `browser` mode, the provider tries to reopen the last USB port / Bluetooth device of the robot in the URL without a chooser (`grantedXrpPorts`, `grantedXrpDevices`). If that fails, the robot page shows `<ConnectPrompt>`.
 
-### web/src/components/connection/AppGate.tsx
-
-- `<AppGate children>`: shown on `/` before the Connection Panel.
-  - If `mode` is `app` or `robotPage`, or `env.appSupported` is false, or `localStorage["xrpcode.appGate"] === "skip"`: render `children` directly.
-  - Otherwise show three actions:
-    - **Download for Windows / macOS**: a link to `/download/windows` or `/download/macos` by `env.os` (redirects owned by App shell), plus "All releases".
-    - **Launch XRPCode**: `launchApp()`, then `waitForApp()`. On success, switch to `app` mode; on timeout, show "App didn't start" with the download link.
-    - **Continue without the app**: sets the skip flag.
-  - A short note explains Chrome's one-time "local network access" prompt.
-  - A small "Use the xrpVibe app" link in the panel header clears the skip flag.
-
 ### web/src/components/connection/ConnectionPanel.tsx
 
 - `<ConnectionPanel>` on `/`: three rows in this order: **Wire (USB)**, **Bluetooth**, **Wi-Fi**.
@@ -703,7 +691,6 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 - `AppUpdateBanner`: nothing in browser mode or without `update`; with `update` shows the versions and a Download link to `update.url`, and closing hides it and keeps it hidden for that version (a newer version shows again); an app older than `MIN_APP_VERSION` gets the required banner with no close button.
 - `isOlderVersion`: `0.9.1 < 0.10.0`, `v1.2 == 1.2.0`, `1.0.0` not older than `1.0.0`; `probeApp` passes a well-formed `update` and turns a malformed one into `null`.
 
-- `AppGate`: renders children directly in app mode, robot-page mode, unsupported devices and when skipped. "Continue without the app" stores the skip flag.
 - `ConnectionPanel`: a robot available over USB and Bluetooth appears only in the USB row; an offline remembered robot appears greyed in its last row. In browser mode on iPhone, no Search buttons are shown, only the Wi-Fi field.
 - `ConnectionTab`: unavailable transports are disabled with a reason. In browser mode, the Wi-Fi button reads "Open robot page". Typing a valid new name and pressing Enter calls `setName` then `refreshInfo` once.
 - `WifiSetupDialog` (XRP local helpers mocked): an invalid name disables Save; while `setupWifi` is pending the progress view shows "Setting up Wi-Fi on the robot..." and the step reported through `onStep` ("Joining home"); a `wifi_failed` error with `status: -3` shows "Wrong password. (status -3)" (the real `wifiFailureReason` is kept in the mock).

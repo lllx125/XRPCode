@@ -211,21 +211,12 @@
       "running": "xrpVibe v{{version}} se está ejecutando.",
       "phone": "xrpVibe funciona en portátiles con Windows y macOS. En este teléfono aún puedes conducir tu robot y ejecutar programas desde el sitio web.",
       "title": "Descargar la app xrpVibe",
-      "link": "Descargar",
-      "get": "Obtener xrpVibe"
+      "link": "XRPVibe"
     },
     "connection": {
       "download": "Descargar para {{platform}}",
       "allReleases": "Todas las versiones",
-      "useApp": "Usar la app xrpVibe",
-      "gateTitle": "Aprovecha XRPCode al máximo",
-      "gateText": "La app xrpVibe se conecta a tu robot por USB, Bluetooth y Wi-Fi y desbloquea el agente.",
-      "launching": "Iniciando la app...",
       "launch": "Abrir XRPCode",
-      "launchFailed": "La app no se inició.",
-      "downloadShort": "Descárgala",
-      "localNetworkNote": "Chrome pide una vez permiso para comunicarse con apps de tu computadora (acceso a la red local). Permítelo para que el sitio web pueda encontrar la app.",
-      "continueWithout": "Continuar sin la app",
       "connectRobot": "Conectar con {{name}}",
       "searchUsb": "Buscar USB",
       "searchBluetooth": "Buscar Bluetooth",

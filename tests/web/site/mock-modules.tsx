@@ -21,7 +21,6 @@ export const thumbnailProvider = { TwinThumbnailProvider: passthrough };
 export const updatePrompt = { UpdatePrompt: () => null };
 export const connectPrompt = { ConnectPrompt: ({ slug }: { slug: string }) => <div>CONNECT-PROMPT {slug}</div> };
 export const connectionTab = { ConnectionTab: ({ robotId }: { robotId: string }) => <div>CONNECTION-TAB {robotId}</div> };
-export const appGate = { AppGate: ({ children }: { children?: ReactNode }) => <div>APP-GATE{children}</div> };
 export const connectionPanel = { ConnectionPanel: () => <div>CONNECTION-PANEL</div> };
 export const robotCard = {
   RobotCard: ({ summary, onClick }: { summary: { name: string | null; shortId: string | null }; onClick: () => void }) => (

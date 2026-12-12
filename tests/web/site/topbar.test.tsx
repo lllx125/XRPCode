@@ -51,13 +51,13 @@ beforeEach(() => {
 });
 
 describe("TopBar", () => {
-  it("links to the Download page in browser mode only", async () => {
+  it("links to the Download page (XRPVibe) in browser mode only", async () => {
     const { unmount } = renderBar(robot(false));
-    expect(await screen.findByRole("link", { name: /Get xrpVibe/ })).toHaveAttribute("href", "/download");
+    expect(await screen.findByRole("link", { name: /XRPVibe/ })).toHaveAttribute("href", "/download");
     unmount();
     renderBar(robot(false), "/robot/alice-0c85e/twin", true);
     await screen.findByRole("link", { name: "Robot" });
-    expect(screen.queryByRole("link", { name: /Get xrpVibe/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /XRPVibe/ })).toBeNull();
   });
 
   it("highlights the current subpage link", async () => {

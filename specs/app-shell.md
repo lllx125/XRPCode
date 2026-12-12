@@ -85,7 +85,7 @@ The local server accepts requests only from the XRPCode website (any local progr
   - **Origin check** for every path under `/api/`: `Origin` must be in `allowedOrigins`; otherwise `403` (also for WebSocket upgrades, which are then refused before the handshake). Requests without `Origin` are refused under `/api/`.
   - `/mcp` (Agent's MCP server) has no token (decision 2026-11-20): MCP clients are local programs, which are trusted (they could already reach the robot through the serial port). Browsers always send `Origin` on cross-origin requests, so **any** request to `/mcp` that carries an `Origin` header, even an allowed one, is refused with `403`; this keeps every web page, including the website, away from it. The Host check above still applies.
   - **CORS**: for allowed origins, responses carry `Access-Control-Allow-Origin: <origin>`, `Vary: Origin`, `Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS`, `Access-Control-Allow-Headers: Content-Type`. Preflights (`OPTIONS`) answer `204`.
-  - **Private / Local Network Access** (Chrome): if a preflight carries `Access-Control-Request-Private-Network: true`, answer with `Access-Control-Allow-Private-Network: true`. Chrome may additionally show its "local network access" permission prompt the first time; the website explains it (Connection's `AppGate`).
+  - **Private / Local Network Access** (Chrome): if a preflight carries `Access-Control-Request-Private-Network: true`, answer with `Access-Control-Allow-Private-Network: true`. Chrome may additionally show its "local network access" permission prompt the first time; the website does not explain it (the AppGate that did was removed in issue #81).
 
 ### app/src/server.ts
 
@@ -135,7 +135,7 @@ The Electron main process; there are no `BrowserWindow`s.
 
 ### Download links (`web/vercel.json` redirects)
 
-- `{ "source": "/download/windows", "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/xrpVibe-Setup.exe", "permanent": false }` and `{ "source": "/download/macos", "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/xrpVibe.dmg", "permanent": false }` (`302`; GitHub redirects to the newest release's asset). Before the first release, GitHub answers 404; the AppGate and the Download page also link to the releases page as a fallback ("All releases").
+- `{ "source": "/download/windows", "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/xrpVibe-Setup.exe", "permanent": false }` and `{ "source": "/download/macos", "destination": "https://github.com/lllx125/XRPCode/releases/latest/download/xrpVibe.dmg", "permanent": false }` (`302`; GitHub redirects to the newest release's asset). Before the first release, GitHub answers 404; the Download page also links to the releases page as a fallback ("All releases").
 - Any other `/download/<x>` reaches the SPA fallback → not-found.
 
 ## Tests
@@ -173,5 +173,5 @@ The Electron main process; there are no `BrowserWindow`s.
 
 ### Manual checks (before each release)
 
-- Fresh install on Windows 11 and macOS 14+: the website detects the app (Chrome, Edge, Safari); the Chrome local network prompt appears once; `xrpcode://open` starts the app from the AppGate's **Launch** button; Bluetooth works on macOS after the permission prompt; USB and Bluetooth robots appear in the Connection Panel.
-- Safari on macOS: confirm whether `https://xrpcode.cornellcuprobotics.com` may fetch `http://127.0.0.1:47823`. If Safari blocks it, record a `Bug` issue (the app is then unusable from Safari; the AppGate would direct Safari users to Chrome).
+- Fresh install on Windows 11 and macOS 14+: the website detects the app (Chrome, Edge, Safari); the Chrome local network prompt appears once; `xrpcode://open` starts the app; Bluetooth works on macOS after the permission prompt; USB and Bluetooth robots appear in the Connection Panel.
+- Safari on macOS: confirm whether `https://xrpcode.cornellcuprobotics.com` may fetch `http://127.0.0.1:47823`. If Safari blocks it, record a `Bug` issue (the app is then unusable from Safari; the Download page would direct Safari users to Chrome).
