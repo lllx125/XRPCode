@@ -21,6 +21,6 @@
   {"ref": "SW3", "id": "boot", "label": "Boot button", "kind": "button", "boards": ["xrp-2350", "xrp-beta"]},
   {"ref": "SW1", "id": "power_switch", "label": "Power switch", "kind": "power", "boards": ["xrp-2350", "xrp-beta"]},
   {"ref": "D4", "id": "rgb_led", "label": "RGB LED", "kind": "led", "boards": ["xrp-2350"]},
-  {"ref": "J1", "id": "power", "label": "Battery", "kind": "power", "boards": ["xrp-2350", "xrp-beta"]},
-  {"ref": "J2", "id": "usb", "label": "USB-C", "kind": "power", "boards": ["xrp-2350", "xrp-beta"]}
+  {"ref": "J1", "id": "power", "label": "Battery", "kind": "power", "face": "+z", "boards": ["xrp-2350", "xrp-beta"]},
+  {"ref": "J2", "id": "usb", "label": "USB-C", "kind": "power", "face": "+z", "boards": ["xrp-2350", "xrp-beta"]}
 ]

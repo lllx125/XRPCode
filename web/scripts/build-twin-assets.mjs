@@ -331,9 +331,13 @@ export async function buildTwinAssets(options = {}) {
       continue;
     }
 
+    // The light goes where the plug goes in: the top of the part by default, or the
+    // middle of its +z side for edge-facing jacks (USB-C, battery).
+    const face = entry.face ?? "top";
+    if (face !== "top" && face !== "+z") throw new Error(`Connector "${entry.id}": unknown face "${face}"`);
     const cx = (b.min[0] + b.max[0]) / 2;
-    const cy = b.max[1];
-    const cz = (b.min[2] + b.max[2]) / 2;
+    const cy = face === "+z" ? (b.min[1] + b.max[1]) / 2 : b.max[1];
+    const cz = face === "+z" ? b.max[2] : (b.min[2] + b.max[2]) / 2;
 
     const seen = new Set();
     const pins = [];
@@ -356,7 +360,7 @@ export async function buildTwinAssets(options = {}) {
       ...(entry.servoIndex !== undefined ? { servoIndex: entry.servoIndex } : {}),
       pins,
       position: [round01mm(cx), round01mm(cy), round01mm(cz)],
-      normal: [0, 1, 0],
+      normal: face === "+z" ? [0, 0, 1] : [0, 1, 0],
     });
   }
 

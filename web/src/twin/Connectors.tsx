@@ -19,19 +19,23 @@ const KIND_COLORS: Record<ConnectorKind, string> = {
 };
 export const kindColor = (k: ConnectorKind) => KIND_COLORS[k];
 
-/** Marker sizes in meters. Header pins sit 2.54 mm apart, so they get smaller lights. */
+/**
+ * Marker sizes in meters: `hit` is the radius of the invisible click target, `halo` the
+ * glow's diameter. Header pins sit 2.54 mm apart, so they get smaller lights.
+ */
 const SIZES = {
-  connector: { core: 0.0012, halo: 0.007 },
-  pin: { core: 0.00045, halo: 0.0024 },
+  connector: { hit: 0.0015, halo: 0.007 },
+  pin: { hit: 0.0009, halo: 0.0024 },
 };
-/** Gap between the connector's top surface and the light. */
-const LIFT = 0.001;
+/** Draw the glows after the board so they are never hidden inside the part they sit on. */
+const GLOW_RENDER_ORDER = 10;
 /** Halo opacity at rest and when hovered or selected. (No pulsing: the canvas renders on demand to save power.) */
 const HALO_OPACITY = { rest: 0.7, active: 1 };
 
 /**
- * A soft radial gradient (white center fading to transparent), shared by every halo.
- * The halo's material color tints it per connector kind.
+ * A soft radial gradient, shared by every glow: bright in the middle and fading smoothly to
+ * transparent, so a sprite with it reads as a ball of light (no hard edge, no solid core).
+ * The material color tints it per connector kind.
  */
 let haloTexture: THREE.CanvasTexture | null = null;
 function getHaloTexture(): THREE.CanvasTexture | null {
@@ -43,8 +47,9 @@ function getHaloTexture(): THREE.CanvasTexture | null {
   if (!ctx) return null; // test environments without a 2D canvas: plain sprite
   const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
   g.addColorStop(0, "rgba(255,255,255,1)");
-  g.addColorStop(0.25, "rgba(255,255,255,0.6)");
-  g.addColorStop(0.6, "rgba(255,255,255,0.15)");
+  g.addColorStop(0.2, "rgba(255,255,255,0.85)");
+  g.addColorStop(0.5, "rgba(255,255,255,0.35)");
+  g.addColorStop(0.8, "rgba(255,255,255,0.08)");
   g.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
@@ -103,20 +108,29 @@ function Marker({ connector: c, active, hovered, noted, onSelect, onHover }: Mar
         transparent: true,
         blending: THREE.NormalBlending, // additive vanishes on the light theme background
         depthWrite: false,
+        // At the port itself the glow overlaps the connector's body; skipping the depth
+        // test keeps the whole ball of light visible.
+        depthTest: false,
         toneMapped: false,
       }),
     [color],
   );
+  const noteMaterial = useMemo(() => {
+    const m = haloMaterial.clone();
+    m.color.set("#ffffff");
+    return m;
+  }, [haloMaterial]);
 
   // Hovered or selected: fully bright (the sprite also grows, below).
   useEffect(() => {
     haloMaterial.opacity = active ? HALO_OPACITY.active : HALO_OPACITY.rest;
   }, [haloMaterial, active]);
   useEffect(() => () => haloMaterial.dispose(), [haloMaterial]);
+  useEffect(() => () => noteMaterial.dispose(), [noteMaterial]);
 
   return (
-    <group position={[x + nx * LIFT, y + ny * LIFT, z + nz * LIFT]}>
-      {/* The bright core is the only clickable part. */}
+    <group position={[x, y, z]}>
+      {/* Invisible click target (a hidden material is not drawn but is still raycast). */}
       <mesh
         name={c.id}
         onClick={(e) => {
@@ -129,16 +143,26 @@ function Marker({ connector: c, active, hovered, noted, onSelect, onHover }: Mar
         }}
         onPointerOut={() => onHover(false)}
       >
-        <sphereGeometry args={[size.core * (active ? 1.3 : 1), 12, 12]} />
-        <meshBasicMaterial color={color} toneMapped={false} />
+        <sphereGeometry args={[size.hit, 10, 10]} />
+        <meshBasicMaterial visible={false} />
       </mesh>
-      {/* The halo never takes clicks, so neighbouring header pins stay separately clickable. */}
-      <sprite material={haloMaterial} scale={size.halo * (active ? 1.6 : 1)} raycast={() => null} />
+      {/* The glow is the whole marker; it never takes clicks, so neighbouring header pins
+          stay separately clickable. */}
+      <sprite
+        material={haloMaterial}
+        scale={size.halo * (active ? 1.6 : 1)}
+        renderOrder={GLOW_RENDER_ORDER}
+        raycast={() => null}
+      />
+      {/* A connector with a note gets a small white glow beside its light. */}
       {noted && (
-        <mesh position={[nx * size.core * 2.5, ny * size.core * 2.5, nz * size.core * 2.5]} raycast={() => null}>
-          <sphereGeometry args={[size.core * 0.6, 8, 8]} />
-          <meshBasicMaterial color="#ffffff" toneMapped={false} />
-        </mesh>
+        <sprite
+          material={noteMaterial}
+          position={[nx * size.halo * 0.45, ny * size.halo * 0.45, nz * size.halo * 0.45]}
+          scale={size.halo * 0.4}
+          renderOrder={GLOW_RENDER_ORDER + 1}
+          raycast={() => null}
+        />
       )}
       {hovered && (
         <Html center style={{ pointerEvents: "none" }} position={[0, size.halo, 0]}>
