@@ -193,6 +193,11 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 - `<RobotPicker robots: RobotSummary[]>`: "Several robots match this address" and one `<RobotCard>` per robot (name, model, short id, Identify button), newest first.
 
+### web/src/site/Modal.tsx
+
+- `<Modal title onClose children>`: the shared dialog (`.dialog-backdrop` / `.dialog`, `role="dialog"`, `aria-modal`, `aria-label={title}`), with a title row and an X button that calls `onClose`.
+- A click on the dimmed backdrop closes it, but only when the press also **started** on the backdrop (the `pointerdown` target is remembered). A drag that starts inside the dialog, such as selecting text in an input, and ends on the backdrop must not close it (bug #91).
+
 ### web/src/site/i18n.ts
 
 - XRPWeb's `utils/i18n/index.ts` setup: `i18next` + `initReactI18next` + `LanguageDetector`, `fallbackLng: "en"`, `interpolation.escapeValue: false`. Resources per language: `translation: {...xrpweb <lang>.json, ...xrpcode.json, blockly: xrpweb blockly.json}` (our keys never overwrite XRPWeb keys; a test checks there is no overlap).
@@ -273,6 +278,10 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 ### tests/web/site/robot-page.test.tsx
 
 - With `window.__XRP_ROBOT__` set and a mocked `ConnectionProvider`: the bundle's shell renders Control first, `#/connection` shows the Connection tab, and Code/Twin/Agent links are absent. With a fake `window.opener`, it posts `{type: "xrp-robot-page-loaded", id, name}` exactly once after the robot is listed.
+
+### tests/web/site/modal.test.tsx
+
+- A pointerdown + click on the backdrop calls `onClose`; a pointerdown inside the dialog followed by a click on the backdrop does not; the X button calls `onClose`.
 
 ### tests/web/site/i18n.test.ts
 
