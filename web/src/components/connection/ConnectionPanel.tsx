@@ -1,6 +1,13 @@
 /**
- * Home-page robot selection: three rows (USB, Bluetooth, Wi-Fi) of robot cards
+ * Home-page robot selection (redesigned in #88): up to four panels (USB,
+ * Bluetooth, Wi-Fi, My robots) of robot cards
  * (see `specs/connection.md` -> "ConnectionPanel.tsx").
+ *
+ * - Found robots (some transport available) appear in the panel of their best transport.
+ * - "My robots" lists remembered robots that are not found right now.
+ * - Browser mode has no Wi-Fi panel; My robots there offers "Open over Wi-Fi" and "Forget".
+ * - A browser with neither Web Serial nor Web Bluetooth (e.g. iPhone) also gets an
+ *   "Open a robot by address" form, since it has no other way to reach a robot.
  */
 import {
   RobotBusyError,
@@ -11,26 +18,91 @@ import {
   type RobotSummary,
   type TransportKind,
 } from "@xrpcode/core";
-import { Bluetooth, Bot, Usb, Wifi, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { Bluetooth, Globe, History, LoaderCircle, Search, Trash2, Usb, Wifi, type LucideIcon } from "lucide-react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
-import { availableDirectTransports } from "@/connection/environment";
+import { openRobotPageOverWifi, type WifiOpenResult } from "@/connection/open-wifi";
 import { useConnection } from "@/connection/react";
 import { useTranslation } from "@/site/i18n";
+import { robotHref } from "@/site/routes";
+import { OpenWifiDialog } from "./OpenWifiDialog";
 import { RobotCard } from "./RobotCard";
 import { WifiSetupDialog, isWifiSetupDismissed } from "./WifiSetupDialog";
-import { robotHref } from "@/site/routes";
 
-const ROWS: TransportKind[] = ["usb", "bluetooth", "wifi"];
+/** Transport panels, in display order. */
+const SECTIONS: TransportKind[] = ["usb", "bluetooth", "wifi"];
 
-/** Icon of each transport row header. */
-const ROW_ICONS: Record<TransportKind, LucideIcon> = { usb: Usb, bluetooth: Bluetooth, wifi: Wifi };
+/** Icon of each transport panel header. */
+const SECTION_ICONS: Record<TransportKind, LucideIcon> = { usb: Usb, bluetooth: Bluetooth, wifi: Wifi };
 
-/** The row a robot is shown in: its best available transport, else the one it was last seen on. */
-function rowOf(s: RobotSummary, robotPage: boolean): TransportKind | null {
+/** Whether the robot can be reached over some transport right now. */
+const isFound = (s: RobotSummary) => Object.values(s.transports).some((x) => x?.available);
+
+/**
+ * The transport panel a found robot is shown in: its best transport (always Wi-Fi
+ * on the robot page), else the first available one. `null` for a robot not found.
+ */
+function sectionOf(s: RobotSummary, robotPage: boolean): TransportKind | null {
   if (robotPage) return "wifi";
-  if (s.best) return s.best;
-  return TRANSPORT_PRIORITY.find((k) => s.transports[k]) ?? null;
+  if (!isFound(s)) return null;
+  return s.best ?? TRANSPORT_PRIORITY.find((k) => s.transports[k]?.available) ?? null;
+}
+
+/** An "Open over Wi-Fi" attempt shown in `<OpenWifiDialog>`. */
+interface WifiAttempt {
+  /** Increases with every attempt; used as the dialog's React key (fresh state per attempt). */
+  n: number;
+  target: { id: string; name: string; lastIp: string | null };
+  handle: { result: Promise<WifiOpenResult>; cancel(): void };
+}
+
+/**
+ * One panel: header (icon tile, title, description, count chip, action button)
+ * and a body with the robot cards or an empty hint.
+ */
+function Section({
+  label,
+  icon: Icon,
+  description,
+  count,
+  action,
+  children,
+}: {
+  label: string;
+  icon: LucideIcon;
+  description: string;
+  count: number;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={label} className="card p-4 sm:p-5">
+      {/* flex-wrap: below 640 px the action moves under the title (indented to line up with it). */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-3">
+        <div aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+          <Icon className="size-[18px]" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            {label}
+            {count > 0 && <span className="chip px-2 py-0 tabular-nums">{count}</span>}
+          </h2>
+          <p className="truncate text-xs text-muted">{description}</p>
+        </div>
+        {action && <div className="basis-full pl-12 sm:basis-auto sm:pl-0">{action}</div>}
+      </header>
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
+
+/** Muted hint shown inside an empty panel. */
+function EmptyHint({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-lg border border-dashed border-line bg-surface-2/60 px-4 py-5 text-center text-sm text-muted">
+      {children}
+    </p>
+  );
 }
 
 export function ConnectionPanel() {
@@ -40,15 +112,40 @@ export function ConnectionPanel() {
   const [error, setError] = useState<string | null>(null);
   const [busyRobot, setBusyRobot] = useState<{ summary: RobotSummary; transport: TransportKind } | null>(null);
   const [setup, setSetup] = useState<{ session: RobotSession; to: string } | null>(null);
+  const [searching, setSearching] = useState<"usb" | "bluetooth" | null>(null);
   const [address, setAddress] = useState("");
+  const [wifiAttempt, setWifiAttempt] = useState<WifiAttempt | null>(null);
+  const [wifiTrying, setWifiTrying] = useState<string | null>(null);
+  /** Number of the current Wi-Fi attempt, so a late `onTry` of an older one is ignored. */
+  const attemptCounter = useRef(0);
 
-  const rowNames: Record<TransportKind, string> = {
-    usb: t("xrpcode.connection.rowUsb", "Wire (USB)"),
-    bluetooth: t("xrpcode.connection.rowBluetooth", "Bluetooth"),
-    wifi: t("xrpcode.connection.rowWifi", "Wi-Fi"),
+  const robotPage = mode === "robotPage";
+  const browserMode = mode === "browser";
+
+  const labels: Record<TransportKind, string> = {
+    usb: t("xrpcode.transport.usb", "USB"),
+    bluetooth: t("xrpcode.transport.bluetooth", "Bluetooth"),
+    wifi: t("xrpcode.transport.wifi", "Wi-Fi"),
   };
+  const descriptions: Record<TransportKind, string> = {
+    usb: t("xrpcode.connection.usbDescription", "Robots plugged in with a cable"),
+    bluetooth: t("xrpcode.connection.bluetoothDescription", "Wireless, up to a few meters"),
+    wifi: t("xrpcode.connection.wifiDescription", "Robots on the same network"),
+  };
+  const emptyHints: Record<TransportKind, string> =
+    mode === "app"
+      ? {
+          usb: t("xrpcode.connection.emptyUsbApp", "Plug in your XRP with a USB cable."),
+          bluetooth: t("xrpcode.connection.emptyBluetoothApp", "Turn on your XRP nearby."),
+          wifi: t("xrpcode.connection.emptyWifi", "No robots on this network."),
+        }
+      : {
+          usb: t("xrpcode.connection.emptyUsb", "Plug in your XRP, then click Search USB."),
+          bluetooth: t("xrpcode.connection.emptyBluetooth", "Turn on your XRP, then click Search Bluetooth."),
+          wifi: t("xrpcode.connection.emptyWifi", "No robots on this network."),
+        };
 
-  /** After a session exists: maybe show the Wi-Fi dialog, then open the robot's page. */
+  /** After a session exists: maybe show the Wi-Fi setup dialog, then open the robot's page. */
   const finish = async (session: RobotSession) => {
     const info = await session.info();
     const to = robotHref(formatSlug(info.name, info.shortId));
@@ -56,11 +153,11 @@ export function ConnectionPanel() {
     else navigate(to);
   };
 
+  /** Click on a found card: connect over the card's panel (app mode lets the app choose). */
   const open = async (summary: RobotSummary, transport: TransportKind, takeover = false) => {
     setError(null);
     setBusyRobot(null);
     try {
-      // App mode lets the app choose the best transport; browsers open the card's row.
       const opts = mode === "app" && !takeover ? {} : { transport, takeover };
       await finish(await connect(summary, opts));
     } catch (e) {
@@ -69,108 +166,206 @@ export function ConnectionPanel() {
     }
   };
 
+  /** Search USB / Search Bluetooth: the browser's device chooser, then connect. */
   const search = async (kind: "usb" | "bluetooth") => {
+    if (!browser) return;
     setError(null);
+    setSearching(kind);
     try {
-      if (!browser) return;
       await finish(kind === "usb" ? await browser.searchUsb() : await browser.searchBluetooth());
     } catch (e) {
+      // Closing the chooser is not an error.
       if ((e as { code?: string }).code !== "cancelled") setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSearching(null);
     }
   };
 
-  const direct = availableDirectTransports(env);
-  const robotPage = mode === "robotPage";
+  /**
+   * Opens a remembered robot's own page over Wi-Fi. Must run synchronously inside a
+   * click handler: pop-up blockers only allow `window.open` there.
+   */
+  const startWifiOpen = (target: WifiAttempt["target"]) => {
+    wifiAttempt?.handle.cancel();
+    const n = ++attemptCounter.current;
+    // Reset first: `onTry` reports the first URL synchronously inside the call below.
+    setWifiTrying(null);
+    const handle = openRobotPageOverWifi(target, {
+      onTry: (url) => {
+        if (attemptCounter.current === n) setWifiTrying(url);
+      },
+    });
+    setWifiAttempt({ n, target, handle });
+  };
+
+  // Stable, so the dialog's "close after success" timer is not restarted on re-render.
+  const closeWifiDialog = useCallback(() => setWifiAttempt(null), []);
+
+  /** The robot behind an offline card in browser mode (name and last IP for Wi-Fi). */
+  const wifiTargetOf = (s: RobotSummary): WifiAttempt["target"] | null => {
+    if (!s.id) return null;
+    const known = browser?.rememberedRobot(s.id) ?? null;
+    return {
+      id: s.id,
+      name: known?.name ?? s.name ?? (s.shortId ? `xrp-${s.shortId}` : "xrp"),
+      lastIp: known?.lastIp ?? null,
+    };
+  };
+
+  // Which transport panels exist in this mode.
+  const visibleSections = SECTIONS.filter((kind) => {
+    if (robotPage) return kind === "wifi";
+    if (browserMode) return (kind === "usb" && env.webSerial) || (kind === "bluetooth" && env.webBluetooth);
+    return true; // app mode: the app discovers all three
+  });
+  const offlineRobots = robotPage ? [] : robots.filter((s) => !isFound(s));
+  // iPhone-type browsers can connect neither by USB nor by Bluetooth.
+  const showAddressForm = browserMode && !env.webSerial && !env.webBluetooth;
+
+  /** The panel's header button (browser mode only): Search USB / Search Bluetooth. */
+  const searchButton = (kind: TransportKind) => {
+    if (!browserMode || kind === "wifi") return undefined;
+    const text = kind === "usb" ? t("xrpcode.connection.searchUsb", "Search USB") : t("xrpcode.connection.searchBluetooth", "Search Bluetooth");
+    const busy = searching === kind;
+    return (
+      <button className="btn btn-secondary btn-sm" disabled={searching !== null} onClick={() => void search(kind)}>
+        {busy ? <LoaderCircle aria-hidden className="size-3.5 animate-spin" /> : <Search aria-hidden className="size-3.5" />}
+        {text}
+      </button>
+    );
+  };
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       {error && (
-        <p role="alert" className="banner banner-danger">
+        <p role="alert" className="banner banner-danger rounded-xl border">
           {error}
         </p>
       )}
       {busyRobot && (
-        <div role="alert" className="banner banner-warning items-center">
+        <div role="alert" className="banner banner-warning flex items-center gap-3 rounded-xl border">
           <span>{t("xrpcode.connection.busy", "Controlled by another device")}</span>
           <button className="btn btn-secondary btn-sm ml-auto" onClick={() => void open(busyRobot.summary, busyRobot.transport, true)}>
             {t("xrpcode.connection.takeOver", "Take over")}
           </button>
         </div>
       )}
-      {ROWS.filter((row) => !robotPage || row === "wifi").map((row) => {
-        const inRow = robots.filter((s) => rowOf(s, robotPage) === row);
-        const RowIcon = ROW_ICONS[row];
+
+      {visibleSections.map((kind) => {
+        const found = robots.filter((s) => sectionOf(s, robotPage) === kind);
         return (
-          <section key={row} aria-label={rowNames[row]}>
-            <h2 className="section-title mb-3 flex items-center gap-2">
-              <RowIcon aria-hidden className="size-4" />
-              {rowNames[row]}
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {inRow.map((s) => (
+          <Section
+            key={kind}
+            label={labels[kind]}
+            icon={SECTION_ICONS[kind]}
+            description={descriptions[kind]}
+            count={found.length}
+            action={searchButton(kind)}
+          >
+            {found.length > 0 ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {found.map((s) => (
+                  <RobotCard
+                    key={summaryKey(s)}
+                    summary={s}
+                    controlledElsewhere={busyRobot?.summary === s}
+                    onClick={() => void open(s, kind)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <EmptyHint>{emptyHints[kind]}</EmptyHint>
+            )}
+          </Section>
+        );
+      })}
+
+      {showAddressForm && (
+        <Section
+          label={t("xrpcode.connection.openByAddress", "Open a robot by address")}
+          icon={Globe}
+          description={t("xrpcode.connection.openPageNote", "Opens the robot's own page, served by the robot over Wi-Fi.")}
+          count={0}
+        >
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              try {
+                browser?.openRobotPage(address);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+              }
+            }}
+          >
+            <input
+              className="input min-w-0 flex-1"
+              aria-label={t("xrpcode.connection.robotAddress", "Robot name or address")}
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="xrp-0c85e / 10.0.0.12"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+            <button type="submit" className="btn btn-primary" disabled={address.trim() === ""}>
+              {t("xrpcode.connection.open", "Open")}
+            </button>
+          </form>
+        </Section>
+      )}
+
+      {offlineRobots.length > 0 && (
+        <Section
+          label={t("xrpcode.connection.myRobots", "My robots")}
+          icon={History}
+          description={t("xrpcode.connection.myRobotsDescription", "Robots this browser has connected to before")}
+          count={offlineRobots.length}
+        >
+          {/* One column: these cards carry action buttons and need the width. */}
+          <div className="grid gap-3">
+            {offlineRobots.map((s) => {
+              // App mode: no actions (the app finds these robots again by itself).
+              const target = browserMode ? wifiTargetOf(s) : null;
+              return (
                 <RobotCard
                   key={summaryKey(s)}
                   summary={s}
-                  controlledElsewhere={busyRobot?.summary === s}
-                  onClick={() => void open(s, row)}
-                />
-              ))}
-              {inRow.length === 0 && (
-                // Empty state: a dashed placeholder instead of a blank row.
-                <div aria-hidden className="flex items-center justify-center rounded-xl border border-dashed border-line py-6 text-muted sm:col-span-2">
-                  <Bot className="size-5" />
-                </div>
-              )}
-            </div>
-            {mode !== "app" && row === "usb" && direct.includes("usb") && (
-              <button className="btn btn-secondary mt-3" onClick={() => void search("usb")}>
-                {t("xrpcode.connection.searchUsb", "Search USB")}
-              </button>
-            )}
-            {mode !== "app" && row === "bluetooth" && direct.includes("bluetooth") && (
-              <button className="btn btn-secondary mt-3" onClick={() => void search("bluetooth")}>
-                {t("xrpcode.connection.searchBluetooth", "Search Bluetooth")}
-              </button>
-            )}
-            {mode === "browser" && row === "wifi" && (
-              <form
-                className="card mt-3 flex flex-col gap-3 p-4"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  try {
-                    browser?.openRobotPage(address);
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : String(err));
+                  actions={
+                    target && (
+                      <>
+                        <button className="btn btn-secondary btn-sm" onClick={() => startWifiOpen(target)}>
+                          <Wifi aria-hidden className="size-3.5" />
+                          {t("xrpcode.connection.openOverWifi", "Open over Wi-Fi")}
+                        </button>
+                        <button
+                          className="icon-btn h-8 w-8 hover:text-danger"
+                          aria-label={t("xrpcode.connection.forget", "Forget {{name}}", { name: target.name })}
+                          title={t("xrpcode.connection.forget", "Forget {{name}}", { name: target.name })}
+                          onClick={() => browser?.forget(target.id)}
+                        >
+                          <Trash2 aria-hidden className="size-4" />
+                        </button>
+                      </>
+                    )
                   }
-                }}
-              >
-                <label className="label flex flex-col gap-1.5">
-                  {t("xrpcode.connection.robotAddress", "Robot name or address")}
-                  <input
-                    className="input w-full max-w-sm"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="xrp-0c85e / 10.0.0.12"
-                  />
-                </label>
-                <p className="text-xs text-muted">
-                  {t("xrpcode.connection.openPageNote", "Opens the robot's own page, served by the robot over Wi-Fi.")}
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button type="submit" className="btn btn-primary">
-                    {t("xrpcode.connection.open", "Open")}
-                  </button>
-                  {browser?.recentRobotPages().map((r) => (
-                    <button key={r} type="button" className="chip hover:bg-surface-2" onClick={() => browser.openRobotPage(r)}>
-                      {r}
-                    </button>
-                  ))}
-                </div>
-              </form>
-            )}
-          </section>
-        );
-      })}
+                />
+              );
+            })}
+          </div>
+        </Section>
+      )}
+
+      {wifiAttempt && (
+        <OpenWifiDialog
+          key={wifiAttempt.n}
+          name={wifiAttempt.target.name}
+          handle={wifiAttempt.handle}
+          trying={wifiTrying}
+          onRetry={() => startWifiOpen(wifiAttempt.target)}
+          onClose={closeWifiDialog}
+        />
+      )}
       {setup && (
         <WifiSetupDialog
           session={setup.session}

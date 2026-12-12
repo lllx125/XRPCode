@@ -62,47 +62,147 @@ describe("getBrowserClientId", () => {
   });
 });
 
+/** A granted XRP serial port as `grantedXrpPorts()` sees it. */
+async function fakePort() {
+  const { XRP_USB_IDS } = await import("@xrpcode/core");
+  return { getInfo: () => ({ usbVendorId: XRP_USB_IDS[0].vendorId, usbProductId: XRP_USB_IDS[0].productId }) };
+}
+const stubPorts = (ports: object[]) =>
+  vi.stubGlobal("navigator", { ...navigator, serial: { getPorts: async () => ports, addEventListener: () => undefined } });
+
+/** Remembers `robots` (over USB) in `storage` by connecting to each once. */
+async function rememberRobots(storage: Storage, robots: FakeRobot[]) {
+  for (const r of robots) {
+    const mgr = new BrowserConnectionManager(env(), storage, { createTransport: opened(r) });
+    await mgr.connect(summaryOf(), "usb");
+    await mgr.closeAll();
+  }
+}
+
 describe("list", () => {
-  it("merges granted Bluetooth devices with remembered robots by short id", async () => {
+  it("does not list a granted Bluetooth device without a live link", async () => {
     const fake = new FakeRobot({ kind: "usb" });
     const storage = memoryStorage();
-    const mgr = new BrowserConnectionManager(env(), storage, { createTransport: opened(fake) });
-    await mgr.connect(summaryOf(), "usb"); // remembers the robot
-    await mgr.closeAll();
+    await rememberRobots(storage, [fake]);
 
     vi.stubGlobal("navigator", { ...navigator, bluetooth: { getDevices: async () => [{ name: "XRP-" + fake.shortId }, { name: "Other" }] } });
-    const mgr2 = new BrowserConnectionManager(env({ webBluetooth: true }), storage);
-    const list = await mgr2.list();
-    expect(list).toHaveLength(1);
+    const list = await new BrowserConnectionManager(env({ webBluetooth: true }), storage).list();
+    expect(list).toHaveLength(1); // only the remembered robot, offline
     expect(list[0].id).toBe(fake.id);
-    expect(list[0].transports.bluetooth?.available).toBe(true);
-    expect(list[0].best).toBe("bluetooth");
-    // The last (offline) transport stays remembered but unavailable.
+    expect(list[0].transports.bluetooth).toBeUndefined();
     expect(list[0].transports.usb?.available).toBe(false);
   });
 });
 
-describe("granted USB ports after a reboot (#55)", () => {
-  it("lists a single new unowned port under the single remembered USB robot", async () => {
-    const { XRP_USB_IDS } = await import("@xrpcode/core");
-    const fake = new FakeRobot({ kind: "usb" });
+describe("identifyPorts (#85)", () => {
+  /** Hands out the fake robot's transport for each port object. */
+  function setup(robots: Map<object, FakeRobot>, openLog: object[] = []) {
+    return async (port: object) => {
+      openLog.push(port);
+      const r = robots.get(port);
+      if (!r) throw new Error("port busy in another tab");
+      await r.transport.open();
+      return r.transport;
+    };
+  }
+
+  it("lists an idle port under the right remembered robot (two remembered USB robots) and closes the probe", async () => {
+    const a = new FakeRobot({ kind: "usb" });
+    const b = new FakeRobot({ id: "bbbbbbbbbbbbbbbb", kind: "usb" });
     const storage = memoryStorage();
-    const mgr = new BrowserConnectionManager(env(), storage, { createTransport: opened(fake) });
-    await mgr.connect(summaryOf(), "usb"); // remembers the robot (last transport usb)
-    await mgr.closeAll(); // the reboot drops the link
+    await rememberRobots(storage, [a, b]);
+    const port = await fakePort();
+    stubPorts([port]);
+    const mgr = new BrowserConnectionManager(env({ webSerial: true }), storage, { openUsbPort: setup(new Map([[port, a]])) });
+    const events: string[] = [];
+    mgr.subscribe((e) => events.push(e.type));
 
-    const port = { getInfo: () => ({ usbVendorId: XRP_USB_IDS[0].vendorId, usbProductId: XRP_USB_IDS[0].productId }) };
-    vi.stubGlobal("navigator", { ...navigator, serial: { getPorts: async () => [port], addEventListener: () => undefined } });
-    const mgr2 = new BrowserConnectionManager(env({ webSerial: true }), storage);
-    let list = await mgr2.list();
+    await mgr.identifyPorts();
+    const list = await mgr.list();
+    expect(list).toHaveLength(2);
+    expect(list.find((s) => s.id === a.id)?.transports.usb).toEqual({ available: true, detail: "USB port 1" });
+    expect(list.find((s) => s.id === b.id)?.transports.usb?.available).toBe(false);
+    expect(a.transport.isOpen).toBe(false);
+    expect(events).toContain("changed");
+  });
+
+  it("lists a port that does not show the prompt as running, without sending Ctrl-C", async () => {
+    const busy = new FakeRobot({ kind: "usb" });
+    // A running program prints its own output instead of the prompt.
+    const written: Uint8Array[] = [];
+    const t = busy.transport;
+    const origWrite = t.write.bind(t);
+    t.write = async (d: Uint8Array) => {
+      written.push(d);
+      await origWrite(d);
+      t.deliver(new TextEncoder().encode("tick\r\n"));
+    };
+    vi.spyOn(busy, "receive").mockImplementation(() => undefined); // the program ignores input
+    const port = await fakePort();
+    stubPorts([port]);
+    const mgr = new BrowserConnectionManager(env({ webSerial: true }), memoryStorage(), { openUsbPort: setup(new Map([[port, busy]])) });
+
+    await mgr.identifyPorts();
+    const list = await mgr.list();
     expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({ id: fake.id, name: expect.any(String) });
-    expect(list[0].transports.usb).toEqual({ available: true, detail: "USB port 1" });
+    expect(list[0]).toMatchObject({ id: null, name: null, shortId: null, running: true });
+    expect(list[0].transports.usb?.available).toBe(true);
+    expect(written.every((d) => !d.includes(0x03))).toBe(true);
+    expect(t.isOpen).toBe(false);
+  });
 
-    // Two unowned ports: ambiguous, so they stay unidentified next to the offline robot.
-    vi.stubGlobal("navigator", { ...navigator, serial: { getPorts: async () => [port, { ...port }], addEventListener: () => undefined } });
-    list = await new BrowserConnectionManager(env({ webSerial: true }), storage).list();
-    expect(list).toHaveLength(3);
+  it("lists a port whose open throws as unidentified with running null", async () => {
+    const port = await fakePort();
+    stubPorts([port]);
+    const mgr = new BrowserConnectionManager(env({ webSerial: true }), memoryStorage(), { openUsbPort: setup(new Map()) });
+    await mgr.identifyPorts();
+    const list = await mgr.list();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: null, running: null });
+  });
+
+  it("runs once at a time: a second call does not open the port twice", async () => {
+    const a = new FakeRobot({ kind: "usb" });
+    const port = await fakePort();
+    stubPorts([port]);
+    const opens: object[] = [];
+    const mgr = new BrowserConnectionManager(env({ webSerial: true }), memoryStorage(), { openUsbPort: setup(new Map([[port, a]]), opens) });
+    const first = mgr.identifyPorts();
+    const second = mgr.identifyPorts();
+    expect(second).toBe(first);
+    await Promise.all([first, second]);
+    expect(opens).toHaveLength(1);
+    await mgr.identifyPorts(); // identified already: not probed again
+    expect(opens).toHaveLength(1);
+  });
+
+  it("list() starts a background probe for an unmatched port", async () => {
+    const a = new FakeRobot({ kind: "usb" });
+    const port = await fakePort();
+    stubPorts([port]);
+    const opens: object[] = [];
+    const mgr = new BrowserConnectionManager(env({ webSerial: true }), memoryStorage(), { openUsbPort: setup(new Map([[port, a]]), opens) });
+    expect((await mgr.list())[0].id).toBeNull(); // not awaited: still unidentified
+    await mgr.identifyPorts(); // joins the running probe
+    expect(opens).toHaveLength(1);
+    expect((await mgr.list())[0].id).toBe(a.id);
+  });
+});
+
+describe("forget / rememberedRobot", () => {
+  it("removes a remembered robot from storage and from list()", async () => {
+    const a = new FakeRobot({ kind: "usb" });
+    const storage = memoryStorage();
+    await rememberRobots(storage, [a]);
+    const mgr = new BrowserConnectionManager(env(), storage);
+    expect(mgr.rememberedRobot(a.id)).toMatchObject({ id: a.id, shortId: a.shortId, lastTransport: "usb" });
+    expect(await mgr.list()).toHaveLength(1);
+    const changed = vi.fn();
+    mgr.subscribe(changed);
+    mgr.forget(a.id);
+    expect(changed).toHaveBeenCalled();
+    expect(mgr.rememberedRobot(a.id)).toBeNull();
+    expect(await mgr.list()).toHaveLength(0);
   });
 });
 

@@ -28,10 +28,18 @@ vi.mock("@/connection/app-client", async (importOriginal) => ({
   waitForApp: vi.fn(async () => null),
 }));
 
+// "Open over Wi-Fi" opens a real tab; tests only check the panel calls it.
+vi.mock("@/connection/open-wifi", () => ({
+  ROBOT_PAGE_LOADED: "xrp-robot-page-loaded",
+  openRobotPageOverWifi: vi.fn(() => ({ result: new Promise(() => undefined), cancel: vi.fn() })),
+}));
+
 import { AppUpdateBanner, DISMISS_KEY } from "@/components/connection/AppUpdateBanner";
 import { ConnectionPanel } from "@/components/connection/ConnectionPanel";
 import { ConnectionTab } from "@/components/connection/ConnectionTab";
+import { OpenWifiDialog } from "@/components/connection/OpenWifiDialog";
 import { WifiSetupDialog } from "@/components/connection/WifiSetupDialog";
+import { openRobotPageOverWifi } from "@/connection/open-wifi";
 import { setupWifi } from "@/xrp-local/wifi";
 
 // -- helpers ------------------------------------------------------------------
@@ -69,7 +77,14 @@ const base = (o: Record<string, unknown> = {}) => ({
   switchTransport: vi.fn(),
   reconnect: vi.fn(),
   sessionFor: () => null,
-  browser: { searchUsb: vi.fn(), searchBluetooth: vi.fn(), openRobotPage: vi.fn(), recentRobotPages: () => [] },
+  browser: {
+    searchUsb: vi.fn(),
+    searchBluetooth: vi.fn(),
+    openRobotPage: vi.fn(),
+    recentRobotPages: () => [],
+    forget: vi.fn(),
+    rememberedRobot: vi.fn(() => ({ id: "bd545c596a4d500a", name: "alice", lastIp: "10.0.0.5" })),
+  },
   recheckApp: vi.fn(async () => undefined),
   refresh: vi.fn(async () => undefined),
   ...o,
@@ -80,10 +95,13 @@ const inRouter = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRo
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
-// -- ConnectionPanel ----------------------------------------------------------
+// -- ConnectionPanel (#88) ---------------------------------------------------
+
+/** A remembered robot that is not reachable right now. */
+const offlineRobot = () => robot({ transports: { bluetooth: { available: false, detail: "" } }, lastSeen: Date.now() - 3 * 86400_000 });
 
 describe("ConnectionPanel", () => {
-  it("shows a USB + Bluetooth robot only in the USB row", () => {
+  it("shows a USB + Bluetooth robot only in the USB section", () => {
     conn = base({
       robots: [
         robot({
@@ -93,24 +111,134 @@ describe("ConnectionPanel", () => {
       ],
     });
     inRouter(<ConnectionPanel />);
-    expect(screen.getByRole("region", { name: "Wire (USB)" }).textContent).toContain("alice");
+    expect(screen.getByRole("region", { name: "USB" }).textContent).toContain("alice");
     expect(screen.getByRole("region", { name: "Bluetooth" }).textContent).not.toContain("alice");
+    expect(screen.queryByRole("region", { name: "My robots" })).toBeNull();
   });
 
-  it("greys an offline remembered robot in its last row", () => {
-    conn = base({ robots: [robot({ transports: { bluetooth: { available: false, detail: "" } } })] });
+  it("browser mode: Search buttons in the headers, empty hints, no Wi-Fi section", () => {
+    conn = base();
     inRouter(<ConnectionPanel />);
-    const card = within(screen.getByRole("region", { name: "Bluetooth" }));
-    expect(card.getByText("offline")).toBeTruthy();
-    expect((card.getByRole("button", { name: /alice/ }) as HTMLButtonElement).disabled).toBe(true);
+    const usb = within(screen.getByRole("region", { name: "USB" }));
+    usb.getByRole("button", { name: "Search USB" });
+    usb.getByText("Plug in your XRP, then click Search USB.");
+    within(screen.getByRole("region", { name: "Bluetooth" })).getByRole("button", { name: "Search Bluetooth" });
+    expect(screen.queryByRole("region", { name: "Wi-Fi" })).toBeNull();
+    // Nothing remembered: My robots is hidden.
+    expect(screen.queryByRole("region", { name: "My robots" })).toBeNull();
   });
 
-  it("iPhone browser mode: no Search buttons, only the Wi-Fi field", () => {
+  it("browser mode: an offline remembered robot is in My robots with Open over Wi-Fi and Forget", () => {
+    conn = base({ robots: [offlineRobot()] });
+    inRouter(<ConnectionPanel />);
+    expect(screen.getByRole("region", { name: "Bluetooth" }).textContent).not.toContain("alice");
+    const mine = within(screen.getByRole("region", { name: "My robots" }));
+    expect(mine.getByText("alice")).toBeTruthy();
+    expect(mine.getByText(/last connected 3 days ago/)).toBeTruthy();
+    fireEvent.click(mine.getByRole("button", { name: "Forget alice" }));
+    expect(conn.browser.forget).toHaveBeenCalledWith("bd545c596a4d500a");
+
+    // Open over Wi-Fi starts the attempt inside the click and shows the dialog.
+    fireEvent.click(mine.getByRole("button", { name: "Open over Wi-Fi" }));
+    expect(openRobotPageOverWifi).toHaveBeenCalledWith(
+      { id: "bd545c596a4d500a", name: "alice", lastIp: "10.0.0.5" },
+      expect.objectContaining({ onTry: expect.any(Function) }),
+    );
+    expect(screen.getByRole("dialog").textContent).toContain("Connecting to alice…");
+  });
+
+  it("app mode: Wi-Fi section shown, My robots cards have no actions", () => {
+    conn = base({
+      mode: "app",
+      robots: [robot({ id: "aaaaaaaaaaaaaaaa", shortId: "aaaaa", name: "bob", transports: { wifi: { available: true, detail: "10.0.0.7" } }, best: "wifi" }), offlineRobot()],
+    });
+    inRouter(<ConnectionPanel />);
+    expect(screen.getByRole("region", { name: "Wi-Fi" }).textContent).toContain("bob");
+    expect(screen.getByRole("region", { name: "USB" }).textContent).toContain("Plug in your XRP with a USB cable.");
+    expect(screen.queryByText("Search USB")).toBeNull();
+    const mine = within(screen.getByRole("region", { name: "My robots" }));
+    expect(mine.getByText("alice")).toBeTruthy();
+    expect(mine.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("an unidentified USB port that runs a program reads 'XRP on USB' / 'running a program'", () => {
+    conn = base({
+      robots: [robot({ id: null, shortId: null, name: null, model: null, transports: { usb: { available: true, detail: "USB port 2" } }, best: "usb", running: true })],
+    });
+    inRouter(<ConnectionPanel />);
+    const usb = within(screen.getByRole("region", { name: "USB" }));
+    expect(usb.getByText("XRP on USB")).toBeTruthy();
+    expect(usb.getByText("running a program")).toBeTruthy();
+  });
+
+  it("iPhone browser mode: no Search buttons, the 'Open a robot by address' fallback instead", () => {
     conn = base({ env: env({ os: "ios", mobile: true, webSerial: false, webBluetooth: false, appSupported: false }) });
     inRouter(<ConnectionPanel />);
     expect(screen.queryByText("Search USB")).toBeNull();
     expect(screen.queryByText("Search Bluetooth")).toBeNull();
-    expect(screen.getByLabelText(/Robot name or address/)).toBeTruthy();
+    const form = within(screen.getByRole("region", { name: "Open a robot by address" }));
+    fireEvent.change(form.getByLabelText("Robot name or address"), { target: { value: "xrp-0c85e" } });
+    fireEvent.click(form.getByRole("button", { name: "Open" }));
+    expect(conn.browser.openRobotPage).toHaveBeenCalledWith("xrp-0c85e");
+  });
+
+  it("the address fallback is not shown when the browser has Web Serial or Web Bluetooth", () => {
+    conn = base();
+    inRouter(<ConnectionPanel />);
+    expect(screen.queryByRole("region", { name: "Open a robot by address" })).toBeNull();
+  });
+});
+
+// -- OpenWifiDialog (#88) ----------------------------------------------------
+
+describe("OpenWifiDialog", () => {
+  it("shows the pending text and the URL being tried", () => {
+    const handle = { result: new Promise<never>(() => undefined), cancel: vi.fn() };
+    render(<OpenWifiDialog name="alice" handle={handle} trying="http://10.0.0.5/" onRetry={vi.fn()} onClose={vi.fn()} />);
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("Connecting to alice…");
+    expect(status.textContent).toContain("http://10.0.0.5/");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("explains a timeout, and Close calls cancel then onClose", async () => {
+    const tried = ["http://10.0.0.5/", "http://alice.local/"];
+    const handle = { result: Promise.resolve({ ok: false as const, reason: "timeout" as const, tried }), cancel: vi.fn() };
+    const onClose = vi.fn();
+    const onRetry = vi.fn();
+    render(<OpenWifiDialog name="alice" handle={handle} trying={tried[1]} onRetry={onRetry} onClose={onClose} />);
+    const alert = await screen.findByRole("alert");
+    expect(screen.getByRole("dialog", { name: "Couldn't reach alice" })).toBeTruthy();
+    expect(alert.textContent).toContain("Tried: http://10.0.0.5/, http://alice.local/.");
+    expect(alert.textContent).toContain("The network blocks local names (.local)");
+    expect(alert.textContent).toContain("Wi-Fi setup was never done on this robot.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(handle.cancel).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("explains a blocked pop-up and another robot at the address", async () => {
+    const blocked = { result: Promise.resolve({ ok: false as const, reason: "popup_blocked" as const, tried: [] }), cancel: vi.fn() };
+    const { unmount } = render(<OpenWifiDialog name="alice" handle={blocked} trying={null} onRetry={vi.fn()} onClose={vi.fn()} />);
+    expect((await screen.findByRole("alert")).textContent).toContain("Allow pop-ups for this site");
+    unmount();
+    const other = {
+      result: Promise.resolve({ ok: false as const, reason: "other_robot" as const, tried: ["http://10.0.0.5/"], otherName: "bob" }),
+      cancel: vi.fn(),
+    };
+    render(<OpenWifiDialog name="alice" handle={other} trying={null} onRetry={vi.fn()} onClose={vi.fn()} />);
+    expect((await screen.findByRole("alert")).textContent).toContain("another robot (bob). alice's address has changed");
+  });
+
+  it("closes itself 1.5 s after the page opened", async () => {
+    const handle = { result: Promise.resolve({ ok: true as const, url: "http://10.0.0.5/" }), cancel: vi.fn() };
+    const onClose = vi.fn();
+    render(<OpenWifiDialog name="alice" handle={handle} trying={null} onRetry={vi.fn()} onClose={onClose} />);
+    expect((await screen.findByRole("status")).textContent).toContain("Opened alice in a new tab.");
+    expect(onClose).not.toHaveBeenCalled();
+    await waitFor(() => expect(onClose).toHaveBeenCalled(), { timeout: 2500 });
   });
 });
 

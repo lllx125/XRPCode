@@ -419,7 +419,7 @@ Browser-only connection management, used when the app is not available.
     - If this browser already has a session to the same robot id, it closes the old one after the new `info()` matches (one active link).
     - On the robot page, polls `fetchRobotStatus` every 5 s while connected; 2 failures in a row → `transport.markLost()`.
   - `session(robotId: string): RobotSession | null`.
-  - `subscribe(cb): () => void` (events `{type: "changed"}` and `{type: "usbAvailable", robotId}`), `closeAll()`, `reconnect(robotId, timeoutMs)`, and `restore(match)` (reopens a granted USB port / Bluetooth device after a page reload without a chooser).
+  - `subscribe(cb): () => void` (events `{type: "changed"}` and `{type: "usbAvailable", robotId}`), `closeAll()`, `reconnect(robotId, timeoutMs)`, and `restore(match)` (reopens a granted USB port / Bluetooth device after a page reload without a chooser; a granted Bluetooth device is matched by the short id in its name, since `list()` no longer lists granted devices).
   - On the robot page, `connect` over Wi-Fi takes the robot's identity from `/xrp/status` instead of the REPL, so a running program is not interrupted.
   - `openRobotPage(input: string): void`: if `input` is an IPv4 address, navigates to `http://<input>/`; otherwise normalizes it as a name and navigates to `http://<name>.local/`. Stores the address in `storage["xrpcode.recentRobotPages"]` (most recent first, max 10).
   - `recentRobotPages(): string[]`.
@@ -465,7 +465,9 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
   - **My robots**: each remembered robot not found right now, with two actions:
     - **Open over Wi-Fi**: calls `openRobotPageOverWifi({id, name, lastIp}, …)` synchronously in the click handler (`browser.rememberedRobot(id)` gives `name` and `lastIp`) and shows `<OpenWifiDialog>` with the handle.
     - **Forget** (icon button, `aria-label` "Forget <name>"): `browser.forget(id)`, no confirmation.
-  - The manual "Robot name or address" field is removed, except as a fallback on a browser with neither Web Serial nor Web Bluetooth (e.g. iPhone): there a compact "Open a robot by address" form (input + **Open**, `browser.openRobotPage(input)`) is shown, since such a browser cannot connect any other way and may have no remembered robots yet.
+  - The manual "Robot name or address" field is removed, except as a fallback on a browser with neither Web Serial nor Web Bluetooth (e.g. iPhone): there a compact "Open a robot by address" form (input + **Open**, `browser.openRobotPage(input)`) is shown, since such a browser cannot connect any other way and may have no remembered robots yet. It is its own panel (Globe icon) placed before My robots, described "Opens the robot's own page, served by the robot over Wi-Fi.", with the input labelled "Robot name or address". No recent-address chips.
+  - If `rememberedRobot(id)` returns null for an offline robot, Open over Wi-Fi uses the summary's name (or `xrp-<short id>`) and `lastIp: null`. A summary with `id === null` gets no actions.
+  - A found robot whose best transport is Wi-Fi cannot occur in browser mode outside the robot page (the manager lists no Wi-Fi robots there); if it did, it is not shown.
 - Robot-page mode: shows only this robot (Wi-Fi section) and connects to it immediately on click.
 - Layout and look:
   - Each section is a panel (`card`): a header row with the transport icon in a small tinted tile, the title, a one-line description (USB "Robots plugged in with a cable", Bluetooth "Wireless, up to a few meters", Wi-Fi "Robots on the same network", My robots "Robots this browser has connected to before"), a count chip when non-empty, and the section's action button on the right (`btn btn-secondary btn-sm` with an icon: `Search`). Below 640 px the button wraps under the title.
@@ -479,18 +481,19 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
 
 ### web/src/components/connection/RobotCard.tsx
 
-- `<RobotCard summary onClick? controlledElsewhere? actions?>` (`controlledElsewhere` is set by the panel after a `RobotBusyError`; `actions: ReactNode` is rendered at the right end, used by My robots; without `onClick` the card is not clickable): shows the robot's picture (`useContext(ThumbnailContext)(summary.id)`, when it returns a URL; otherwise a generic XRP icon), the name (or "XRP on USB" for an unidentified USB port, "XRP" otherwise when unknown), model, short id, the transport badge, state (`connected`/`running`/`offline`/`controlled elsewhere`; an unidentified port shows "running a program" when `running` is true, else "click to connect"), for an offline remembered robot "last connected <relative time>" from `lastSeen`, and an **Identify** button. Identify calls `session.identify()` when connected, and is hidden otherwise.
+- `<RobotCard summary onClick? controlledElsewhere? actions?>` (`controlledElsewhere` is set by the panel after a `RobotBusyError`; `actions: ReactNode` is rendered at the right end, used by My robots; without `onClick` the card is not clickable): shows the robot's picture (`useContext(ThumbnailContext)(summary.id)`, when it returns a URL; otherwise a generic XRP icon), the name (or "XRP on USB" for an unidentified USB port, "XRP" otherwise when unknown), model, short id, the transport badge, state (`connected`/`running`/`offline`/`controlled elsewhere`; an unidentified port shows "running a program" when `running` is true, else "click to connect"), for an offline remembered robot "offline · last connected <relative time>" from `lastSeen` (`Intl.RelativeTimeFormat` in the current language), and an **Identify** button. Identify calls `session.identify()` when connected, and is hidden otherwise.
 
 ### web/src/components/connection/OpenWifiDialog.tsx
 
 - `<OpenWifiDialog name handle onRetry onClose>`: `handle` is the `{result, cancel}` from `openRobotPageOverWifi`; `onRetry` is called from the Try again button's click handler (the panel opens a new attempt there, inside the click); uses `Modal` from `@/site/Modal`.
+  - Dialog title "Open over Wi-Fi" while pending and on success.
   - While pending: spinner, "Connecting to <name>…", and the URL being tried (from `onTry`; the panel passes it in as `trying: string | null`).
   - `ok`: "Opened <name> in a new tab." and closes itself after 1.5 s.
   - Failure, title "Couldn't reach <name>", body by reason:
     - `popup_blocked`: "Your browser blocked the new tab. Allow pop-ups for this site, then try again."
     - `closed`: "The robot's tab was closed before it loaded."
     - `other_robot`: "That address now belongs to another robot (<otherName>). <name>'s address has changed: connect it once by USB or Bluetooth to update it."
-    - `timeout`: "Tried: <urls>." followed by a list of likely causes: the robot is off or not on Wi-Fi; this computer and the robot are on different networks; the robot's address changed (connect it once by USB or Bluetooth to update it); the network blocks local names (`.local`), common on campus Wi-Fi; Wi-Fi setup was never done on this robot.
+    - `timeout`: "Tried: <urls>." followed by "Likely causes:" and a list: the robot is off or not on Wi-Fi; this computer and the robot are on different networks; the robot's address changed (connect it once by USB or Bluetooth to update it); the network blocks local names (`.local`), common on campus Wi-Fi; Wi-Fi setup was never done on this robot.
   - Buttons: **Try again** (failure only) and **Close** (calls `handle.cancel()` then `onClose`).
 
 ### web/src/components/connection/ConnectionTab.tsx

@@ -1,12 +1,13 @@
 // Entry of the robot-page bundle: the reduced shell phones load from the robot over
 // Wi-Fi (specs/site.md -> "Robot-page bundle"). Only Control and Connection are included.
 import { formatSlug } from "@xrpcode/core";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { createHashRouter, Navigate, Outlet, RouterProvider } from "react-router";
 import { ConnectionTab } from "@/components/connection/ConnectionTab";
+import { ROBOT_PAGE_LOADED } from "@/connection/open-wifi";
 import { useConnection, useRobot, ConnectionProvider } from "@/connection/react";
 import { ControlBridge } from "@/control/ControlBridge";
 import { ControlPanel } from "@/control/ControlPanel";
@@ -29,6 +30,20 @@ function RobotPageLayout() {
   useEffect(() => {
     if (first && !session && first.connection === null) void connect(first).catch(() => {});
   }, [first, session, connect]);
+
+  // Tell the site tab that opened this page ("Open over Wi-Fi", Connection's open-wifi.ts)
+  // that the robot answered. Once only; "*" is fine since the message carries only the
+  // robot's public id and name.
+  const reported = useRef(false);
+  useEffect(() => {
+    if (reported.current || !first?.id || !window.opener) return;
+    reported.current = true;
+    try {
+      (window.opener as Window).postMessage({ type: ROBOT_PAGE_LOADED, id: first.id, name: first.name }, "*");
+    } catch {
+      /* the opener is gone */
+    }
+  }, [first]);
 
   const current: CurrentRobot = useMemo(
     () => ({ slug, summary: robot ?? first, session, state, robotId: (robot ?? first)?.id ?? null }),

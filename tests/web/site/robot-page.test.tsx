@@ -41,4 +41,16 @@ describe("robot-page bundle", () => {
     render(<RobotPageApp />);
     expect(await screen.findByText("CONNECTION-TAB id1")).toBeInTheDocument();
   });
+
+  it("posts the loaded message to its opener exactly once", async () => {
+    const postMessage = vi.fn();
+    Object.defineProperty(window, "opener", { value: { postMessage }, configurable: true });
+    window.location.hash = "";
+    const { rerender } = render(<RobotPageApp />);
+    expect(await screen.findByText("CONTROL-PANEL")).toBeInTheDocument();
+    rerender(<RobotPageApp />);
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith({ type: "xrp-robot-page-loaded", id: "id1", name: "alice" }, "*");
+    Object.defineProperty(window, "opener", { value: null, configurable: true });
+  });
 });

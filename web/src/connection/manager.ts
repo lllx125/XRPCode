@@ -17,7 +17,7 @@ import {
   fetchRobotStatus,
   normalizeName,
   shortIdFromBleName,
-  type RobotInfo,
+    type RobotInfo,
   type RobotSession,
   type RobotSummary,
   type Transport,
@@ -37,6 +37,14 @@ const KNOWN_ROBOTS_KEY = "xrpcode.knownRobots";
 const RECENT_PAGES_KEY = "xrpcode.recentRobotPages";
 const MAX_RECENT_PAGES = 10;
 const STATUS_POLL_MS = 5000;
+/** How long `identifyPorts()` listens for the REPL prompt after writing "\r". */
+const PROBE_LISTEN_MS = 300;
+/** Timeout of the `info()` call on an idle port. */
+const PROBE_INFO_TIMEOUT_MS = 5000;
+/** A port found busy (or failing to open) is not probed again for this long. */
+const PROBE_RETRY_MS = 10_000;
+/** What an idle MicroPython REPL prints after a carriage return. */
+const REPL_PROMPT = ">>> ";
 
 /** This browser's controller id for the Wi-Fi lease; one per origin, shared by all tabs. */
 export function getBrowserClientId(storage: Storage = localStorage): string {
@@ -58,7 +66,7 @@ export function getBrowserClientId(storage: Storage = localStorage): string {
 }
 
 /** A robot remembered across visits. */
-interface KnownRobot {
+export interface KnownRobot {
   id: string;
   shortId: string;
   name: string;
@@ -76,6 +84,11 @@ export interface ManagerDeps {
   createTransport?(summary: RobotSummary, kind: TransportKind, opts: { takeover?: boolean }): Promise<Transport>;
   /** Page navigation (default: `location.assign`). */
   navigate?(url: string): void;
+  /**
+   * Opens a granted USB port for `identifyPorts()` (default: `new WebSerialTransport(port)` +
+   * `open()`). Must return an already open transport.
+   */
+  openUsbPort?(port: SerialPortLike): Promise<Transport>;
 }
 
 /** Book-keeping for one open link. */
@@ -89,6 +102,22 @@ interface Link {
   hardware: unknown;
 }
 
+/** Default of `deps.openUsbPort`. */
+async function defaultOpenUsbPort(port: SerialPortLike): Promise<Transport> {
+  const t = new WebSerialTransport(port);
+  await t.open();
+  return t;
+}
+
+/** Rejects with `RobotTimeoutError` when `p` takes longer than `ms`. */
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new RobotTimeoutError("The robot did not answer")), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
+
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
 export class BrowserConnectionManager {
@@ -99,6 +128,14 @@ export class BrowserConnectionManager {
   private readonly devices = new Map<string, BluetoothDeviceLike>();
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private pollFailures = 0;
+  /** Robot id found on each granted port object by `identifyPorts()` (#85). */
+  private readonly portIds = new WeakMap<object, string>();
+  /** Ports where the last probe found a running program (value: probe time, ms). */
+  private readonly busyPorts = new WeakMap<object, number>();
+  /** Ports that could not be opened by the last probe, e.g. held by another tab (value: probe time, ms). */
+  private readonly failedPorts = new WeakMap<object, number>();
+  /** The running `identifyPorts()` call, if any. */
+  private identifying: Promise<void> | null = null;
 
   constructor(
     private readonly env: Environment,
@@ -205,35 +242,40 @@ export class BrowserConnectionManager {
     if (this.env.webSerial) {
       const ports = await grantedXrpPorts().catch(() => [] as SerialPortLike[]);
       const ownerOf = (port: SerialPortLike) => [...this.links.values()].find((l) => l.hardware === port);
-      // A rebooted robot comes back as a new port object that no link owns. When the match is
-      // unambiguous (one unowned port, one remembered USB robot without a link), list the port
-      // under that robot instead of as an unnamed duplicate (bug #55). `connect` still checks
-      // the id, so a different robot on that port fails with RobotMismatchError.
-      const unowned = ports.filter((p) => !ownerOf(p));
-      const offlineUsb = known.filter((k) => k.lastTransport === "usb" && !this.links.has(k.id));
-      const adopted = unowned.length === 1 && offlineUsb.length === 1 ? offlineUsb[0] : null;
+      let needsProbe = false;
       ports.forEach((port, i) => {
-        const owner = ownerOf(port);
         const detail = `USB port ${i + 1}`;
         this.ports.set(detail, port);
+        // A port belongs to a robot through its live link, else through the id that
+        // `identifyPorts()` read from it. There is deliberately no guessing from the
+        // remembered robots: with two of them it showed an unnamed duplicate (#55, #85).
+        const owner = ownerOf(port);
+        const knownId = owner ? undefined : this.portIds.get(port);
+        const remembered = knownId ? known.find((k) => k.id === knownId) : undefined;
         const s = owner
           ? upsert(owner.info.shortId, owner.robotId)
-          : adopted
-            ? upsert(adopted.shortId, adopted.id)
+          : remembered
+            ? upsert(remembered.shortId, remembered.id)
             : upsert(null, "usb:" + detail);
         s.transports.usb = { available: true, detail };
-        if (!owner) s.lastSeen = Date.now();
+        if (owner) return;
+        s.lastSeen = Date.now();
+        if (!remembered) {
+          // Unidentified item: show whether the last probe found a program running.
+          s.running = this.busyPorts.has(port) ? true : null;
+          if (!knownId && !this.recentlyProbed(port)) needsProbe = true;
+        }
       });
+      // Identify new ports in the background; `list()` itself stays fast.
+      if (needsProbe && !this.identifying) void this.identifyPorts();
     }
 
     if (this.env.webBluetooth) {
+      // Only robots with a live Bluetooth link are listed (their summary comes from the links
+      // above). Granted devices are not: being granted does not mean the robot is in range
+      // (#88). They stay cached for `connect` / `restore`.
       for (const device of await grantedXrpDevices()) {
-        const name = device.name ?? "";
-        const shortId = shortIdFromBleName(name);
-        this.devices.set(name, device);
-        const s = upsert(shortId, "ble:" + name);
-        s.transports.bluetooth = { available: true, detail: name };
-        s.lastSeen = Date.now();
+        this.devices.set(device.name ?? "", device);
       }
     }
 
@@ -257,6 +299,99 @@ export class BrowserConnectionManager {
       s.best = TRANSPORT_PRIORITY.find((k) => s.transports[k]?.available) ?? null;
     }
     return out;
+  }
+
+  // -- identifying USB ports ------------------------------------------------
+
+  /** True when the last probe of `port` found it busy or unopenable less than `PROBE_RETRY_MS` ago. */
+  private recentlyProbed(port: object): boolean {
+    const t = Math.max(this.busyPorts.get(port) ?? 0, this.failedPorts.get(port) ?? 0);
+    return t > 0 && Date.now() - t < PROBE_RETRY_MS;
+  }
+
+  /**
+   * Identifies granted USB ports without interrupting a running program (#85).
+   * One run at a time: a second call returns the running one's promise. Never throws.
+   */
+  identifyPorts(): Promise<void> {
+    if (!this.identifying) {
+      this.identifying = this.identifyAll().finally(() => {
+        this.identifying = null;
+      });
+    }
+    return this.identifying;
+  }
+
+  private async identifyAll(): Promise<void> {
+    if (!this.env.webSerial) return;
+    const ports = await grantedXrpPorts().catch(() => [] as SerialPortLike[]);
+    let changed = false;
+    for (const port of ports) {
+      const hasLink = [...this.links.values()].some((l) => l.hardware === port);
+      if (hasLink || this.portIds.has(port) || this.recentlyProbed(port)) continue;
+      if (await this.probePort(port)) changed = true;
+    }
+    if (changed) this.emit({ type: "changed" });
+  }
+
+  /** Probes one port. Returns true when its listing changed (identified or found busy). */
+  private async probePort(port: SerialPortLike): Promise<boolean> {
+    let transport: Transport;
+    try {
+      transport = await (this.deps.openUsbPort ?? defaultOpenUsbPort)(port);
+    } catch {
+      // Another tab (or program) holds the port: it stays unidentified with `running: null`.
+      this.failedPorts.set(port, Date.now());
+      return false;
+    }
+    try {
+      // Listen for the prompt. Ctrl-C is never sent here: it would stop a running program.
+      let text = "";
+      const decoder = new TextDecoder();
+      const off = transport.onData((d) => {
+        text += decoder.decode(d, { stream: true });
+      });
+      await transport.write(new TextEncoder().encode("\r"));
+      await new Promise((r) => setTimeout(r, PROBE_LISTEN_MS));
+      off();
+
+      if (!text.endsWith(REPL_PROMPT)) {
+        // A program is running (it prints something else or nothing): remember that.
+        this.busyPorts.set(port, Date.now());
+        return true;
+      }
+      // The REPL is idle, so asking for the robot's identity is safe.
+      const session = new ReplRobotSession(transport);
+      const info = await withTimeout(session.info(), PROBE_INFO_TIMEOUT_MS);
+      this.busyPorts.delete(port);
+      this.portIds.set(port, info.id);
+      this.remember(info, "usb", null);
+      return true;
+    } catch {
+      this.failedPorts.set(port, Date.now());
+      return false;
+    } finally {
+      // Always release the port so that clicking the card can open it.
+      await transport.close().catch(() => undefined);
+    }
+  }
+
+  // -- remembered robots -----------------------------------------------------
+
+  /** Removes a remembered robot. A robot with a live link stays listed while the link lasts. */
+  forget(robotId: string): void {
+    const rest = this.known().filter((k) => k.id !== robotId);
+    try {
+      this.storage.setItem(KNOWN_ROBOTS_KEY, JSON.stringify(rest));
+    } catch {
+      /* storage blocked: nothing to forget */
+    }
+    this.emit({ type: "changed" });
+  }
+
+  /** The stored entry of a remembered robot (the panel needs `name` and `lastIp` for "Open over Wi-Fi"). */
+  rememberedRobot(robotId: string): KnownRobot | null {
+    return this.known().find((k) => k.id === robotId) ?? null;
   }
 
   // -- connecting ------------------------------------------------------------
@@ -304,6 +439,8 @@ export class BrowserConnectionManager {
     // open throws "port is already open" (bug #61). A closed session has left `links` already.
     const live = summary.id ? this.links.get(summary.id) : undefined;
     if (live && live.kind === transport) return live.session;
+    // Opening a port that `identifyPorts()` is probing would fail: wait for the probe to end.
+    if (transport === "usb" && this.identifying) await this.identifying;
     const t = await (this.deps.createTransport ?? this.defaultTransport.bind(this))(summary, transport, opts);
     return this.adopt(t, summary.id, transport, null, summary.transports[transport]?.detail ?? null);
   }
@@ -431,8 +568,11 @@ export class BrowserConnectionManager {
    */
   async restore(match: (s: RobotSummary) => boolean): Promise<RobotSession | null> {
     const robots = (await this.list()).filter(match);
-    for (const s of robots) {
-      if (this.links.has(s.id ?? "")) continue;
+    for (const robot of robots) {
+      if (this.links.has(robot.id ?? "")) continue;
+      // `list()` does not show granted Bluetooth devices (they may be out of range), but a
+      // restore may still try the granted device that belongs to this robot.
+      const s = this.withGrantedBluetooth(robot);
       for (const kind of ["usb", "bluetooth"] as const) {
         if (!s.transports[kind]?.available) continue;
         try {
@@ -443,6 +583,16 @@ export class BrowserConnectionManager {
       }
     }
     return null;
+  }
+
+  /** `summary` with its granted Bluetooth device (matched by short id) marked available, for `restore`. */
+  private withGrantedBluetooth(summary: RobotSummary): RobotSummary {
+    if (summary.transports.bluetooth?.available || !summary.shortId) return summary;
+    for (const [name] of this.devices) {
+      if (shortIdFromBleName(name) !== summary.shortId) continue;
+      return { ...summary, transports: { ...summary.transports, bluetooth: { available: true, detail: name } } };
+    }
+    return summary;
   }
 
   // -- robot page: status polling -------------------------------------------
