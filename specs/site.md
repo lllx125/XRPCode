@@ -228,6 +228,7 @@ All site UI (app pages, dialogs and the robot-page bundle) styles itself with th
 The robot serves a bootstrap page that loads this bundle from `https://xrpcode.cornellcuprobotics.com/robot-page/v1/robot-page.js` (see XRP local, `page.py`). Phones use it over Wi-Fi without the app.
 
 - `web/src/robot-page/main.tsx`: mounts into `#root` a reduced shell: `<I18nextProvider><ThemeProvider><ConnectionProvider>` (Connection detects `window.__XRP_ROBOT__` and runs in `robotPage` mode), connects to the robot automatically (`useConnection().connect` for the single robot), mounts `<UpdatePrompt>`, then a `createHashRouter` (React Router library mode) with the routes `#/control` (default) and `#/connection`, rendering the same `<TopBar>`, `<ControlBridge>` and subpage components.
+  - Once the robot is listed (its `/xrp/status` answered), posts `{type: "xrp-robot-page-loaded", id, name}` to `window.opener` (if any) once, target origin `"*"` (the message only carries the robot's public id and name). The site's "Open over Wi-Fi" uses it to know that the page loaded (Connection, `open-wifi.ts`).
 - Included subpages: **Control** (default) and **Connection** only. Code is not included: people are not expected to code on a phone (decision 2026-11-20, issue #23); the Control Panel's file dropdown runs existing programs. Twin and Agent are not included (Agent needs the app; Twin's 3D libraries are large).
 - i18n and the theme toggle are included (same components).
 - `web/vite.robot-page.config.ts`: Vite library build (`build.lib = { entry: "src/robot-page/main.tsx", formats: ["es"], fileName: () => "robot-page.js" }`, `cssFileName: "robot-page"`), `minify: true`, target `es2020`, everything bundled into one file (`inlineDynamicImports`), output `web/public/robot-page/v1/` (`robot-page.js`, `robot-page.css`), run before `react-router build` so the files are copied into `build/client`. The `v1` path segment changes only when `robotPageVersion` changes in XRP local, so robots with an older service keep loading a compatible bundle.
@@ -271,7 +272,7 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 
 ### tests/web/site/robot-page.test.tsx
 
-- With `window.__XRP_ROBOT__` set and a mocked `ConnectionProvider`: the bundle's shell renders Control first, `#/connection` shows the Connection tab, and Code/Twin/Agent links are absent.
+- With `window.__XRP_ROBOT__` set and a mocked `ConnectionProvider`: the bundle's shell renders Control first, `#/connection` shows the Connection tab, and Code/Twin/Agent links are absent. With a fake `window.opener`, it posts `{type: "xrp-robot-page-loaded", id, name}` exactly once after the robot is listed.
 
 ### tests/web/site/i18n.test.ts
 

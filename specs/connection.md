@@ -46,9 +46,11 @@ Website (`web/src/connection/`):
 - `web/src/connection/transports/webbluetooth.ts` (Bluetooth via Web Bluetooth)
 - `web/src/connection/app-client.ts` (`appRequest`, `appSocket`, `AppClient`, `AppRobotSession`)
 - `web/src/connection/manager.ts` (`BrowserConnectionManager`, `getBrowserClientId`)
+- `web/src/connection/open-wifi.ts` (`openRobotPageOverWifi`: opens a remembered robot's own page over Wi-Fi and reports whether it loaded)
 - `web/src/connection/react.tsx` (`ConnectionProvider`, hooks)
 - `web/src/components/connection/ConnectionPanel.tsx` (home-page robot selection)
 - `web/src/components/connection/RobotCard.tsx` (one robot widget)
+- `web/src/components/connection/OpenWifiDialog.tsx` (progress / result popup of "Open over Wi-Fi")
 - `web/src/components/connection/ConnectionTab.tsx` (Connection subpage content)
 - `web/src/components/connection/WifiSetupDialog.tsx` (Wi-Fi setup popup)
 - `web/src/components/connection/ConnectPrompt.tsx` (shown on a robot page that is not connected)
@@ -391,12 +393,24 @@ Browser-only connection management, used when the app is not available.
 
 - `getBrowserClientId(storage: Storage = localStorage): string`: returns `storage["xrpcode.clientId"]`, creating a random 128-bit hex id the first time.
 - `class BrowserConnectionManager`
-  - `constructor(env: Environment, storage: Storage = localStorage, deps: {createTransport?(summary, kind, opts): Promise<Transport>; navigate?(url): void} = {})`. `deps` is for tests: `createTransport` must return an already open transport; `navigate` replaces `location.assign`.
+  - `constructor(env: Environment, storage: Storage = localStorage, deps: {createTransport?(summary, kind, opts): Promise<Transport>; navigate?(url): void; openUsbPort?(port): Promise<Transport>} = {})`. `deps` is for tests: `createTransport` must return an already open transport; `navigate` replaces `location.assign`; `openUsbPort` opens a granted port for `identifyPorts()` (default: `new WebSerialTransport(port)` + `open()`) and must return an already open transport.
+  - `type KnownRobot = {id, shortId, name, model, lastTransport, lastIp, lastSeen}` is exported.
   - `list(): Promise<RobotSummary[]>`:
-    - Granted USB ports (`grantedXrpPorts`), unidentified until opened. A port is matched to a robot through its live link (`link.hardware === port`). A rebooted robot re-enumerates as a **new** port object, so: when exactly one granted port has no link and exactly one remembered robot whose `lastTransport` is `usb` has no live link, that port is listed under the remembered robot (no unnamed duplicate; `connect` still checks `expectedId`, bug #55).
-    - Granted Bluetooth devices (`grantedXrpDevices`), with `shortId` from the device name and `name` from the remembered list.
+    - Granted USB ports (`grantedXrpPorts`). A port is matched to a robot by its live link (`link.hardware === port`), else by the id `identifyPorts()` found for that port object (`portIds: WeakMap<port, robotId>`). A matched port is listed under its robot (`transports.usb = {available: true, detail: "USB port N"}`). An unmatched port is an unidentified item (`id`, `name` and `shortId` null) whose `running` is `true` when the last probe of that port found a running program, else `null`. The old "one unowned port + one remembered USB robot" guess (bug #55) is removed: it showed an unnamed duplicate as soon as two remembered robots were last used over USB (bug #85).
+      - When `list()` finds an unmatched port that is not being probed, it starts `identifyPorts()` in the background (not awaited), so `list()` stays fast.
+    - Bluetooth: only robots with a live Bluetooth link. Granted devices (`grantedXrpDevices`) are **not** listed: being granted does not mean the robot is in range (user decision, #88). They are still used by `restore()`.
     - On the robot page: the robot from `fetchRobotStatus(location.host)`.
     - Remembered robots from `storage["xrpcode.knownRobots"]` (`{id, shortId, name, model, lastTransport, lastIp, lastSeen}[]`) are merged in by `shortId`.
+  - `identifyPorts(): Promise<void>`: identifies granted USB ports without interrupting a running program (#85). One run at a time (a second call while one runs returns the running one's promise). For each granted port that has no link, has no entry in `portIds`, and was not found busy in the last 10 s:
+    1. `deps.openUsbPort(port)`. If that throws (e.g. another tab holds the port), skip the port: it stays unidentified with `running: null`.
+    2. Write `"\r"` and collect console bytes for 300 ms.
+    3. If the decoded text ends with `">>> "`, the REPL is idle: build a `ReplRobotSession` on the transport, `info()` with a 5 s timeout, store `portIds.set(port, info.id)` and `remember(info, "usb", null)`. Otherwise a program is running: remember the port as busy (`busyPorts: WeakMap<port, timestamp>`), so it is listed with `running: true`, and do not send Ctrl-C.
+    4. Always close the transport afterwards (`finally`), so clicking the card can open the port again.
+    - Emits `changed` when a port was identified or found busy. Errors never throw.
+    - `connect()` over USB waits for a running `identifyPorts()` to finish before opening the port.
+    - A rebooted or re-plugged robot comes back as a new port object with no `portIds` entry, so it is probed again.
+  - `forget(robotId: string): void`: removes the robot from `storage["xrpcode.knownRobots"]` and emits `changed`. A robot with a live link is still listed while the link lasts.
+  - `rememberedRobot(robotId: string): KnownRobot | null`: the stored entry (the panel needs `name` and `lastIp` for "Open over Wi-Fi").
   - `searchUsb(): Promise<RobotSession>` (chooser → open → `info()` → remember).
   - `searchBluetooth(): Promise<RobotSession>`.
   - `connect(summary: RobotSummary, transport: TransportKind, opts?: {takeover?: boolean}): Promise<RobotSession>`: opens the transport (`WebSocketTransport` with `location.host` and `getBrowserClientId()` on the robot page), creates a `ReplRobotSession`, and on USB/Bluetooth calls `info()`. Then remembers the robot.
@@ -411,6 +425,23 @@ Browser-only connection management, used when the app is not available.
   - `recentRobotPages(): string[]`.
   - No automatic transport upgrade in the browser. When a granted USB port for a connected robot is plugged in (`navigator.serial` `connect` event), it only emits a `"usbAvailable"` event so the UI can offer a switch.
 
+### web/src/connection/open-wifi.ts
+
+Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) from the HTTPS site, and finds out whether it loaded. The site cannot probe `http://<robot>` itself (mixed content, Private Network Access), so the robot page reports back: the robot-page bundle posts a message to its opener once it reaches the robot (see `specs/site.md` -> robot-page bundle).
+
+- `const ROBOT_PAGE_LOADED = "xrp-robot-page-loaded"` (message `type`).
+- `type WifiOpenResult = {ok: true; url: string} | {ok: false; reason: "popup_blocked" | "closed" | "timeout" | "other_robot"; tried: string[]; otherName?: string}`.
+- `openRobotPageOverWifi(target: {id: string; name: string; lastIp: string | null}, opts: {onTry?(url: string): void; timeoutMs?: number; win?: Window}): {result: Promise<WifiOpenResult>; cancel(): void}`:
+  - Must be called synchronously from a click handler (pop-up blockers allow `window.open` only there).
+  - Candidates, in order: `http://<lastIp>/` (when `lastIp` is set), then `http://<name>.local/`.
+  - `win.open(candidates[0], "_blank")` (`win` defaults to `window`; no `noopener`, the robot page needs `window.opener`). A `null` result → `{ok: false, reason: "popup_blocked"}`.
+  - Listens to `message` events on `win`. A message whose `source` is the opened window and whose `data.type === ROBOT_PAGE_LOADED`:
+    - `data.id === target.id` → `{ok: true, url}`.
+    - another id → `{ok: false, reason: "other_robot", otherName: data.name}` (the address now belongs to a different robot).
+  - After `timeoutMs` (default 8000) with no such message, if another candidate is left, navigates the opened window to it (`opened.location.href = next`, allowed cross-origin), calls `onTry(next)`, and waits again. When none is left → `{ok: false, reason: "timeout"}`. `tried` lists every URL tried.
+  - The opened window being closed (checked every 500 ms) → `{ok: false, reason: "closed"}`.
+  - `onTry(candidates[0])` is called right after opening. `cancel()` removes the listener and timers and resolves nothing further; the result promise settles once. Listeners and timers are removed when it settles.
+
 ### web/src/connection/react.tsx
 
 - `<ConnectionProvider>`: created once above all robot routes (Site), so connections survive client-side navigation.
@@ -424,23 +455,43 @@ Browser-only connection management, used when the app is not available.
 
 ### web/src/components/connection/ConnectionPanel.tsx
 
-- `<ConnectionPanel>` on `/`: three rows in this order: **Wire (USB)**, **Bluetooth**, **Wi-Fi**.
-  - Each robot appears in exactly one row: its `best` available transport. A robot with no available transport but a remembered entry appears greyed in the row of its `lastTransport`, labelled "offline".
-- App mode: rows show `robots` from `AppClient.subscribe`, updated live.
+- `<ConnectionPanel>` on `/` (redesigned in #88). Up to four sections, in this order: **USB**, **Bluetooth**, **Wi-Fi**, **My robots**.
+  - **Found** robots (some transport `available`) appear in exactly one of the first three sections: their `best` transport. **My robots** lists the remembered robots that are not found right now (no available transport). A remembered robot that is found moves out of My robots into its section.
+- App mode (the app discovers all three transports): USB, Bluetooth and Wi-Fi sections with the found robots, updated live; My robots with the offline robots, shown dimmed, not clickable and with no actions (the app finds them again by itself).
 - Browser mode:
-  - The USB row shows granted ports plus a **Search USB** button (only if `env.webSerial`).
-  - The Bluetooth row shows granted devices plus **Search Bluetooth** (only if `env.webBluetooth`).
-  - The Wi-Fi row shows a text field "Robot name or address" with **Open**, which calls `openRobotPage`, plus the recent robot pages. Its label says it opens the robot's own page.
-- Robot-page mode: shows only this robot (Wi-Fi row) and connects to it immediately on click.
-- Clicking a card:
-  - Calls `connect(summary)` (app mode lets the app choose the best transport; browser mode uses the card's row).
+  - **USB** (only if `env.webSerial`): robots found over USB (identified ports and unidentified ports), with a **Search USB** button in the section header (`browser.searchUsb()`).
+  - **Bluetooth** (only if `env.webBluetooth`): robots connected over Bluetooth now, with a **Search Bluetooth** button in the section header (`browser.searchBluetooth()`).
+  - **Wi-Fi**: hidden (the site cannot detect Wi-Fi robots, #88).
+  - **My robots**: each remembered robot not found right now, with two actions:
+    - **Open over Wi-Fi**: calls `openRobotPageOverWifi({id, name, lastIp}, …)` synchronously in the click handler (`browser.rememberedRobot(id)` gives `name` and `lastIp`) and shows `<OpenWifiDialog>` with the handle.
+    - **Forget** (icon button, `aria-label` "Forget <name>"): `browser.forget(id)`, no confirmation.
+  - The manual "Robot name or address" field is removed, except as a fallback on a browser with neither Web Serial nor Web Bluetooth (e.g. iPhone): there a compact "Open a robot by address" form (input + **Open**, `browser.openRobotPage(input)`) is shown, since such a browser cannot connect any other way and may have no remembered robots yet.
+- Robot-page mode: shows only this robot (Wi-Fi section) and connects to it immediately on click.
+- Layout and look:
+  - Each section is a panel (`card`): a header row with the transport icon in a small tinted tile, the title, a one-line description (USB "Robots plugged in with a cable", Bluetooth "Wireless, up to a few meters", Wi-Fi "Robots on the same network", My robots "Robots this browser has connected to before"), a count chip when non-empty, and the section's action button on the right (`btn btn-secondary btn-sm` with an icon: `Search`). Below 640 px the button wraps under the title.
+  - The body is a grid of `RobotCard`s (two columns from 640 px). Empty sections show a short muted hint inside the panel instead of a blank area: USB "Plug in your XRP, then click Search USB." (app mode: "Plug in your XRP with a USB cable."); Bluetooth "Turn on your XRP, then click Search Bluetooth." (app mode: "Turn on your XRP nearby."); Wi-Fi "No robots on this network."; My robots is hidden when empty.
+  - Sections are separated by `gap-5`; the panel column is `max-w-3xl`, centered. Uses the existing design tokens and component classes in `web/src/app.css` (no new colors), and works in light and dark themes.
+- Clicking a found card:
+  - Calls `connect(summary)` (app mode lets the app choose the best transport; browser mode uses the card's section).
   - Then `navigate(robotHref(formatSlug(name, shortId)))` (React Router; `robotHref` from `web/src/site/routes.ts`).
   - If the connection is refused with `RobotBusyError`, shows "Controlled by another device" with **Take over**, which retries with `takeover: true` (Wi-Fi only).
 - After connecting, if `info().svc` is null or `info().wifi.configured` is false, and Wi-Fi setup was not dismissed for this robot id (`localStorage["xrpcode.wifiSetupDismissed"]` set), opens `<WifiSetupDialog>`.
 
 ### web/src/components/connection/RobotCard.tsx
 
-- `<RobotCard summary onClick controlledElsewhere?>` (`controlledElsewhere` is set by the panel after a `RobotBusyError`): shows the robot's picture (`useContext(ThumbnailContext)(summary.id)`, when it returns a URL; otherwise a generic XRP icon), the name (or "XRP" when unknown), model, short id, the transport badge, state (`connected`/`running`/`offline`/`controlled elsewhere`), and an **Identify** button. Identify calls `session.identify()` when connected, and is hidden otherwise.
+- `<RobotCard summary onClick? controlledElsewhere? actions?>` (`controlledElsewhere` is set by the panel after a `RobotBusyError`; `actions: ReactNode` is rendered at the right end, used by My robots; without `onClick` the card is not clickable): shows the robot's picture (`useContext(ThumbnailContext)(summary.id)`, when it returns a URL; otherwise a generic XRP icon), the name (or "XRP on USB" for an unidentified USB port, "XRP" otherwise when unknown), model, short id, the transport badge, state (`connected`/`running`/`offline`/`controlled elsewhere`; an unidentified port shows "running a program" when `running` is true, else "click to connect"), for an offline remembered robot "last connected <relative time>" from `lastSeen`, and an **Identify** button. Identify calls `session.identify()` when connected, and is hidden otherwise.
+
+### web/src/components/connection/OpenWifiDialog.tsx
+
+- `<OpenWifiDialog name handle onRetry onClose>`: `handle` is the `{result, cancel}` from `openRobotPageOverWifi`; `onRetry` is called from the Try again button's click handler (the panel opens a new attempt there, inside the click); uses `Modal` from `@/site/Modal`.
+  - While pending: spinner, "Connecting to <name>…", and the URL being tried (from `onTry`; the panel passes it in as `trying: string | null`).
+  - `ok`: "Opened <name> in a new tab." and closes itself after 1.5 s.
+  - Failure, title "Couldn't reach <name>", body by reason:
+    - `popup_blocked`: "Your browser blocked the new tab. Allow pop-ups for this site, then try again."
+    - `closed`: "The robot's tab was closed before it loaded."
+    - `other_robot`: "That address now belongs to another robot (<otherName>). <name>'s address has changed: connect it once by USB or Bluetooth to update it."
+    - `timeout`: "Tried: <urls>." followed by a list of likely causes: the robot is off or not on Wi-Fi; this computer and the robot are on different networks; the robot's address changed (connect it once by USB or Bluetooth to update it); the network blocks local names (`.local`), common on campus Wi-Fi; Wi-Fi setup was never done on this robot.
+  - Buttons: **Try again** (failure only) and **Close** (calls `handle.cancel()` then `onClose`).
 
 ### web/src/components/connection/ConnectionTab.tsx
 
@@ -680,18 +731,25 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 
 ### tests/web/connection/manager.test.ts
 
-- `list()` merges granted Bluetooth devices with remembered robots by short id.
+- A granted Bluetooth device without a live link is not listed as available.
+- `identifyPorts()` (fake `openUsbPort` built on `FakeRobot`): an idle port is identified, listed under its remembered robot by id (with two remembered USB robots, the right one: bug #85), and its transport is closed afterwards; a port that does not answer with `>>> ` within 300 ms is listed unidentified with `running: true` and receives no Ctrl-C; a port whose open throws is listed unidentified with `running: null`; a second call while one runs does not open the port twice.
+- `forget(id)` removes the robot from storage and from `list()`; `rememberedRobot(id)` returns the stored entry.
 - After `searchUsb()` (mocked transport), `session.refreshInfo()` returning a new name makes `list()` report the new name and fires a `changed` event.
 - `connect` to a robot that already has a session on another transport closes the old session only after the new `info()` matches. On mismatch, it keeps the old one.
 - `openRobotPage("10.49.242.25")` navigates to `http://10.49.242.25/`; `openRobotPage("Alice Bot")` → `http://alice-bot.local/`. Recent list is capped at 10 entries, most recent first.
 - `getBrowserClientId` returns the same id twice and stores it in the given `Storage`.
+
+### tests/web/connection/open-wifi.test.ts
+
+- With a fake `win` (fake `open`, fake opened window, dispatched `message` events) and fake timers: a message from the opened window with the target id → `{ok: true}`; another id → `other_robot` with `otherName`; a message from another source is ignored; no message → after 8 s the window navigates to `http://<name>.local/` (`onTry` called), after another 8 s → `timeout` with both URLs in `tried`; `lastIp: null` starts with `.local`; `open` returning `null` → `popup_blocked`; the window closing → `closed`.
 
 ### tests/web/connection/components.test.tsx (React Testing Library)
 
 - `AppUpdateBanner`: nothing in browser mode or without `update`; with `update` shows the versions and a Download link to `update.url`, and closing hides it and keeps it hidden for that version (a newer version shows again); an app older than `MIN_APP_VERSION` gets the required banner with no close button.
 - `isOlderVersion`: `0.9.1 < 0.10.0`, `v1.2 == 1.2.0`, `1.0.0` not older than `1.0.0`; `probeApp` passes a well-formed `update` and turns a malformed one into `null`.
 
-- `ConnectionPanel`: a robot available over USB and Bluetooth appears only in the USB row; an offline remembered robot appears greyed in its last row. In browser mode on iPhone, no Search buttons are shown, only the Wi-Fi field.
+- `ConnectionPanel`: a robot available over USB and Bluetooth appears only in the USB section; in browser mode there is no Wi-Fi section, and an offline remembered robot appears in My robots with **Open over Wi-Fi** and **Forget** (Forget calls `browser.forget(id)`); in app mode the Wi-Fi section is shown and My robots cards have no actions; an unidentified USB item with `running: true` reads "XRP on USB" and "running a program"; on iPhone (no Web Serial / Web Bluetooth) no Search buttons are shown and the "Open a robot by address" fallback is.
+- `OpenWifiDialog`: shows the pending text, then the timeout reasons when the result is `timeout`, and Close calls `cancel`.
 - `ConnectionTab`: unavailable transports are disabled with a reason. In browser mode, the Wi-Fi button reads "Open robot page". Typing a valid new name and pressing Enter calls `setName` then `refreshInfo` once.
 - `WifiSetupDialog` (XRP local helpers mocked): an invalid name disables Save; while `setupWifi` is pending the progress view shows "Setting up Wi-Fi on the robot..." and the step reported through `onStep` ("Joining home"); a `wifi_failed` error with `status: -3` shows "Wrong password. (status -3)" (the real `wifiFailureReason` is kept in the mock).
 
