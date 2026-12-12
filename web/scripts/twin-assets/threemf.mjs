@@ -117,7 +117,10 @@ function parseModelXml(files, modelPath) {
   return { scale, colorGroups, objects, items: model.build?.item ?? [] };
 }
 
-function parseThreeMFInternal(bytes, groupByColor) {
+function parseThreeMFInternal(bytes, groupByColor, keepObjects = null, sourceName = "3MF") {
+  // Optional filter: names of the mesh objects to keep (null keeps every object).
+  const keep = keepObjects ? new Set(keepObjects) : null;
+  const seenNames = new Set();
   const files = unzipSync(new Uint8Array(bytes));
   const rootPath = "3D/3dmodel.model";
   const cache = new Map();
@@ -150,7 +153,9 @@ function parseThreeMFInternal(bytes, groupByColor) {
       throw new Error(`Missing object id "${objectId}" in ${modelPath}`);
     }
 
-    if (obj.mesh) {
+    if (obj["@_name"] !== undefined) seenNames.add(String(obj["@_name"]));
+    // Skip mesh objects that are not in the keep list; their components (if any) are still walked.
+    if (obj.mesh && (!keep || keep.has(String(obj["@_name"])))) {
       const verts = obj.mesh.vertices?.vertex ?? [];
       const tris = obj.mesh.triangles?.triangle ?? [];
       const m = worldTransform;
@@ -250,6 +255,11 @@ function parseThreeMFInternal(bytes, groupByColor) {
     emitObject(rootPath, item["@_objectid"], itemTransform);
   }
 
+  // Every requested object must exist, so a typo in assembly.json fails the build.
+  for (const name of keep ?? []) {
+    if (!seenNames.has(name)) throw new Error(`Unknown 3MF object "${name}" in ${sourceName}`);
+  }
+
   return Array.from(buckets.values()).map((b) => ({
     color: b.color,
     positions: new Float32Array(b.positions),
@@ -260,11 +270,12 @@ function parseThreeMFInternal(bytes, groupByColor) {
 /**
  * Reads a 3MF archive and merges all build items into one indexed mesh in meters.
  * @param {string} path
+ * @param {{objects?: string[]}} [options] `objects`: keep only the mesh objects with these names.
  * @returns {Promise<{positions: Float32Array, indices: Uint32Array}>}
  */
-export async function readThreeMF(path) {
+export async function readThreeMF(path, options = {}) {
   const bytes = await readFile(path);
-  const [single] = parseThreeMFInternal(bytes, false);
+  const [single] = parseThreeMFInternal(bytes, false, options.objects ?? null, path);
   return single ?? { positions: new Float32Array(0), indices: new Uint32Array(0) };
 }
 

@@ -407,7 +407,8 @@ export async function buildTwinAssets(options = {}) {
         }
       } else {
         const partPath = path.resolve(rootDir, part.source);
-        const { positions, indices } = await readThreeMF(partPath);
+        // `objects` (optional) keeps only the named 3MF objects, e.g. drops slicer helper bodies.
+        const { positions, indices } = await readThreeMF(partPath, { objects: part.objects });
         const buffer = doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
         const posAcc = doc.createAccessor().setBuffer(buffer).setType("VEC3").setArray(positions);
         const idxAcc = doc.createAccessor().setBuffer(buffer).setType("SCALAR").setArray(indices);

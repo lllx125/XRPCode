@@ -13,6 +13,7 @@
     {
       "name": "frame",
       "source": "assets-src/XRP-3D-Printing-Files/Single Part Frame V1.3.3MF",
+      "objects": ["body202639"],
       "license": "unknown",
       "include": true,
       "color": "#3b73a8",

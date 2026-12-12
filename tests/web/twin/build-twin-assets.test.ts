@@ -115,6 +115,31 @@ describe("Digital Twin asset build tools", () => {
     expect(maxY).toBeCloseTo(1 * 0.0254, 6);
   });
 
+  it("threemf.mjs keeps only the listed objects and rejects unknown names", async () => {
+    // Two named unit cubes; "b" is moved 5 mm along x by its component transform.
+    const cube = (id, name) => `<object id="${id}" name="${name}" type="model"><mesh><vertices>` +
+      [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]].map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join("") +
+      `</vertices><triangles><triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/></triangles></mesh></object>`;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <resources>${cube(1, "a")}${cube(2, "b")}
+    <object id="3" type="model"><components>
+      <component objectid="1"/><component objectid="2" transform="1 0 0 0 1 0 0 0 1 5 0 0"/>
+    </components></object>
+  </resources>
+  <build><item objectid="3"/></build>
+</model>`;
+    const file = path.join(tmpDir, "named-objects.3mf");
+    await writeFile(file, zipSync({ "3D/3dmodel.model": new TextEncoder().encode(xml) }));
+
+    expect((await readThreeMF(file)).positions.length / 3).toBe(8);
+    const onlyB = await readThreeMF(file, { objects: ["b"] });
+    expect(onlyB.positions.length / 3).toBe(4);
+    expect(onlyB.indices.length / 3).toBe(2);
+    expect(Math.min(...Array.from(onlyB.positions).filter((_, i) => i % 3 === 0))).toBeCloseTo(0.005, 6);
+    await expect(readThreeMF(file, { objects: ["missing"] })).rejects.toThrow('Unknown 3MF object "missing"');
+  });
+
   it("kicad.mjs reads footprints and normalizes {slash} in net names", async () => {
     const footprints = await readFootprints(path.join(FIXTURES, "sample.kicad_pcb"));
     expect(footprints.size).toBe(2);
