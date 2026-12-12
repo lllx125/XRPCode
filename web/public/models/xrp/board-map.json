@@ -257,116 +257,1695 @@
           ]
         },
         {
-          "id": "io_1",
-          "ref": "J5",
-          "label": "I/O header 1",
-          "kind": "io",
-          "pins": [
-            "GPIO0/DIST_TRIG",
-            "GPIO1/DIST_ECHO",
-            "GPIO2/ENCODER_4A",
-            "GPIO3/ENCODER_4B",
-            "GPIO4/SDA0",
-            "GPIO5/SCL0",
-            "GPIO6/SERVO_1",
-            "GPIO7/SERVO_3",
-            "GPIO8/SERVO_4",
-            "GPIO9/SERVO_2",
-            "GPIO10/MOTOR_4_IN1",
-            "GPIO11/MOTOR_4_IN2",
-            "GPIO12",
-            "GPIO13",
-            "GPIO14",
-            "GPIO15"
-          ],
-          "position": [
-            0.0089,
-            0.0101,
-            -0.0003
-          ],
-          "normal": [
-            0,
-            1,
-            0
-          ]
-        },
-        {
-          "id": "io_2",
-          "ref": "J4",
-          "label": "I/O header 2",
-          "kind": "io",
-          "pins": [
-            "GPIO36/USER_BUTTON",
-            "GPIO38/SDA1",
-            "GPIO39/SCL1",
-            "GPIO42/CURRENT_M4",
-            "GPIO43/CURRENT_MR",
-            "GPIO24/ENCODER_RA",
-            "GPIO25/ENCODER_RB",
-            "GPIO32/MOTOR_R_IN1",
-            "GPIO33/MOTOR_R_IN2",
-            "MOTOR_R/4_VREF",
-            "MOTOR_R/4_~{FAULT}"
-          ],
-          "position": [
-            0.0114,
-            0.0101,
-            -0.0003
-          ],
-          "normal": [
-            0,
-            1,
-            0
-          ]
-        },
-        {
-          "id": "io_3",
-          "ref": "J6",
-          "label": "I/O header 3",
-          "kind": "io",
-          "pins": [
-            "GPIO46/VIN_MEAS",
-            "GPIO45/LINE_R",
-            "GPIO44/LINE_L",
-            "GPIO22/ENCODER_3A",
-            "GPIO21/MOTOR_3_IN2",
-            "GPIO20/MOTOR_3_IN1",
-            "GPIO19",
-            "GPIO18",
-            "GPIO17",
-            "GPIO16"
-          ],
-          "position": [
-            -0.0089,
-            0.0101,
-            -0.0003
-          ],
-          "normal": [
-            0,
-            1,
-            0
-          ]
-        },
-        {
-          "id": "io_4",
+          "id": "exp_j7_1",
           "ref": "J7",
-          "label": "I/O header 4",
+          "label": "VBATT",
           "kind": "io",
+          "pin": "1",
+          "group": "Expansion header J7",
           "pins": [
-            "GPIO41/CURRENT_M3",
-            "GPIO40/CURRENT_ML",
-            "GPIO23/ENCODER_3B",
-            "GPIO35/MOTOR_L_IN2",
-            "GPIO34/MOTOR_L_IN1",
-            "GPIO31/ENCODER_LB",
-            "GPIO30/ENCODER_LA",
-            "MOTOR_L/3_~{FAULT}",
+            "VBATT"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            0.0238
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_2",
+          "ref": "J7",
+          "label": "VRAW",
+          "kind": "io",
+          "pin": "2",
+          "group": "Expansion header J7",
+          "pins": [
+            "VRAW"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            0.0213
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_3",
+          "ref": "J7",
+          "label": "GND",
+          "kind": "io",
+          "pin": "3",
+          "group": "Expansion header J7",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            0.0187
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_4",
+          "ref": "J7",
+          "label": "VIN_EN (active low)",
+          "kind": "io",
+          "pin": "4",
+          "group": "Expansion header J7",
+          "pins": [
+            "~{VIN_EN}"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            0.0162
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_5",
+          "ref": "J7",
+          "label": "VIN",
+          "kind": "io",
+          "pin": "5",
+          "group": "Expansion header J7",
+          "pins": [
+            "VIN"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            0.0137
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_6",
+          "ref": "J7",
+          "label": "5V",
+          "kind": "io",
+          "pin": "6",
+          "group": "Expansion header J7",
+          "pins": [
+            "5V"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            0.0111
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_7",
+          "ref": "J7",
+          "label": "NEOPIXEL_OUT",
+          "kind": "io",
+          "pin": "7",
+          "group": "Expansion header J7",
+          "pins": [
+            "NEOPIXEL_OUT"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            0.0086
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_8",
+          "ref": "J7",
+          "label": "GND",
+          "kind": "io",
+          "pin": "8",
+          "group": "Expansion header J7",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            0.006
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_9",
+          "ref": "J7",
+          "label": "GPIO41 · CURRENT_M3",
+          "kind": "io",
+          "pin": "9",
+          "group": "Expansion header J7",
+          "pins": [
+            "GPIO41/CURRENT_M3"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            0.0035
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_10",
+          "ref": "J7",
+          "label": "GPIO40 · CURRENT_ML",
+          "kind": "io",
+          "pin": "10",
+          "group": "Expansion header J7",
+          "pins": [
+            "GPIO40/CURRENT_ML"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            0.001
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_11",
+          "ref": "J7",
+          "label": "POWER_GOOD",
+          "kind": "io",
+          "pin": "11",
+          "group": "Expansion header J7",
+          "pins": [
+            "POWER_GOOD"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            -0.0016
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_12",
+          "ref": "J7",
+          "label": "GPIO23 · ENCODER_3B",
+          "kind": "io",
+          "pin": "12",
+          "group": "Expansion header J7",
+          "pins": [
+            "GPIO23/ENCODER_3B"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            -0.0041
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_13",
+          "ref": "J7",
+          "label": "GND",
+          "kind": "io",
+          "pin": "13",
+          "group": "Expansion header J7",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            -0.0067
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_14",
+          "ref": "J7",
+          "label": "GPIO35 · MOTOR_L_IN2",
+          "kind": "io",
+          "pin": "14",
+          "group": "Expansion header J7",
+          "pins": [
+            "GPIO35/MOTOR_L_IN2"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            -0.0092
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_15",
+          "ref": "J7",
+          "label": "GPIO34 · MOTOR_L_IN1",
+          "kind": "io",
+          "pin": "15",
+          "group": "Expansion header J7",
+          "pins": [
+            "GPIO34/MOTOR_L_IN1"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            -0.0117
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_16",
+          "ref": "J7",
+          "label": "GPIO31 · ENCODER_LB",
+          "kind": "io",
+          "pin": "16",
+          "group": "Expansion header J7",
+          "pins": [
+            "GPIO31/ENCODER_LB"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            -0.0143
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_17",
+          "ref": "J7",
+          "label": "GPIO30 · ENCODER_LA",
+          "kind": "io",
+          "pin": "17",
+          "group": "Expansion header J7",
+          "pins": [
+            "GPIO30/ENCODER_LA"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            -0.0168
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_18",
+          "ref": "J7",
+          "label": "GND",
+          "kind": "io",
+          "pin": "18",
+          "group": "Expansion header J7",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            -0.0194
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_19",
+          "ref": "J7",
+          "label": "MOTOR_L/3_FAULT (active low)",
+          "kind": "io",
+          "pin": "19",
+          "group": "Expansion header J7",
+          "pins": [
+            "MOTOR_L/3_~{FAULT}"
+          ],
+          "position": [
+            -0.0114,
+            0.0101,
+            -0.0219
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j7_20",
+          "ref": "J7",
+          "label": "MOTOR_L/3_VREF",
+          "kind": "io",
+          "pin": "20",
+          "group": "Expansion header J7",
+          "pins": [
             "MOTOR_L/3_VREF"
           ],
           "position": [
             -0.0114,
             0.0101,
-            -0.0003
+            -0.0244
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_1",
+          "ref": "J6",
+          "label": "VUSB",
+          "kind": "io",
+          "pin": "1",
+          "group": "Expansion header J6",
+          "pins": [
+            "VUSB"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            0.0238
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_2",
+          "ref": "J6",
+          "label": "VSYS",
+          "kind": "io",
+          "pin": "2",
+          "group": "Expansion header J6",
+          "pins": [
+            "VSYS"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            0.0213
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_3",
+          "ref": "J6",
+          "label": "GND",
+          "kind": "io",
+          "pin": "3",
+          "group": "Expansion header J6",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            0.0187
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_4",
+          "ref": "J6",
+          "label": "3V3_EN",
+          "kind": "io",
+          "pin": "4",
+          "group": "Expansion header J6",
+          "pins": [
+            "3V3_EN"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            0.0162
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_5",
+          "ref": "J6",
+          "label": "3.3V",
+          "kind": "io",
+          "pin": "5",
+          "group": "Expansion header J6",
+          "pins": [
+            "3.3V"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            0.0137
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_6",
+          "ref": "J6",
+          "label": "ADC_VREF",
+          "kind": "io",
+          "pin": "6",
+          "group": "Expansion header J6",
+          "pins": [
+            "ADC_VREF"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            0.0111
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_7",
+          "ref": "J6",
+          "label": "GPIO46 · VIN_MEAS",
+          "kind": "io",
+          "pin": "7",
+          "group": "Expansion header J6",
+          "pins": [
+            "GPIO46/VIN_MEAS"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            0.0086
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_8",
+          "ref": "J6",
+          "label": "GND",
+          "kind": "io",
+          "pin": "8",
+          "group": "Expansion header J6",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            0.006
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_9",
+          "ref": "J6",
+          "label": "GPIO45 · LINE_R",
+          "kind": "io",
+          "pin": "9",
+          "group": "Expansion header J6",
+          "pins": [
+            "GPIO45/LINE_R"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            0.0035
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_10",
+          "ref": "J6",
+          "label": "GPIO44 · LINE_L",
+          "kind": "io",
+          "pin": "10",
+          "group": "Expansion header J6",
+          "pins": [
+            "GPIO44/LINE_L"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            0.001
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_11",
+          "ref": "J6",
+          "label": "RUN",
+          "kind": "io",
+          "pin": "11",
+          "group": "Expansion header J6",
+          "pins": [
+            "RUN"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            -0.0016
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_12",
+          "ref": "J6",
+          "label": "GPIO22 · ENCODER_3A",
+          "kind": "io",
+          "pin": "12",
+          "group": "Expansion header J6",
+          "pins": [
+            "GPIO22/ENCODER_3A"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            -0.0041
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_13",
+          "ref": "J6",
+          "label": "GND",
+          "kind": "io",
+          "pin": "13",
+          "group": "Expansion header J6",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            -0.0067
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_14",
+          "ref": "J6",
+          "label": "GPIO21 · MOTOR_3_IN2",
+          "kind": "io",
+          "pin": "14",
+          "group": "Expansion header J6",
+          "pins": [
+            "GPIO21/MOTOR_3_IN2"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            -0.0092
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_15",
+          "ref": "J6",
+          "label": "GPIO20 · MOTOR_3_IN1",
+          "kind": "io",
+          "pin": "15",
+          "group": "Expansion header J6",
+          "pins": [
+            "GPIO20/MOTOR_3_IN1"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            -0.0117
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_16",
+          "ref": "J6",
+          "label": "GPIO19",
+          "kind": "io",
+          "pin": "16",
+          "group": "Expansion header J6",
+          "pins": [
+            "GPIO19"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            -0.0143
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_17",
+          "ref": "J6",
+          "label": "GPIO18",
+          "kind": "io",
+          "pin": "17",
+          "group": "Expansion header J6",
+          "pins": [
+            "GPIO18"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            -0.0168
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_18",
+          "ref": "J6",
+          "label": "GND",
+          "kind": "io",
+          "pin": "18",
+          "group": "Expansion header J6",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            -0.0194
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_19",
+          "ref": "J6",
+          "label": "GPIO17",
+          "kind": "io",
+          "pin": "19",
+          "group": "Expansion header J6",
+          "pins": [
+            "GPIO17"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            -0.0219
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j6_20",
+          "ref": "J6",
+          "label": "GPIO16",
+          "kind": "io",
+          "pin": "20",
+          "group": "Expansion header J6",
+          "pins": [
+            "GPIO16"
+          ],
+          "position": [
+            -0.0089,
+            0.0101,
+            -0.0244
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_1",
+          "ref": "J5",
+          "label": "GPIO0 · DIST_TRIG",
+          "kind": "io",
+          "pin": "1",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO0/DIST_TRIG"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            0.0238
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_2",
+          "ref": "J5",
+          "label": "GPIO1 · DIST_ECHO",
+          "kind": "io",
+          "pin": "2",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO1/DIST_ECHO"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            0.0213
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_3",
+          "ref": "J5",
+          "label": "GND",
+          "kind": "io",
+          "pin": "3",
+          "group": "Expansion header J5",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            0.0187
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_4",
+          "ref": "J5",
+          "label": "GPIO2 · ENCODER_4A",
+          "kind": "io",
+          "pin": "4",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO2/ENCODER_4A"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            0.0162
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_5",
+          "ref": "J5",
+          "label": "GPIO3 · ENCODER_4B",
+          "kind": "io",
+          "pin": "5",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO3/ENCODER_4B"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            0.0137
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_6",
+          "ref": "J5",
+          "label": "GPIO4 · SDA0",
+          "kind": "io",
+          "pin": "6",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO4/SDA0"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            0.0111
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_7",
+          "ref": "J5",
+          "label": "GPIO5 · SCL0",
+          "kind": "io",
+          "pin": "7",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO5/SCL0"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            0.0086
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_8",
+          "ref": "J5",
+          "label": "GND",
+          "kind": "io",
+          "pin": "8",
+          "group": "Expansion header J5",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            0.006
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_9",
+          "ref": "J5",
+          "label": "GPIO6 · SERVO_1",
+          "kind": "io",
+          "pin": "9",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO6/SERVO_1"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            0.0035
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_10",
+          "ref": "J5",
+          "label": "GPIO7 · SERVO_3",
+          "kind": "io",
+          "pin": "10",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO7/SERVO_3"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            0.001
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_11",
+          "ref": "J5",
+          "label": "GPIO8 · SERVO_4",
+          "kind": "io",
+          "pin": "11",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO8/SERVO_4"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            -0.0016
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_12",
+          "ref": "J5",
+          "label": "GPIO9 · SERVO_2",
+          "kind": "io",
+          "pin": "12",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO9/SERVO_2"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            -0.0041
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_13",
+          "ref": "J5",
+          "label": "GND",
+          "kind": "io",
+          "pin": "13",
+          "group": "Expansion header J5",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            -0.0067
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_14",
+          "ref": "J5",
+          "label": "GPIO10 · MOTOR_4_IN1",
+          "kind": "io",
+          "pin": "14",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO10/MOTOR_4_IN1"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            -0.0092
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_15",
+          "ref": "J5",
+          "label": "GPIO11 · MOTOR_4_IN2",
+          "kind": "io",
+          "pin": "15",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO11/MOTOR_4_IN2"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            -0.0117
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_16",
+          "ref": "J5",
+          "label": "GPIO12",
+          "kind": "io",
+          "pin": "16",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO12"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            -0.0143
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_17",
+          "ref": "J5",
+          "label": "GPIO13",
+          "kind": "io",
+          "pin": "17",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO13"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            -0.0168
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_18",
+          "ref": "J5",
+          "label": "GND",
+          "kind": "io",
+          "pin": "18",
+          "group": "Expansion header J5",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            -0.0194
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_19",
+          "ref": "J5",
+          "label": "GPIO14",
+          "kind": "io",
+          "pin": "19",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO14"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            -0.0219
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j5_20",
+          "ref": "J5",
+          "label": "GPIO15",
+          "kind": "io",
+          "pin": "20",
+          "group": "Expansion header J5",
+          "pins": [
+            "GPIO15"
+          ],
+          "position": [
+            0.0089,
+            0.0101,
+            -0.0244
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_1",
+          "ref": "J4",
+          "label": "GPIO36 · USER_BUTTON",
+          "kind": "io",
+          "pin": "1",
+          "group": "Expansion header J4",
+          "pins": [
+            "GPIO36/USER_BUTTON"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            0.0238
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_2",
+          "ref": "J4",
+          "label": "BOOTSEL (active low)",
+          "kind": "io",
+          "pin": "2",
+          "group": "Expansion header J4",
+          "pins": [
+            "~{BOOTSEL}"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            0.0213
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_3",
+          "ref": "J4",
+          "label": "GND",
+          "kind": "io",
+          "pin": "3",
+          "group": "Expansion header J4",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            0.0187
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_4",
+          "ref": "J4",
+          "label": "IMU_INT2",
+          "kind": "io",
+          "pin": "4",
+          "group": "Expansion header J4",
+          "pins": [
+            "IMU_INT2"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            0.0162
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_5",
+          "ref": "J4",
+          "label": "IMU_INT1",
+          "kind": "io",
+          "pin": "5",
+          "group": "Expansion header J4",
+          "pins": [
+            "IMU_INT1"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            0.0137
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_6",
+          "ref": "J4",
+          "label": "GPIO38 · SDA1",
+          "kind": "io",
+          "pin": "6",
+          "group": "Expansion header J4",
+          "pins": [
+            "GPIO38/SDA1"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            0.0111
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_7",
+          "ref": "J4",
+          "label": "GPIO39 · SCL1",
+          "kind": "io",
+          "pin": "7",
+          "group": "Expansion header J4",
+          "pins": [
+            "GPIO39/SCL1"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            0.0086
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_8",
+          "ref": "J4",
+          "label": "GND",
+          "kind": "io",
+          "pin": "8",
+          "group": "Expansion header J4",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            0.006
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_9",
+          "ref": "J4",
+          "label": "GPIO42 · CURRENT_M4",
+          "kind": "io",
+          "pin": "9",
+          "group": "Expansion header J4",
+          "pins": [
+            "GPIO42/CURRENT_M4"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            0.0035
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_10",
+          "ref": "J4",
+          "label": "GPIO43 · CURRENT_MR",
+          "kind": "io",
+          "pin": "10",
+          "group": "Expansion header J4",
+          "pins": [
+            "GPIO43/CURRENT_MR"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            0.001
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_11",
+          "ref": "J4",
+          "label": "RADIO_GPIO1",
+          "kind": "io",
+          "pin": "11",
+          "group": "Expansion header J4",
+          "pins": [
+            "RADIO_GPIO1"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            -0.0016
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_12",
+          "ref": "J4",
+          "label": "RADIO_GPIO2",
+          "kind": "io",
+          "pin": "12",
+          "group": "Expansion header J4",
+          "pins": [
+            "RADIO_GPIO2"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            -0.0041
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_13",
+          "ref": "J4",
+          "label": "GND",
+          "kind": "io",
+          "pin": "13",
+          "group": "Expansion header J4",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            -0.0067
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_14",
+          "ref": "J4",
+          "label": "GPIO24 · ENCODER_RA",
+          "kind": "io",
+          "pin": "14",
+          "group": "Expansion header J4",
+          "pins": [
+            "GPIO24/ENCODER_RA"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            -0.0092
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_15",
+          "ref": "J4",
+          "label": "GPIO25 · ENCODER_RB",
+          "kind": "io",
+          "pin": "15",
+          "group": "Expansion header J4",
+          "pins": [
+            "GPIO25/ENCODER_RB"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            -0.0117
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_16",
+          "ref": "J4",
+          "label": "GPIO32 · MOTOR_R_IN1",
+          "kind": "io",
+          "pin": "16",
+          "group": "Expansion header J4",
+          "pins": [
+            "GPIO32/MOTOR_R_IN1"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            -0.0143
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_17",
+          "ref": "J4",
+          "label": "GPIO33 · MOTOR_R_IN2",
+          "kind": "io",
+          "pin": "17",
+          "group": "Expansion header J4",
+          "pins": [
+            "GPIO33/MOTOR_R_IN2"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            -0.0168
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_18",
+          "ref": "J4",
+          "label": "GND",
+          "kind": "io",
+          "pin": "18",
+          "group": "Expansion header J4",
+          "pins": [
+            "GND"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            -0.0194
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_19",
+          "ref": "J4",
+          "label": "MOTOR_R/4_VREF",
+          "kind": "io",
+          "pin": "19",
+          "group": "Expansion header J4",
+          "pins": [
+            "MOTOR_R/4_VREF"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            -0.0219
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "exp_j4_20",
+          "ref": "J4",
+          "label": "MOTOR_R/4_FAULT (active low)",
+          "kind": "io",
+          "pin": "20",
+          "group": "Expansion header J4",
+          "pins": [
+            "MOTOR_R/4_~{FAULT}"
+          ],
+          "position": [
+            0.0114,
+            0.0101,
+            -0.0244
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "swd",
+          "ref": "J3",
+          "label": "Debug (SWD)",
+          "kind": "io",
+          "pins": [],
+          "position": [
+            -0.0038,
+            0.009,
+            -0.0067
           ],
           "normal": [
             0,
@@ -386,6 +1965,57 @@
             0.0235,
             0.0042,
             0.0238
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "reset",
+          "ref": "SW2",
+          "label": "Reset button",
+          "kind": "button",
+          "pins": [],
+          "position": [
+            0.0235,
+            0.0042,
+            0.0124
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "boot",
+          "ref": "SW3",
+          "label": "Boot button",
+          "kind": "button",
+          "pins": [],
+          "position": [
+            0.0235,
+            0.0042,
+            0.0181
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "power_switch",
+          "ref": "SW1",
+          "label": "Power switch",
+          "kind": "power",
+          "pins": [],
+          "position": [
+            0.0171,
+            0.0031,
+            0.024
           ],
           "normal": [
             0,
@@ -654,6 +2284,57 @@
             0.0235,
             0.0042,
             0.0238
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "reset",
+          "ref": "SW2",
+          "label": "Reset button",
+          "kind": "button",
+          "pins": [],
+          "position": [
+            0.0235,
+            0.0042,
+            0.0124
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "boot",
+          "ref": "SW3",
+          "label": "Boot button",
+          "kind": "button",
+          "pins": [],
+          "position": [
+            0.0235,
+            0.0042,
+            0.0181
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "power_switch",
+          "ref": "SW1",
+          "label": "Power switch",
+          "kind": "power",
+          "pins": [],
+          "position": [
+            0.0171,
+            0.0031,
+            0.024
           ],
           "normal": [
             0,

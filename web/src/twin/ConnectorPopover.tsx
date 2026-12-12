@@ -1,6 +1,6 @@
 // Note editor for one connector (a DOM panel; DigitalTwin positions it over the canvas).
 import { useEffect, useState } from "react";
-import type { Connector } from "./board-map";
+import { connectorTitle, type Connector } from "./board-map";
 import { isValidLink, MAX_NOTE_CHARS, type TwinMotor, type TwinNote } from "./twin-file";
 
 /** The code a student would write to use this connector, for motor and servo ports. */
@@ -34,17 +34,17 @@ export function ConnectorPopover({ connector, note, motor, readOnly, onSave, onD
   const hint = codeHint(connector);
 
   return (
-    <div role="dialog" aria-label={connector.label} className="card pointer-events-auto bg-surface/80 backdrop-blur-md w-72 max-w-full max-h-full overflow-auto animate-pop-in p-3 text-sm shadow-pop">
+    <div role="dialog" aria-label={connectorTitle(connector)} className="card pointer-events-auto bg-surface/80 backdrop-blur-md w-72 max-w-full max-h-full overflow-auto animate-pop-in p-3 text-sm shadow-pop">
       <div className="flex items-start justify-between">
         <div>
           <div className="font-semibold">{connector.label}</div>
-          <div className="text-xs text-muted">{connector.kind}</div>
+          <div className="text-xs text-muted">{connector.pin ? `${connector.group} · pin ${connector.pin}` : connector.kind}</div>
         </div>
         <button type="button" aria-label="Close" onClick={onClose} className="icon-btn h-7 w-7">
           x
         </button>
       </div>
-      {connector.pins.length > 0 && <div className="mt-1 text-xs text-muted">Pins: {connector.pins.join(", ")}</div>}
+      {connector.pins.length > 0 && !connector.pin && <div className="mt-1 text-xs text-muted">Pins: {connector.pins.join(", ")}</div>}
       {motor && <div className="mt-1 text-xs">Motor: {motor.label || motor.type}</div>}
       {hint && <code className="mt-2 block rounded-md bg-surface-2 px-2 py-1 font-mono text-xs">{hint}</code>}
       <label className="label mt-2 block">

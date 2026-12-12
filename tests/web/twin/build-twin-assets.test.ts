@@ -10,8 +10,8 @@ import { zipSync } from "fflate";
 import { MeshoptDecoder, MeshoptEncoder } from "meshoptimizer";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { buildTwinAssets } from "../../../web/scripts/build-twin-assets.mjs";
-import { readFootprints } from "../../../web/scripts/twin-assets/kicad.mjs";
+import { buildTwinAssets, displayNet } from "../../../web/scripts/build-twin-assets.mjs";
+import { readBoardOutline, readFootprints } from "../../../web/scripts/twin-assets/kicad.mjs";
 import { boxMesh } from "../../../web/scripts/twin-assets/proxies.mjs";
 import { readThreeMF, readThreeMFGroups } from "../../../web/scripts/twin-assets/threemf.mjs";
 
@@ -132,6 +132,37 @@ describe("Digital Twin asset build tools", () => {
     const j8 = footprints.get("J8");
     expect(j8).toBeDefined();
     expect(j8.pads.map((p) => p.net)).toEqual(["GPIO16/SERVO_1", "+5V"]);
+  });
+
+  it("kicad.mjs places rotated pads on the board and reads the Edge.Cuts outline", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "kicad-rot-"));
+    try {
+      const pcb = path.join(dir, "rot.kicad_pcb");
+      await writeFile(
+        pcb,
+        `(kicad_pcb (footprint "X" (layer "F.Cu") (at 10 20 90) (property "Reference" "J4")
+           (pad "1" thru_hole circle (at 0 0) (net 1 "GND"))
+           (pad "2" thru_hole circle (at 2.54 0) (net 2 "GPIO36{slash}USER_BUTTON")))
+         (gr_rect (start 0 0) (end 60 50) (layer "Edge.Cuts")))`,
+      );
+      const j4 = (await readFootprints(pcb)).get("J4");
+      expect(j4.at).toEqual([10, 20, 90]);
+      expect(j4.pads[0].at[0]).toBeCloseTo(10, 9);
+      expect(j4.pads[0].at[1]).toBeCloseTo(20, 9);
+      // A +90 degree footprint turns the pad row from +x to -y (up the screen in KiCad).
+      expect(j4.pads[1].at[0]).toBeCloseTo(10, 9);
+      expect(j4.pads[1].at[1]).toBeCloseTo(17.46, 9);
+      expect(await readBoardOutline(pcb)).toEqual({ min: [0, 0], max: [60, 50] });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("displayNet formats KiCad net names for labels", () => {
+    expect(displayNet("GPIO36{slash}USER_BUTTON")).toBe("GPIO36 · USER_BUTTON");
+    expect(displayNet("~{BOOTSEL}")).toBe("BOOTSEL (active low)");
+    expect(displayNet("MOTOR_R/4_~{FAULT}")).toBe("MOTOR_R/4_FAULT (active low)");
+    expect(displayNet("")).toBe("Not connected");
   });
 
   it("full build handles license gate, board-map tops, missing ref errors, budget, and determinism", async () => {
@@ -318,6 +349,20 @@ describe("Digital Twin asset build tools", () => {
       expect(conn.position[2]).toBeGreaterThanOrEqual(min[2] - eps);
       expect(conn.position[2]).toBeLessThanOrEqual(max[2] + eps);
     }
+
+    // Expansion headers: one connector per pin, exact 2.54 mm pitch, unique ids.
+    const conns = boardMap.boards["xrp-2350"].connectors;
+    const pinsOf = (ref) => conns.filter((c) => c.ref === ref && c.pin).sort((a, b) => Number(a.pin) - Number(b.pin));
+    expect(["J4", "J5", "J6", "J7"].flatMap((r) => pinsOf(r))).toHaveLength(80);
+    expect(conns.find((c) => c.id === "exp_j4_1")?.label).toBe("GPIO36 · USER_BUTTON");
+    for (const ref of ["J4", "J5", "J6", "J7"]) {
+      const row = pinsOf(ref);
+      for (let i = 1; i < row.length; i++) {
+        const d = Math.hypot(row[i].position[0] - row[i - 1].position[0], row[i].position[2] - row[i - 1].position[2]);
+        expect(Math.abs(d - 0.00254)).toBeLessThanOrEqual(0.0001);
+      }
+    }
+    expect(new Set(conns.map((c) => c.id)).size).toBe(conns.length);
 
     for (const motorFile of ["xrp-motor.glb", "n20.glb"]) {
       const mPath = path.join(REPO_ROOT, "web/public/models/motors", motorFile);

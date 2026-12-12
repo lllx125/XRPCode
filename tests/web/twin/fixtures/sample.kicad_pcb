@@ -31,4 +31,11 @@
 		(pad "1" thru_hole circle (at 0 0) (size 1 1) (layers "*.Cu") (net 4 "GPIO16{slash}SERVO_1"))
 		(pad "2" thru_hole circle (at 2.54 0) (size 1 1) (layers "*.Cu") (net 5 "+5V"))
 	)
+	(gr_rect
+		(start 0 0)
+		(end 60 50)
+		(stroke (width 0.1) (type default))
+		(fill none)
+		(layer "Edge.Cuts")
+	)
 )

@@ -71,6 +71,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
   ```
   - `kind`: `"motor" | "servo" | "rangefinder" | "line" | "qwiic" | "io" | "power" | "button" | "led"`. Motor connectors carry `motorIndex` (1 = left, 2 = right, 3, 4, as `EncodedMotor.get_default_encoded_motor(index)`); servo connectors carry `servoIndex` (1–4, as `Servo.get_default_servo(index)`).
   - `pins`: display only, taken from the PCB nets of the connector's pads (see step 4 below).
+  - Single header pins (issue #90): a `connectors.json` entry with `"perPin": true` becomes one connector **per pad**, with `id` = `<entry id>_<pad number>` (`exp_j4_1`), `label` = the pad's net in display form (`displayNet`: `{slash}` → `/`, a leading `GPIOn/` → `GPIOn · ` (other slashes stay: `MOTOR_R/4_VREF`), `~{X}` → `X` plus a trailing ` (active low)`; an empty net → `Not connected`; `GPIO36 · USER_BUTTON`), `pin` = the pad number (string), `group` = the entry's `label` (`Expansion header J4`), `pins` = `[net]` (raw), and the entry's `kind`. Records without `perPin` have neither `pin` nor `group`.
   - Keys are Robot setup's board ids. Only the current controller (`xrp-2350`) has a model. The beta board (`xrp-beta`) is shown with the same model and the subset of connectors it has (an approximation; noted in `CREDITS.md`). `xrp-nano` has no entry.
 - `xrp-motor.glb`, `n20.glb`: one motor each, origin at the shaft base, shaft along +X, with an empty node `connector` where the wire starts. Built from `assets-src/motors/Motor.3mf` and `assets-src/motors/N20 Motor.3mf` (preserving their 3MF `<m:colorgroup>` materials).
 - `CREDITS.md`: attribution for every source file used (see step 7).
@@ -82,7 +83,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
   1. **Board.** Read `assets-src/SparkFun_XRP_Controller/docs/assets/3d_model/web_model.glb` with `NodeIO`. It is a KiCad export: meters, +Y up, board centered at the origin with its top face at y ≈ 0.0016, the PCB edge with the Qwiic, line and rangefinder connectors (KiCad y min) toward −Z, the motor L/3 connectors toward −X, and every component a node named by its reference designator. Put all children of its scene under one new node `board`, untouched. The `board` node's transform is `assembly.json` `board.transform` (it includes a 180° turn about Y so the sensor edge faces the robot's front, +Z, and Motor L sits at +X, the robot's left).
   2. **Printed parts.** For each entry of `assembly.json` `parts` with `include: true`, read the 3MF with `threemf.mjs` and add one mesh node named `name` with one material (`color`, metallic 0, roughness 0.8) and the entry's `transform`. Initial parts: `frame` (`Single Part Frame V1.3.3MF`), `wheel_l` and `wheel_r` (`Wheel bigger bore.3mf`, Ø 54.8 × 9.2 mm), `battery_cover` (`Battery Cover 3.3mf`); the lifter, ultrasonic clip and reflectance bracket are listed with `include: false`. The transforms are fitted once by hand while implementing (frame axle holes on the wheel axis, board standoffs on the frame's board mount, wheel bottoms at y = 0) and checked with `--preview` against `assets-src/XRP-3D-Printing-Files/XRP Robot.jpg`.
   3. **License gate.** A part whose `license` is `"unknown"` (all Open-STEM parts today) is used only when the top-level `allowUnknownLicense` is `true`; it starts `false` until Open-STEM confirms a license (tracked in a GitHub issue). Otherwise `proxies.mjs` builds the part's `proxy` from `assembly.json` instead (`{"box_mm": [w, h, d]}` or `{"cylinder_mm": [diameter, width], "axis": "x"}`, same `name`, `transform` and `color`), so the model always has `frame`, `wheel_l`, `wheel_r`.
-  4. **Board map.** For each entry of `connectors.json`, find the node named `ref` under `board` (missing → the build fails with the reference name). `position` = `[center x, max y, center z]` of that node's bounding box in `board`-local coordinates, rounded to 0.1 mm; `normal` = `[0, 1, 0]`. `pins` = the nets of that footprint's pads from `kicad.mjs` (`assets-src/SparkFun_XRP_Controller/Hardware/SparkFun_XRP_Controller.kicad_pcb`), in pad order, de-duplicated, keeping only nets that start with `GPIO` or `MOTOR_`. The entry is written to each board listed in its `boards`.
+  4. **Board map.** For each entry of `connectors.json`, find the node named `ref` under `board` (missing → the build fails with the reference name). `position` = `[center x, max y, center z]` of that node's bounding box in `board`-local coordinates, rounded to 0.1 mm (for `perPin` entries: one record per pad, x and z from the pad's KiCad position mapped to board-local coordinates, `x = (kx − ox) / 1000`, `z = (ky − oy) / 1000` with `(ox, oy)` the center of `readBoardOutline`, y = the node's max y; checked: J16's footprint origin maps onto its node's center); `normal` = `[0, 1, 0]`. `pins` = the nets of that footprint's pads from `kicad.mjs` (`assets-src/SparkFun_XRP_Controller/Hardware/SparkFun_XRP_Controller.kicad_pcb`), in pad order, de-duplicated, keeping only nets that start with `GPIO` or `MOTOR_`. The entry is written to each board listed in its `boards`.
   5. **Motors.** Build `xrp-motor.glb` and `n20.glb` from `assembly.json` `motors`: if `source` is provided, read its multi-color groups with `threemf.mjs` `readThreeMFGroups`, apply `transform` so the shaft base is at the origin and shaft points along +X, add the empty `connector` node at `connector_mm` (at the back of the motor/can), and optimize (`normals()`, `dedup()`, `weld()`, `prune()`, `reorder()`, `quantize()`, `meshopt()`); otherwise fall back to `proxies.mjs` `motorDocument(spec)`.
   6. **Optimize.** `dedup()`, `weld()`, then `simplify()` with `MeshoptSimplifier`, starting at error 0.0001 and doubling until the whole model is within the triangle budget (the SparkFun board alone is about 233 000 triangles); `prune()`; `reorder()` + `quantize()`; write with `EXT_meshopt_compression`. No `join()`/`flatten()`, so the board's reference-designator nodes survive. Fails if the result is over 3 MB.
   7. **Credits.** Write `CREDITS.md`: for each source file used, the repository, its submodule commit (`git -C <submodule> rev-parse HEAD`), the file path, the license (CC BY-SA 4.0 for the SparkFun files; "unknown, used with Open-STEM's permission" or omitted when the gate is off) and "converted, simplified, recolored and assembled by XRPCode". `xrp.glb` and `board-map.json` are CC BY-SA 4.0 (share-alike of the SparkFun board).
@@ -111,14 +112,20 @@ Tests: `tests/web/twin/*.test.ts(x)`.
   | J12 | line | Line sensor | line | | yes |
   | J14 | qwiic_0 | Qwiic (I2C0) | qwiic | | yes |
   | J13 | qwiic_1 | Qwiic (I2C1) | qwiic | | no |
-  | J5 | io_1 | I/O header 1 | io | | no |
-  | J4 | io_2 | I/O header 2 | io | | no |
-  | J6 | io_3 | I/O header 3 | io | | no |
-  | J7 | io_4 | I/O header 4 | io | | no |
+  | J7 | exp_j7 | Expansion header J7 | io (perPin) | | no |
+  | J6 | exp_j6 | Expansion header J6 | io (perPin) | | no |
+  | J5 | exp_j5 | Expansion header J5 | io (perPin) | | no |
+  | J4 | exp_j4 | Expansion header J4 | io (perPin) | | no |
+  | J3 | swd | Debug (SWD) | io | | no |
   | SW4 | button | User button | button | | yes |
+  | SW2 | reset | Reset button | button | | yes |
+  | SW3 | boot | Boot button | button | | yes |
+  | SW1 | power_switch | Power switch | power | | yes |
   | D4 | rgb_led | RGB LED | led | | no |
   | J1 | power | Battery | power | | yes |
   | J2 | usb | USB-C | power | | yes |
+
+  Checked 2026-12-12 (issue #90) against the pad nets and SparkFun's `docs/hardware_overview.md`. J4–J7 are the four 1×20 rows of the two 2×20 expansion headers (J7/J6 left pair, J5/J4 right pair); every pad is its own connector (`perPin`).
 
 ### web/scripts/twin-assets/threemf.mjs
 
@@ -127,7 +134,8 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 
 ### web/scripts/twin-assets/kicad.mjs
 
-- `readFootprints(path): Map<ref, {value, pads: {number, net}[]}>`: a small S-expression reader for `(footprint … (property "Reference" …) (pad … (net N "name")))`; net names have KiCad's `{slash}` replaced by `/`.
+- `readFootprints(path): Map<ref, {value, at: [x, y, rotDeg], pads: {number, net, at: [x, y]}[]}>`: a small S-expression reader for `(footprint … (at x y rot) (property "Reference" …) (pad … (at x y) (net N "name")))`; net names have KiCad's `{slash}` replaced by `/`. `pad.at` is the pad's **board** position in KiCad mm (footprint `at` plus the pad offset rotated by the footprint rotation: KiCad's y axis points down and positive angles turn counter-clockwise on screen, so `x' = x cos θ + y sin θ`, `y' = −x sin θ + y cos θ`).
+- `readBoardOutline(path): {min: [x, y], max: [x, y]}`: the bounding box of the `Edge.Cuts` graphics (`gr_rect` start/end, `gr_line` start/end); no outline → throws.
 
 ### web/scripts/twin-assets/proxies.mjs
 
@@ -178,17 +186,18 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 ### web/src/twin/Scene.tsx
 
 - `<Canvas>` (React Three Fiber) with `frameloop="demand"` (renders only on interaction or change, to save laptop/phone power), `dpr={[1, 2]}`, a hemisphere light + one directional light, a ground grid, background from the theme.
-- `OrbitControls`: left drag rotates, wheel/pinch zooms, right drag / two-finger drag pans; target at the model center; zoom limits 0.15–2 m; **Reset view** restores the default camera (front-left, 35° above). The default distance fits the canvas: `fitDistance(aspect) = aspect >= 1.2 ? 0.5 : 0.5 * 1.2 / max(aspect, 0.3)` (exported from `Scene.tsx`; the FOV is vertical, so a portrait phone needs the camera farther away to show the whole chassis), used for the initial camera (`onCreated`, from the canvas size) and by Reset view.
+- `OrbitControls`: left drag rotates, wheel/pinch zooms, right drag / two-finger drag pans; target at the model center; zoom limits 0.15–2 m (with `BOARD_ONLY`: target `BOARD_VIEW.target` = the board center `[0, 0.038, 0.037]`, min distance 0.03 m so single header pins can be clicked, and every default distance (initial camera, Reset view, thumbnail) multiplied by `BOARD_VIEW.distanceScale` = 0.35); **Reset view** restores the default camera (front-left, 35° above). The default distance fits the canvas: `fitDistance(aspect) = aspect >= 1.2 ? 0.5 : 0.5 * 1.2 / max(aspect, 0.3)` (exported from `Scene.tsx`; the FOV is vertical, so a portrait phone needs the camera farther away to show the whole chassis), used for the initial camera (`onCreated`, from the canvas size) and by Reset view.
 
 ### web/src/twin/RobotModel.tsx
 
-- Standard: `useGLTF("/models/xrp/xrp.glb")`.
+- Standard: `useGLTF("/models/xrp/xrp.glb")`. While the chassis is not fitted (issue #90), the exported constant `BOARD_ONLY = true` hides every node of the standard model except `board` (the board keeps its transform, so motors and wires are unaffected), and `Scene` uses `BOARD_VIEW` for the camera.
 - Custom (`twin.model` set and the model found in `model-store`): renders the custom GLB with `model.transform`, plus the `board` node of `xrp.glb` placed at `model.board` (a `TransformControls` gizmo when "Place board" is active), so connectors and notes still work on a custom chassis.
 - Custom model set but not found on this computer (it was imported elsewhere): standard model plus a banner "This robot's custom model (my-xrp.glb) is on another computer. Import it here to see it."
 
 ### web/src/twin/Connectors.tsx and ConnectorPopover.tsx
 
-- One small marker per connector (sphere, 4 mm, along `normal`), colored by kind; markers with a note have a dot. Hover → label tooltip; click → select.
+- One glowing marker per connector, colored by kind (issue #90, replaces the solid balls): a small bright core (`meshBasicMaterial`, `toneMapped: false`) plus a soft halo (a camera-facing `Sprite` with a radial-gradient `CanvasTexture`, normal blending so it shows on the light theme too, `depthWrite: false`) at opacity 0.7 (no pulsing: the canvas renders on demand). Sizes: connectors core radius 1.2 mm, halo 7 mm across; single header pins (`pin` set, 2.54 mm pitch) core 0.45 mm, halo 2.4 mm. Placed 1 mm above `position` along `normal`. Hovered or selected: halo ×1.6 and full opacity. Markers with a note have a white dot. Hover → tooltip with `label`, and for a pin a second line `<group> · pin <pin>`; click → select. Only the core is raycast (the halo has `raycast` disabled), so neighbouring pins stay separately clickable.
+- `connectorTitle(c)` (`board-map.ts`): `label`, plus ` (<ref> pin <pin>)` for a header pin (`GND (J4 pin 3)`); used by the Notes drawer and as the popover's accessible name. The popover's subtitle is `<group> · pin <pin>` for a pin (instead of the kind), and it hides the Pins line for a pin (the label already is the net).
 - `<ConnectorPopover connector note onSave onDelete>` (a plain DOM panel that `DigitalTwin` shows in the **center** of the canvas (horizontally and vertically; decision 2026-12-03, issue #58), with a max height of the canvas minus 1.5 rem and its own scrolling (centering: a `pointer-events-none absolute inset-3 flex items-center justify-center` overlay; the panel root is `pointer-events-auto max-h-full overflow-auto` and is itself the scroll container, so its pop-in transform never changes the layout — a separate scrolling wrapper made the panel jump sideways when a scrollbar flashed during the animation, issue #64), not a drei `<Html>`, so it works on phones and in tests): label, kind, pin names, the motor connected to it (if any), a note textarea (500 characters), a link field (validated as above; site links open in the same tab, URLs in a new tab), and for `motor`/`servo` connectors a code hint, e.g. `EncodedMotor.get_default_encoded_motor(3)` / `Servo.get_default_servo(1)`.
 
 ### web/src/twin/Motors.tsx and AddMotorDialog.tsx
@@ -274,6 +283,6 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 ### tests/web/twin/build-twin-assets.test.ts (Node, fixtures under `tests/web/twin/fixtures/`)
 
 - `threemf.mjs`: a two-object 3MF fixture with one component transform gives the right vertex count and a bounding box that includes the transform; `unit="inch"` is scaled to meters.
-- `kicad.mjs`: a fixture `.kicad_pcb` with two footprints returns their references and net names with `{slash}` → `/`.
+- `kicad.mjs`: a fixture `.kicad_pcb` with two footprints returns their references and net names with `{slash}` → `/`. A footprint at `(10 20 90)` with a pad at `(2.54 0)` gives `pad.at` = `[10, 17.46]` (±1e-9); `readBoardOutline` of a `gr_rect` from `(0 0)` to `(60 50)` is `{min: [0, 0], max: [60, 50]}`. `displayNet("GPIO36{slash}USER_BUTTON")` (exported from the build script) is `GPIO36 · USER_BUTTON` and `displayNet("~{BOOTSEL}")` is `BOOTSEL (active low)`.
 - The full script on a fixture tree (tiny board GLB with nodes `J16` and `J8`, a tiny frame and wheel 3MF, a matching `connectors.json`): with `allowUnknownLicense: false` the frame and wheels are proxies; with `true` they come from the 3MF; either way the nodes `board`, `frame`, `wheel_l`, `wheel_r` exist; `board-map.json` positions equal the fixture nodes' bounding-box tops; a `connectors.json` reference missing from the GLB fails the build; the triangle budget is met; two runs give byte-identical output.
-- Against the committed assets (skipped when `web/public/models/xrp/xrp.glb` is absent): node `board` exists, every `xrp-2350` connector lies within the board's bounding box, the file is ≤ 3 MB.
+- Against the committed assets (skipped when `web/public/models/xrp/xrp.glb` is absent): node `board` exists, every `xrp-2350` connector lies within the board's bounding box, the file is ≤ 3 MB; the board map has 80 expansion-header pins (`exp_j4_1` … `exp_j7_20`), `exp_j4_1` is labelled `GPIO36 · USER_BUTTON`, consecutive pins of one row are 2.54 mm apart (±0.1 mm), and all ids are unique.

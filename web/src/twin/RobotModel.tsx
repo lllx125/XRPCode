@@ -9,6 +9,22 @@ import type { TwinModel, Vec3 } from "./twin-file";
 
 export const STANDARD_MODEL_URL = "/models/xrp/xrp.glb";
 
+/**
+ * Temporary (issue #90): the chassis parts are not fitted yet, so the standard model shows
+ * only the controller board. The board keeps its transform, so motors and wires still line up.
+ */
+export const BOARD_ONLY = true;
+
+/** Camera settings for the board-only view: look at the board center, from closer up. */
+export const BOARD_VIEW = {
+  /** Board center in model coordinates (assembly.json board translation, meters). */
+  target: [0, 0.038, 0.037] as [number, number, number],
+  /** Multiplies every default camera distance. */
+  distanceScale: 0.35,
+  /** Close enough to click single header pins (2.54 mm apart). */
+  minDistance: 0.03,
+};
+
 /** Parses GLB bytes (meshopt-compressed or not) into a three.js scene. */
 export function loadGlb(bytes: Uint8Array): Promise<THREE.Group> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -69,7 +85,14 @@ export function RobotModel({ model, custom, placeBoard, gizmoMode = "translate",
   // Clone so edits (board placement) never touch the cached GLTF shared by the page.
   // The custom case moves the board out of the clone, so switching mode needs a fresh clone.
   const useCustom = !!model && custom.status === "ready";
-  const standard = useMemo(() => gltf.scene.clone(true), [gltf.scene, useCustom]); // eslint-disable-line react-hooks/exhaustive-deps
+  const standard = useMemo(() => {
+    const scene = gltf.scene.clone(true);
+    if (BOARD_ONLY) {
+      // Hide the chassis: every top-level node except the board.
+      for (const child of scene.children) child.visible = child.name === "board";
+    }
+    return scene;
+  }, [gltf.scene, useCustom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const board = useMemo(() => {
     const b = standard.getObjectByName("board") ?? null;

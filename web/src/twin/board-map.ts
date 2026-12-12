@@ -15,6 +15,10 @@ export interface Connector {
   motorIndex?: number;
   servoIndex?: number;
   pins: string[];
+  /** Single header pin only: the pad number ("1"…"20"). */
+  pin?: string;
+  /** Single header pin only: the header it belongs to ("Expansion header J4"). */
+  group?: string;
   /** In the `board` node's local coordinates (meters). */
   position: [number, number, number];
   normal: [number, number, number];
@@ -52,4 +56,9 @@ export function connectorsForInfo(map: BoardMap, info: RobotInfo | null): Connec
   if (!info) return connectorsFor(map, null);
   const id = boardIdFor(info);
   return id ? connectorsFor(map, id) : []; // unknown model: no connector map
+}
+
+/** Name shown in lists: header pins add their header and pin ("GND (J4 pin 3)"). */
+export function connectorTitle(c: Connector): string {
+  return c.pin ? `${c.label} (${c.ref} pin ${c.pin})` : c.label;
 }

@@ -6,7 +6,7 @@ import * as THREE from "three";
 import type { RobotInfo } from "@xrpcode/core";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { useTheme } from "@/site/theme";
-import { loadBoardMap, connectorsForInfo, type Connector } from "./board-map";
+import { loadBoardMap, connectorsForInfo, connectorTitle, type Connector } from "./board-map";
 import { Connectors } from "./Connectors";
 import { ConnectorPopover } from "./ConnectorPopover";
 import { AddMotorDialog } from "./AddMotorDialog";
@@ -350,7 +350,7 @@ function NotesDrawer({ twin, byId, onOpen, onClose }: { twin: TwinFile; byId: Ma
         {[...byId.values()].map((c) => (
           <li key={c.id}>
             <button type="button" className="w-full rounded-md px-2 py-1 text-left font-medium hover:bg-surface-2" onClick={() => onOpen(c.id)}>
-              {c.label}
+              {connectorTitle(c)}
             </button>
             {twin.notes[c.id] && <div className="px-2 text-xs text-muted">{twin.notes[c.id].text}</div>}
           </li>

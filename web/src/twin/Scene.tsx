@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { renderThumbnail } from "./thumbnail";
+import { BOARD_ONLY, BOARD_VIEW } from "./RobotModel";
 
 /**
  * Default camera distance for a canvas of this aspect ratio (width / height). The FOV is
@@ -21,7 +22,15 @@ export function defaultCameraPosition(distance = 0.5): [number, number, number] 
   const az = (40 * Math.PI) / 180;
   return [distance * Math.cos(el) * Math.sin(az), distance * Math.sin(el), distance * Math.cos(el) * Math.cos(az)];
 }
-const TARGET: [number, number, number] = [0, 0.03, 0];
+const TARGET: [number, number, number] = BOARD_ONLY ? BOARD_VIEW.target : [0, 0.03, 0];
+const DISTANCE_SCALE = BOARD_ONLY ? BOARD_VIEW.distanceScale : 1;
+const MIN_DISTANCE = BOARD_ONLY ? BOARD_VIEW.minDistance : 0.15;
+
+/** Camera position `distance` (before the view's distance scale) from the target, at the default angle. */
+function viewCamera(distance: number): [number, number, number] {
+  const [x, y, z] = defaultCameraPosition(distance * DISTANCE_SCALE);
+  return [TARGET[0] + x, TARGET[1] + y, TARGET[2] + z];
+}
 
 export interface SceneHandle {
   resetView(): void;
@@ -36,7 +45,7 @@ const Bridge = forwardRef<SceneHandle, { controlsKey: number }>(function Bridge(
     ref,
     () => ({
       resetView() {
-        camera.position.set(...defaultCameraPosition(fitDistance(size.width / Math.max(size.height, 1))));
+        camera.position.set(...viewCamera(fitDistance(size.width / Math.max(size.height, 1))));
         const c = controls as unknown as { target: THREE.Vector3; update(): void } | null;
         c?.target.set(...TARGET);
         c?.update();
@@ -44,7 +53,7 @@ const Bridge = forwardRef<SceneHandle, { controlsKey: number }>(function Bridge(
       },
       async capture() {
         const cam = new THREE.PerspectiveCamera(35, 320 / 240, 0.01, 10);
-        cam.position.set(...defaultCameraPosition(0.45));
+        cam.position.set(...viewCamera(0.45));
         cam.lookAt(...TARGET);
         cam.updateMatrixWorld();
         // Hide the grid and the connector markers: the card shows the robot only.
@@ -73,19 +82,20 @@ export const Scene = forwardRef<SceneHandle, { dark: boolean; children?: ReactNo
     <Canvas
       frameloop="demand"
       dpr={[1, 2]}
-      camera={{ position: defaultCameraPosition(), fov: 35, near: 0.01, far: 20 }}
+      camera={{ position: viewCamera(0.5), fov: 35, near: 0.005, far: 20 }}
       gl={{ preserveDrawingBuffer: true, alpha: true, antialias: true }}
       onCreated={({ gl, camera, size }) => {
         gl.setClearColor(dark ? "#171717" : "#f5f5f5", 1);
         // Fit the first view to the canvas shape (portrait phones need more distance).
-        camera.position.set(...defaultCameraPosition(fitDistance(size.width / Math.max(size.height, 1))));
+        camera.position.set(...viewCamera(fitDistance(size.width / Math.max(size.height, 1))));
+        camera.lookAt(...TARGET);
       }}
     >
       <ThemeBackground dark={dark} />
       <hemisphereLight args={["#ffffff", "#667788", 1.1]} />
       <directionalLight position={[0.5, 1, 0.8]} intensity={2} />
       <gridHelper args={[2, 40, dark ? "#555" : "#aaa", dark ? "#333" : "#ddd"]} userData={{ helper: true }} />
-      <OrbitControls makeDefault target={TARGET} minDistance={0.15} maxDistance={2} />
+      <OrbitControls makeDefault target={TARGET} minDistance={MIN_DISTANCE} maxDistance={2} />
       <Bridge ref={ref} controlsKey={0} />
       {children}
     </Canvas>

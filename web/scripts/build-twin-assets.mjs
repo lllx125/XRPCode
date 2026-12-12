@@ -20,7 +20,7 @@ import {
 } from "@gltf-transform/functions";
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
 
-import { readFootprints } from "./twin-assets/kicad.mjs";
+import { readBoardOutline, readFootprints } from "./twin-assets/kicad.mjs";
 import { boxMesh, cylinderMesh, motorDocument } from "./twin-assets/proxies.mjs";
 import { readThreeMF, readThreeMFGroups } from "./twin-assets/threemf.mjs";
 
@@ -158,6 +158,23 @@ function nodeBoundsInBoard(boardNode, targetNode) {
   return bounds;
 }
 
+/**
+ * A KiCad net name in display form: "GPIO36/USER_BUTTON" -> "GPIO36 · USER_BUTTON",
+ * "~{BOOTSEL}" (KiCad's overbar = active low) -> "BOOTSEL (active low)",
+ * "MOTOR_R/4_~{FAULT}" -> "MOTOR_R/4_FAULT (active low)".
+ * @param {string} net
+ */
+export function displayNet(net) {
+  if (!net) return "Not connected";
+  return net
+    .replaceAll("{slash}", "/")
+    .replace(/~\{([^}]*)\}/g, "$1")
+    // Only the GPIO prefix is a separate name; other slashes belong to the name
+    // ("MOTOR_R/4_VREF" is the shared reference of motors R and 4).
+    .replace(/^(GPIO\d+)\//, "$1 · ")
+    .concat(/~\{/.test(net) ? " (active low)" : "");
+}
+
 function round01mm(meters) {
   return Math.round(meters * 10_000) / 10_000;
 }
@@ -271,18 +288,53 @@ export async function buildTwinAssets(options = {}) {
 
   // 4. Board map (computed in board-local coordinates before optimization/quantization)
   const footprints = await readFootprints(pcbPath);
+  // The KiCad board GLB is centered on the board outline: subtracting the outline center
+  // turns KiCad millimeters (y down) into board-local x / z (meters).
+  const outline = await readBoardOutline(pcbPath);
+  const originX = (outline.min[0] + outline.max[0]) / 2;
+  const originY = (outline.min[1] + outline.max[1]) / 2;
+  const kicadToBoard = ([kx, ky]) => [(kx - originX) / 1000, (ky - originY) / 1000];
+
   const boards = {};
+  const addRecord = (entry, record) => {
+    for (const boardId of entry.boards) {
+      if (!boards[boardId]) boards[boardId] = { connectors: [] };
+      boards[boardId].connectors.push(record);
+    }
+  };
   for (const entry of connectors) {
     const node = findNodeRecursive(boardNode, entry.ref);
     if (!node) {
       throw new Error(`Connector reference "${entry.ref}" not found in board GLB`);
     }
     const b = nodeBoundsInBoard(boardNode, node);
+    const fp = footprints.get(entry.ref);
+
+    if (entry.perPin) {
+      // One connector per pad (expansion header rows): exact pad positions from KiCad,
+      // height = top of the header body.
+      if (!fp) throw new Error(`Footprint "${entry.ref}" not found in the KiCad PCB`);
+      for (const pad of fp.pads) {
+        const [x, z] = kicadToBoard(pad.at);
+        addRecord(entry, {
+          id: `${entry.id}_${pad.number}`,
+          ref: entry.ref,
+          label: displayNet(pad.net),
+          kind: entry.kind,
+          pin: pad.number,
+          group: entry.label,
+          pins: pad.net ? [pad.net] : [],
+          position: [round01mm(x), round01mm(b.max[1]), round01mm(z)],
+          normal: [0, 1, 0],
+        });
+      }
+      continue;
+    }
+
     const cx = (b.min[0] + b.max[0]) / 2;
     const cy = b.max[1];
     const cz = (b.min[2] + b.max[2]) / 2;
 
-    const fp = footprints.get(entry.ref);
     const seen = new Set();
     const pins = [];
     if (fp) {
@@ -295,7 +347,7 @@ export async function buildTwinAssets(options = {}) {
       }
     }
 
-    const record = {
+    addRecord(entry, {
       id: entry.id,
       ref: entry.ref,
       label: entry.label,
@@ -305,12 +357,7 @@ export async function buildTwinAssets(options = {}) {
       pins,
       position: [round01mm(cx), round01mm(cy), round01mm(cz)],
       normal: [0, 1, 0],
-    };
-
-    for (const boardId of entry.boards) {
-      if (!boards[boardId]) boards[boardId] = { connectors: [] };
-      boards[boardId].connectors.push(record);
-    }
+    });
   }
 
   // 2 & 3. Printed parts & license gate
