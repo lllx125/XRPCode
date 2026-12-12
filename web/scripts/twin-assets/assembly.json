@@ -17,20 +17,20 @@
       "include": true,
       "color": "#3b73a8",
       "transform": {
-        "translation_mm": [75.2, 24, -37],
-        "rotation_deg": [180, 90, 0],
+        "translation_mm": [-75.54, 35.77, -46.31],
+        "rotation_deg": [0, -90, 0],
         "scale": 1
       },
       "proxy": {
-        "box_mm": [192, 35, 190],
-        "offset_mm": [0, 20, 58]
+        "box_mm": [190.5, 35.2, 192.5],
+        "offset_mm": [-0.35, 31.9, 44.6]
       }
     },
     {
       "name": "wheel_l",
       "source": "assets-src/XRP-3D-Printing-Files/Wheel bigger bore.3mf",
       "license": "unknown",
-      "include": true,
+      "include": false,
       "color": "#2b303a",
       "transform": {
         "translation_mm": [72, 26.4, -1],
@@ -46,7 +46,7 @@
       "name": "wheel_r",
       "source": "assets-src/XRP-3D-Printing-Files/Wheel bigger bore.3mf",
       "license": "unknown",
-      "include": true,
+      "include": false,
       "color": "#2b303a",
       "transform": {
         "translation_mm": [-72, 28.4, -1],
@@ -62,7 +62,7 @@
       "name": "battery_cover",
       "source": "assets-src/XRP-3D-Printing-Files/Battery Cover 3.3mf",
       "license": "unknown",
-      "include": true,
+      "include": false,
       "color": "#3b73a8",
       "transform": {
         "translation_mm": [75.27, 15, 78],

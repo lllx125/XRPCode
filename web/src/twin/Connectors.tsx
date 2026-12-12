@@ -24,37 +24,45 @@ export const kindColor = (k: ConnectorKind) => KIND_COLORS[k];
  * glow's diameter. Header pins sit 2.54 mm apart, so they get smaller lights.
  */
 const SIZES = {
-  connector: { hit: 0.0015, halo: 0.007 },
-  pin: { hit: 0.0009, halo: 0.0024 },
+  connector: { hit: 0.0015, halo: 0.008 },
+  pin: { hit: 0.0009, halo: 0.0026 },
 };
 /** Draw the glows after the board so they are never hidden inside the part they sit on. */
 const GLOW_RENDER_ORDER = 10;
 /** Halo opacity at rest and when hovered or selected. (No pulsing: the canvas renders on demand to save power.) */
-const HALO_OPACITY = { rest: 0.7, active: 1 };
+const HALO_OPACITY = { rest: 1, active: 1 };
 
 /**
- * A soft radial gradient, shared by every glow: bright in the middle and fading smoothly to
- * transparent, so a sprite with it reads as a ball of light (no hard edge, no solid core).
- * The material color tints it per connector kind.
+ * Glow textures, one per color: white-hot in the middle, fading into the connector's color,
+ * then to transparent. The white center makes the light read as very bright; there is no
+ * hard edge and no solid core.
  */
-let haloTexture: THREE.CanvasTexture | null = null;
-function getHaloTexture(): THREE.CanvasTexture | null {
-  if (haloTexture) return haloTexture;
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 64;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null; // test environments without a 2D canvas: plain sprite
-  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, "rgba(255,255,255,1)");
-  g.addColorStop(0.2, "rgba(255,255,255,0.85)");
-  g.addColorStop(0.5, "rgba(255,255,255,0.35)");
-  g.addColorStop(0.8, "rgba(255,255,255,0.08)");
-  g.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
-  haloTexture = new THREE.CanvasTexture(canvas);
-  return haloTexture;
+const glowTextures = new Map<string, THREE.CanvasTexture | null>();
+function getGlowTexture(color: string): THREE.CanvasTexture | null {
+  if (glowTextures.has(color)) return glowTextures.get(color)!;
+  let texture: THREE.CanvasTexture | null = null;
+  if (typeof document !== "undefined") {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const c = new THREE.Color(color);
+      const rgb = `${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)}`;
+      const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      g.addColorStop(0, "rgba(255,255,255,1)");
+      g.addColorStop(0.12, "rgba(255,255,255,1)");
+      g.addColorStop(0.3, `rgba(${rgb},1)`);
+      g.addColorStop(0.55, `rgba(${rgb},0.55)`);
+      g.addColorStop(0.8, `rgba(${rgb},0.15)`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+    }
+  }
+  glowTextures.set(color, texture); // null in test environments without a 2D canvas
+  return texture;
 }
 
 interface Props {
@@ -103,8 +111,9 @@ function Marker({ connector: c, active, hovered, noted, onSelect, onHover }: Mar
   const haloMaterial = useMemo(
     () =>
       new THREE.SpriteMaterial({
-        map: getHaloTexture(),
-        color,
+        map: getGlowTexture(color),
+        // The texture carries the color; without one (tests) fall back to a tinted sprite.
+        color: getGlowTexture(color) ? "#ffffff" : color,
         transparent: true,
         blending: THREE.NormalBlending, // additive vanishes on the light theme background
         depthWrite: false,
@@ -117,7 +126,7 @@ function Marker({ connector: c, active, hovered, noted, onSelect, onHover }: Mar
   );
   const noteMaterial = useMemo(() => {
     const m = haloMaterial.clone();
-    m.color.set("#ffffff");
+    m.map = getGlowTexture("#ffffff");
     return m;
   }, [haloMaterial]);
 
@@ -150,7 +159,7 @@ function Marker({ connector: c, active, hovered, noted, onSelect, onHover }: Mar
           stay separately clickable. */}
       <sprite
         material={haloMaterial}
-        scale={size.halo * (active ? 1.6 : 1)}
+        scale={size.halo * (active ? 1.5 : 1)}
         renderOrder={GLOW_RENDER_ORDER}
         raycast={() => null}
       />
