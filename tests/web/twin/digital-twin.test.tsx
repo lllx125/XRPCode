@@ -18,6 +18,8 @@ vi.mock("@/site/theme", () => ({ useTheme: () => ({ theme: "light", resolved: "l
 vi.mock("@/twin/Scene", () => ({ Scene: () => <div data-testid="scene" /> }));
 
 import { Connectors } from "@/twin/Connectors";
+import { MotorContextMenu } from "@/twin/MotorContextMenu";
+import { ConnectorPopover } from "@/twin/ConnectorPopover";
 import { DigitalTwin } from "@/twin/DigitalTwin";
 import { StatusPanel } from "@/twin/StatusPanel";
 import type { Connector } from "@/twin/board-map";
@@ -63,7 +65,7 @@ describe("Connectors (R3F test renderer)", () => {
   it("renders one marker per connector and reports clicks", async () => {
     const onSelect = vi.fn();
     const r = await ReactThreeTestRenderer.create(
-      <Connectors connectors={CONNECTORS} noted={new Set()} selectedId={null} onSelect={onSelect} />,
+      <Connectors connectors={CONNECTORS} selectedId={null} onSelect={onSelect} />,
     );
     const marker = r.scene.findByProps({ name: "servo_1" });
     expect(r.scene.findAll((o) => o.type === "Mesh" && !!o.props.name)).toHaveLength(3);
@@ -73,31 +75,66 @@ describe("Connectors (R3F test renderer)", () => {
 });
 
 describe("DigitalTwin", () => {
-  it("opens a connector from the notes list and saving a note updates the twin", async () => {
+  it("has no Notes button, puts the Chassis select first and explains Set cover photo", async () => {
     render(<DigitalTwin robot={robot()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Notes" }));
-    const drawer = await screen.findByRole("complementary", { name: "Notes" });
-    await waitFor(() => within(drawer).getByRole("button", { name: "Servo 1" }));
-    fireEvent.click(within(drawer).getByRole("button", { name: "Servo 1" }));
-    const popover = await screen.findByRole("dialog", { name: "Servo 1" });
+    const select = await screen.findByLabelText("Chassis");
+    const add = screen.getByRole("button", { name: "Add motor" });
+    expect(select.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Notes" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Set cover photo" })).toHaveAccessibleDescription(/Connection page/);
+    expect(screen.queryByText("Model credits")).toBeNull();
+  });
+
+  it("ConnectorPopover saves a note", () => {
+    const onSave = vi.fn();
+    render(<ConnectorPopover connector={CONNECTORS[2]} readOnly={false} onSave={onSave} onDelete={() => {}} onClose={() => {}} />);
+    const popover = screen.getByRole("dialog", { name: "Servo 1" });
     expect(within(popover).getByText("Servo.get_default_servo(1)")).toBeInTheDocument();
     fireEvent.change(within(popover).getByLabelText(/^Note/), { target: { value: "Claw" } });
     fireEvent.click(within(popover).getByRole("button", { name: "Save" }));
-    expect(JSON.parse(localStorage.getItem("xrpcode.twin.rid")!).notes.servo_1.text).toBe("Claw");
+    expect(onSave).toHaveBeenCalledWith({ text: "Claw" });
   });
 
-  it("Add motor lists only free motor ports", async () => {
-    cacheTwin({ motors: [{ id: "m1", type: "n20", port: "motor_3", label: "", position: [0, 0, 0], rotation: [0, 0, 0] }] });
+  it("Add motor shows the two motor pictures and adds an unconnected motor", async () => {
     render(<DigitalTwin robot={robot()} />);
     await waitFor(() => expect(screen.getByRole("button", { name: "Add motor" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Add motor" }));
-    const dialog = await screen.findByRole("dialog", { name: "Add motor" });
-    const options = within(within(dialog).getByLabelText("Port")).getAllByRole("option").map((o) => o.textContent);
-    expect(options).toEqual(["Motor L", "Not connected"]);
+    const menu = await screen.findByRole("menu", { name: "Add motor" });
+    expect(within(menu).getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["XRP motor", "N20 motor"]);
+    expect(menu.querySelectorAll("img")).toHaveLength(2);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "N20 motor" }));
+    const motors = JSON.parse(localStorage.getItem("xrpcode.twin.rid")!).motors;
+    expect(motors).toEqual([expect.objectContaining({ id: "m1", type: "n20", port: null, label: "Motor 1" })]);
+    expect(screen.queryByRole("menu", { name: "Add motor" })).toBeNull();
+  });
+
+  it("has no Reset view button and offers Set cover photo", async () => {
+    render(<DigitalTwin robot={robot()} />);
+    expect(await screen.findByRole("button", { name: "Set cover photo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reset view/i })).toBeNull();
+  });
+
+  it("Custom robot without a file asks for one, and Back keeps the chassis", async () => {
+    render(<DigitalTwin robot={robot()} />);
+    const select = await screen.findByLabelText("Chassis");
+    expect(select).toHaveValue("standard");
+    fireEvent.change(select, { target: { value: "custom" } });
+    const prompt = await screen.findByRole("dialog", { name: "Custom robot" });
+    expect(within(prompt).getByRole("button", { name: "Choose file" })).toBeInTheDocument();
+    fireEvent.click(within(prompt).getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("dialog", { name: "Custom robot" })).toBeNull();
+    expect(screen.getByLabelText("Chassis")).toHaveValue("standard");
+  });
+
+  it("No chassis is saved to the twin", async () => {
+    render(<DigitalTwin robot={robot()} />);
+    fireEvent.change(await screen.findByLabelText("Chassis"), { target: { value: "none" } });
+    expect(JSON.parse(localStorage.getItem("xrpcode.twin.rid")!).chassis).toBe("none");
   });
 
   it("shows the banner when the custom model is not stored on this computer", async () => {
     cacheTwin({
+      chassis: "custom",
       model: { sha256: "ff", name: "my-xrp.glb", bytes: 1, transform: { scale: 1, rotation: [0, 0, 0], position: [0, 0, 0] }, board: { position: [0, 0, 0], rotation: [0, 0, 0] } },
     });
     render(<DigitalTwin robot={robot()} />);
@@ -108,6 +145,21 @@ describe("DigitalTwin", () => {
     render(<DigitalTwin robot={robot({ robotId: null, session: null, state: "disconnected" })} />);
     expect(await screen.findByText("Connect once to customize this robot.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add motor" })).toBeNull();
+  });
+});
+
+describe("MotorContextMenu", () => {
+  const m = { id: "m1", type: "n20" as const, port: "motor_3", label: "Lift", position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number] };
+  it("deletes the motor and offers Disconnect only when connected", () => {
+    const onDelete = vi.fn();
+    const onDisconnect = vi.fn();
+    const { rerender } = render(<MotorContextMenu motor={m} portLabel="Motor 3" at={{ x: 10, y: 10 }} onDisconnect={onDisconnect} onDelete={onDelete} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Disconnect" }));
+    expect(onDisconnect).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete motor" }));
+    expect(onDelete).toHaveBeenCalled();
+    rerender(<MotorContextMenu motor={{ ...m, port: null }} portLabel={null} at={{ x: 10, y: 10 }} onDisconnect={onDisconnect} onDelete={onDelete} onClose={() => {}} />);
+    expect(screen.queryByRole("menuitem", { name: "Disconnect" })).toBeNull();
   });
 });
 

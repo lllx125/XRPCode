@@ -24,7 +24,9 @@ Website (`web/src/twin/`):
 - `web/src/twin/Connectors.tsx` (clickable connector markers)
 - `web/src/twin/ConnectorPopover.tsx` (note editor)
 - `web/src/twin/Motors.tsx` (motor models, placement gizmo, wires)
-- `web/src/twin/AddMotorDialog.tsx`
+- `web/src/twin/NoteCards.tsx` (notes shown as floating cards wired to their ports)
+- `web/src/twin/AddMotorMenu.tsx` (motor picker with the two motor pictures)
+- `web/src/twin/MotorContextMenu.tsx` (right-click menu of a motor)
 - `web/src/twin/ImportModelDialog.tsx`
 - `web/src/twin/model-import.worker.ts` (convert and optimize in a Web Worker)
 - `web/src/twin/model-store.ts` (custom model and thumbnail storage in IndexedDB)
@@ -73,7 +75,8 @@ Tests: `tests/web/twin/*.test.ts(x)`.
   - `pins`: display only, taken from the PCB nets of the connector's pads (see step 4 below).
   - Single header pins (issue #90): a `connectors.json` entry with `"perPin": true` becomes one connector **per pad**, with `id` = `<entry id>_<pad number>` (`exp_j4_1`), `label` = the pad's net in display form (`displayNet`: `{slash}` → `/`, a leading `GPIOn/` → `GPIOn · ` (other slashes stay: `MOTOR_R/4_VREF`), `~{X}` → `X` plus a trailing ` (active low)`; an empty net → `Not connected`; `GPIO36 · USER_BUTTON`), `pin` = the pad number (string), `group` = the entry's `label` (`Expansion header J4`), `pins` = `[net]` (raw), and the entry's `kind`. Records without `perPin` have neither `pin` nor `group`.
   - Keys are Robot setup's board ids. Only the current controller (`xrp-2350`) has a model. The beta board (`xrp-beta`) is shown with the same model and the subset of connectors it has (an approximation; noted in `CREDITS.md`). `xrp-nano` has no entry.
-- `xrp-motor.glb`, `n20.glb`: one motor each, origin at the shaft base, shaft along +X, with an empty node `connector` where the wire starts. Built from `assets-src/motors/Motor.3mf` and `assets-src/motors/N20 Motor.3mf` (preserving their 3MF `<m:colorgroup>` materials).
+- `xrp-motor.png`, `n20.png` (in `motors/`): 256 × 192 pictures of each motor on a transparent background for the Add motor menu, rendered by `build-twin-assets.mjs --pictures` (needs Playwright's Chromium, so it is not part of the tested build).
+- `xrp-motor.glb`, `n20.glb`: one motor each, origin at the shaft base, shaft along +X, with an empty node `connector` where the wire starts (`assembly.json` `connector_mm`; for `xrp-motor` the center of the connector housing's rectangular −X end face, `[-27, 57.5, 0]` mm, issue #101). Built from `assets-src/motors/Motor.3mf` and `assets-src/motors/N20 Motor.3mf` (preserving their 3MF `<m:colorgroup>` materials).
 - `CREDITS.md`: attribution for every source file used (see step 7).
 
 ### web/scripts/build-twin-assets.mjs
@@ -88,6 +91,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
   6. **Optimize.** `dedup()`, `weld()`, then `simplify()` with `MeshoptSimplifier`, starting at error 0.0001 and doubling until the whole model is within the triangle budget (the SparkFun board alone is about 233 000 triangles); `prune()`; `reorder()` + `quantize()`; write with `EXT_meshopt_compression`. No `join()`/`flatten()`, so the board's reference-designator nodes survive. Fails if the result is over 3 MB.
   7. **Credits.** Write `CREDITS.md`: for each source file used, the repository, its submodule commit (`git -C <submodule> rev-parse HEAD`), the file path, the license (CC BY-SA 4.0 for the SparkFun files; "unknown, used with Open-STEM's permission" or omitted when the gate is off) and "converted, simplified, recolored and assembled by XRPCode". `xrp.glb` and `board-map.json` are CC BY-SA 4.0 (share-alike of the SparkFun board).
   8. Print a summary: triangles per top-level node, output sizes.
+- `--pictures`: additionally renders `motors/xrp-motor.png` and `motors/n20.png` (256 × 192, transparent background, each motor seen from front-left 30° above, fitted to its bounding box) with the same Playwright page as `--preview`.
 - `--preview`: additionally renders front, side and top PNGs (1024 × 768) of `xrp.glb` to `tmp/twin-preview/` using Playwright's Chromium and a minimal three.js page, for the hand-fitting in step 2.
 
 ### web/scripts/twin-assets/assembly.json
@@ -147,20 +151,21 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 
 ```json
 {"version": 1,
- "notes": {"servo_1": {"text": "Claw servo", "link": "/docs/hardware/servos"}},
+ "notes": {"servo_1": {"text": "Claw servo", "link": "/docs/hardware/servos", "position": [0.02, 0.1, 0.05]}},
  "motors": [{"id": "m1", "type": "n20", "port": "motor_3", "label": "Lift", "position": [0.05, 0.08, 0.02], "rotation": [0, 1.57, 0]}],
+ "chassis": "custom",
  "model": {"sha256": "<hex>", "name": "my-xrp.glb", "bytes": 734000,
            "transform": {"scale": 0.001, "rotation": [0, 0, 0], "position": [0, 0, 0]},
            "board": {"position": [0, 0.06, 0], "rotation": [0, 0, 0]}},
  "updated": 1763680000}
 ```
 
-- `interface TwinFile` matching the JSON. `model` is `null` for the standard model. Rotations are Euler XYZ radians; positions meters.
-- `notes[connectorId]`: `text` ≤ 500 characters; `link` optional: an `https://` URL or a site path starting with `/docs/`.
-- `motors`: at most 4; `type: "xrp-motor" | "n20"`; `port` a connector id of kind `motor` or `null` (not connected); two motors may not share a port.
-- `validateTwin(t): string | null` (first problem, or null) checks the rules above; motor ports must be one of `MOTOR_PORT_IDS` (`motor_l`, `motor_r`, `motor_3`, `motor_4`), the ids of the board map's motor connectors.
+- `interface TwinFile` matching the JSON. `chassis: "standard" | "none" | "custom"` (issue #99) is what the page shows: the standard XRP chassis, no chassis (the board alone), or the custom model. `model` is the stored custom model reference (or `null`); it is kept when the user switches to another chassis, so switching back needs no new import. A missing `chassis` (files written before #99) parses as `model ? "custom" : "standard"`. Rotations are Euler XYZ radians; positions meters.
+- `notes[connectorId]`: `text` ≤ 500 characters; `link` optional: an `https://` URL or a site path starting with `/docs/`; `position` optional (issue #101): where the note's card floats in the scene (`Vec3`, meters, finite numbers); missing → `defaultNotePosition` (see NoteCards).
+- `motors`: at most 4; `type: "xrp-motor" | "n20"`; `port` any connector id of the board (issue #101: not only motor ports; a non-empty string of at most 64 characters) or `null` (not connected); two motors may not share a port.
+- `validateTwin(t): string | null` (first problem, or null) checks the rules above and that `chassis` is `"custom"` only when `model` is set ("Custom chassis without a model"). `MOTOR_PORT_IDS` (`motor_l`, `motor_r`, `motor_3`, `motor_4`) is still exported (the board map's motor connectors) but no longer limits `port`.
 - `parseTwin(text): TwinFile` (invalid or missing → `emptyTwin()`; unknown fields are dropped); `serializeTwin(t): string` (compact; throws `TwinTooLargeError` above 8 KB, which the UI reports as "Too many notes").
-- `emptyTwin(): TwinFile`.
+- `emptyTwin(): TwinFile` (`chassis: "standard"`).
 
 ### web/src/twin/twin-sync.ts
 
@@ -177,35 +182,68 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 ### web/src/twin/DigitalTwin.tsx
 
 - `<DigitalTwin robot: CurrentRobot>`: full-area `<Scene>` with overlays:
-  - Overlays (issue #70): one `absolute inset-x-3 top-3 flex flex-col gap-2` column (`pointer-events-none`, children `pointer-events-auto`): a row (`flex flex-wrap items-start justify-between gap-2`) with `<StatusPanel>` on the left and the toolbar on the right, then the status banners (centered, `max-w-md`, `text-xs` on phones). Nothing is positioned with per-breakpoint `top-*` offsets, so on a phone the overlays take at most two short rows. Phones below 640 px (issue #77): the row does not wrap (`flex-nowrap`), so it is one tidy top row: the collapsed `<StatusPanel>` is a compact chip (`w-auto`, it widens to `w-64` only when opened) on the left and the toolbar pill on the right; **Reset view** and **Notes** are icon buttons (`RotateCcw` and `StickyNote` icons; the text label is kept for screen readers with `max-sm:sr-only`, so their accessible names do not change). The banners below are full width (`w-full`, `sm:max-w-md`), left-aligned text on phones, `py-1.5`.
-  - Toolbar: **Add motor**, **Import model** / **Use standard model**, **Reset view**, **Save picture** (re-renders the thumbnail), save state ("Saved to robot", "Will save when connected", error). Below 640 px only **Reset view**, **Notes** and the save state are shown (`max-sm:hidden` on the others: customizing is a laptop task).
-  - Bottom-right: a small "Model credits" link to `/models/CREDITS.md` (CC BY-SA attribution).
-  - The selected connector's `<ConnectorPopover>`; a list of notes in a side drawer ("Notes") for keyboard and screen-reader users.
+  - Overlays (issue #70): one `absolute inset-x-3 top-3 flex flex-col gap-2` column (`pointer-events-none`, children `pointer-events-auto`): a row (`flex flex-wrap items-start justify-between gap-2`) with `<StatusPanel>` on the left and the toolbar on the right, then the status banners (centered, `max-w-md`, `text-xs` on phones). Nothing is positioned with per-breakpoint `top-*` offsets, so on a phone the overlays take at most two short rows. Phones below 640 px (issue #77): the row does not wrap (`flex-nowrap`), so it is one tidy top row: the collapsed `<StatusPanel>` is a compact chip on the left and the toolbar pill on the right; **Notes** is an icon button (`StickyNote` icon; the text label is kept for screen readers with `max-sm:sr-only`). The banners below are full width (`w-full`, `sm:max-w-md`), left-aligned text on phones, `py-1.5`.
+  - Toolbar (issue #99, #101; there is no Reset view and no Notes button): from left to right the **Chassis** select (label "Chassis", options "Default chassis" (`standard`), "No chassis" (`none`), "Custom robot" (`custom`)), **Add motor** (opens `<AddMotorMenu>` under the button; disabled with title "At most 4 motors" at 4 motors, or without a connector map), **Replace file** (only while `chassis` is `custom`: opens `ImportModelDialog`), **Set cover photo** (a hint "Save this view as the robot's picture, shown on its card on the Connection page and in My robots" on hover or focus: our own `role="tooltip"` element linked by `aria-describedby`, not a native title, opening under the button, right-aligned, `w-56` and wrapping, so it stays on screen), and the save state ("Saved to robot", "Will save when connected", error). Below 640 px only the save state is shown (`max-sm:hidden` on the others: customizing is a laptop task). Read-only (no robot id): the toolbar is not rendered.
+  - Choosing "Custom robot" with a model reference sets `chassis: "custom"`. Without one it opens a small modal "Custom robot" ("Add a 3D file of your robot: GLB, glTF, 3MF, STL or OBJ.") with **Choose file** (opens `ImportModelDialog`) and **Back** (closes it; the select keeps the previous chassis). Saving an import sets `model` and `chassis: "custom"` and selects the board (move gizmo) so the user can place it. Switching chassis never deletes the stored model; importing again replaces it.
+  - **Set cover photo** renders the thumbnail from the **current** camera (`SceneHandle.capture("view")`), stores it with `saveThumbnail`, sets `localStorage["xrpcode.twin.cover." + robotId] = "1"` (a manual cover: the automatic thumbnail below then stops for this robot), and shows the status chip "Cover photo saved" for 2 s.
+  - Selection: `{kind: "connector" | "motor" | "board", id}` or none. Clicking a connector light selects it and opens its `<ConnectorPopover>`. Clicking a motor (its body, not its port light) selects it and shows its move gizmo, **no popup**; clicking the selected motor again toggles the gizmo between move and rotate. While `chassis` is `custom`, clicking the board itself (not a light) does the same for the board (move and rotate it on the custom robot). Clicking empty space (`Scene` `onPointerMissed`) or pressing Escape clears the selection. While a motor or the board is selected, a hint chip at the bottom center says "Moving · click again to rotate" or "Rotating · click again to move".
+  - Right-clicking a motor opens `<MotorContextMenu>` at the pointer (it does not open on a right-drag, which pans the view: the menu opens only when the pointer moved less than 4 px between press and release).
+  - Wiring (issue #99): clicking a motor's port light starts a wire from that motor: the motor's saved wire is hidden and a live wire (`wireCurve`, drawn like a saved wire: `GlowingWire`) runs from the motor's connector to the point under the pointer (`event.point` of whatever the pointer is over, or of an invisible ground plane at y = 0 mounted only while wiring), updated on pointer move. Clicking any board connector that is free or used by this motor connects it (`port` = that id) and ends wiring (issue #101: any port). Clicking a connector used by another motor shows the hint "That port is in use" and keeps wiring. Escape, clicking empty space or the ground plane cancels (the old connection stays). While wiring, the hint chip says "Click a port on the board to connect" and the board's free connectors draw active (×1.5).
+  - The selected connector's `<ConnectorPopover>`. Every note is also shown in the scene as a `<NoteCards>` card wired to its port (issue #101); clicking a card selects its connector (opens the popover), dragging it moves it and saves `notes[id].position`. There is no Notes drawer.
+  - Automatic thumbnail: unchanged (below), except that it is skipped when the robot has a manual cover.
 - Without a robot id (never connected): shows the standard model, read-only, with "Connect once to customize this robot".
+
+### web/src/twin/AddMotorMenu.tsx
+
+- `<AddMotorMenu onPick(type: MotorType) onClose>`: a small popover (`card`, `role="menu"`, label "Add motor") under the Add motor button with two picture buttons side by side: "XRP motor" (`/models/motors/xrp-motor.png`) and "N20 motor" (`/models/motors/n20.png`), each the picture (128 × 96, `alt=""`) above its name. Clicking one calls `onPick` and closes; Escape or a click outside closes.
+- `DigitalTwin` adds the picked motor: id `m<n>` (lowest free), label `Motor <n>`, `port: null`, rotation `[0, 0, 0]`, position the first of `[0.12, 0.03, 0.04]`, `[-0.12, 0.03, 0.04]`, `[0.12, 0.03, -0.06]`, `[-0.12, 0.03, -0.06]` not used by another motor (beside the robot), then selects it (move gizmo) and shows the hint "Click the motor's glowing port, then a port on the board" for 4 s.
+
+### web/src/twin/MotorContextMenu.tsx
+
+- `<MotorContextMenu motor portLabel at: {x, y} onDisconnect onDelete onClose>`: a small `role="menu"` panel positioned at `at` (pixels inside the page container, clamped so it stays inside), titled with the motor's label and type, with **Disconnect** (only when `port` is set; sets `port: null`) and **Delete motor** (`text-danger`; removes the motor). Escape or a click outside closes.
 
 ### web/src/twin/Scene.tsx
 
 - `<Canvas>` (React Three Fiber) with `frameloop="demand"` (renders only on interaction or change, to save laptop/phone power), `dpr={[1, 2]}`, a hemisphere light + one directional light, a ground grid, background from the theme.
-- `OrbitControls`: left drag rotates, wheel/pinch zooms, right drag / two-finger drag pans; target at the model center; zoom limits 0.15–2 m (with `BOARD_ONLY`: target `BOARD_VIEW.target` = the board center `[0, 0.038, 0.037]`, min distance 0.03 m so single header pins can be clicked, and every default distance (initial camera, Reset view, thumbnail) multiplied by `BOARD_VIEW.distanceScale` = 0.35); **Reset view** restores the default camera (front-left, 35° above). The default distance fits the canvas: `fitDistance(aspect) = aspect >= 1.2 ? 0.5 : 0.5 * 1.2 / max(aspect, 0.3)` (exported from `Scene.tsx`; the FOV is vertical, so a portrait phone needs the camera farther away to show the whole chassis), used for the initial camera (`onCreated`, from the canvas size) and by Reset view.
+- Props: `dark`, `view: "robot" | "board"` (`board` while `chassis` is `none`), `onPointerMissed()` (a click that hit nothing), children.
+- `OrbitControls`: left drag rotates, wheel/pinch zooms, right drag / two-finger drag pans; zoom limits: min 0.03 m (close enough to click single header pins), max 2 m. The default camera is front-left, 35° above, looking at the view's target: `robot` → target `[0, 0.03, 0.04]`, distance scale 1; `board` → `BOARD_VIEW` (target = the board center `[0, 0.038, 0.037]`, distance scale 0.35). The default distance fits the canvas: `fitDistance(aspect) = aspect >= 1.2 ? 0.5 : 0.5 * 1.2 / max(aspect, 0.3)` times the view's distance scale (exported from `Scene.tsx`; the FOV is vertical, so a portrait phone needs the camera farther away). The default camera is applied when the canvas is created and again whenever `view` changes (switching chassis frames the new model); there is no Reset view.
 
 ### web/src/twin/RobotModel.tsx
 
-- Standard: `useGLTF("/models/xrp/xrp.glb")`. While the chassis is not fitted (issue #90), the exported constant `BOARD_ONLY = true` hides every node of the standard model except `board` (the board keeps its transform, so motors and wires are unaffected), and `Scene` uses `BOARD_VIEW` for the camera.
-- Custom (`twin.model` set and the model found in `model-store`): renders the custom GLB with `model.transform`, plus the `board` node of `xrp.glb` placed at `model.board` (a `TransformControls` gizmo when "Place board" is active), so connectors and notes still work on a custom chassis.
+- Props: `chassis` (from `twin.chassis`), `model`, `custom`, `boardSelected`, `gizmoMode`, `onSelectBoard()`, `onBoardChange(placement)`, `onBoard(board)`.
+- Standard (`chassis: "standard"`, also the fallback for `custom` while the custom model is missing or loading): `useGLTF("/models/xrp/xrp.glb")`, every node shown.
+- No chassis (`chassis: "none"`): the same clone with every top-level node except `board` hidden (the board keeps its transform, so motors and wires are unaffected). `BOARD_VIEW` (exported) holds the camera settings `Scene` uses for this view.
+- Custom (`chassis: "custom"` and the model found in `model-store`): renders the custom GLB with `model.transform`'s scale and rotation, **always on the ground**: after scale and rotation its bounding box is measured and the y position is set so the lowest point is at y = 0 (`model.transform.position` x and z are used; its y is ignored), plus the `board` node of `xrp.glb` placed at `model.board`, so connectors and notes still work on a custom chassis. Clicking the board (any of its meshes; the connector lights stop the event) calls `onSelectBoard`; while `boardSelected`, a `TransformControls` gizmo (`gizmoMode`: translate or rotate) moves it and `onBoardChange` saves the placement on release.
 - Custom model set but not found on this computer (it was imported elsewhere): standard model plus a banner "This robot's custom model (my-xrp.glb) is on another computer. Import it here to see it."
 
 ### web/src/twin/Connectors.tsx and ConnectorPopover.tsx
 
-- One glowing marker per connector, colored by kind (issue #90, replaces the solid balls; issue #92: no solid core, the light is only the glow): an invisible hit sphere (`meshBasicMaterial` with `visible: false`, so it is not drawn but still raycast) plus a soft spherical glow (a camera-facing `Sprite` with a radial-gradient `CanvasTexture`, normal blending so it shows on the light theme too, `depthWrite: false`) (no pulsing: the canvas renders on demand). The glow's gradient (issue #95) is white-hot in the middle (solid white to 12 % of the radius), turns into the kind color by 30 %, then fades to transparent (55 % alpha at 55 %, 15 % at 80 %, 0 at the edge), drawn into one 128 px `CanvasTexture` per color (sRGB) with an untinted sprite, so it reads as a very bright light; opacity 1. Sizes: connectors hit radius 1.5 mm, glow 8 mm across; single header pins (`pin` set, 2.54 mm pitch) hit radius 0.9 mm, glow 2.6 mm. The marker sits **at** `position` (the port itself, no lift); the glow does not depth-test against the board part it sits on (`depthTest: false`, drawn after the board via `renderOrder`), so it is never half-buried in the connector. Hovered or selected: glow ×1.5. Markers with a note have a small white glow beside the light (a second sprite, 0.4× the glow, offset 0.45× the glow size along `normal`). Hover → tooltip with `label`, and for a pin a second line `<group> · pin <pin>`; click → select. Only the hit sphere is raycast (the glow has `raycast` disabled), so neighbouring pins stay separately clickable.
+- One glowing marker per connector, colored by kind (issue #90, replaces the solid balls; issue #92: no solid core, the light is only the glow): an invisible hit sphere (`meshBasicMaterial` with `visible: false`, so it is not drawn but still raycast) plus a soft spherical glow (a camera-facing `Sprite` with a radial-gradient `CanvasTexture`, normal blending so it shows on the light theme too, `depthWrite: false`) (no pulsing: the canvas renders on demand). The glow's gradient (issue #95) is white-hot in the middle (solid white to 12 % of the radius), turns into the kind color by 30 %, then fades to transparent (55 % alpha at 55 %, 15 % at 80 %, 0 at the edge), drawn into one 128 px `CanvasTexture` per color (sRGB) with an untinted sprite, so it reads as a very bright light; opacity 1. Sizes: connectors hit radius 1.5 mm, glow 8 mm across; single header pins (`pin` set, 2.54 mm pitch) hit radius 0.9 mm, glow 2.6 mm. The marker sits **at** `position` (the port itself, no lift); the glow does not depth-test against the board part it sits on (`depthTest: false`, drawn after the board via `renderOrder`), so it is never half-buried in the connector. Hovered or selected: glow ×1.5. Markers with a note have no extra mark (issue #101: the note's card in the scene shows it). Hover → tooltip with `label`, and for a pin a second line `<group> · pin <pin>`; click → select. Prop `highlighted: ReadonlySet<string>` draws those markers active too (the free motor ports while wiring). The glow sprite and its texture are the exported `<Glow color size active>` and `getGlowTexture(color)`, reused by the motor lights. Only the hit sphere is raycast (the glow has `raycast` disabled), so neighbouring pins stay separately clickable.
 - `connectorTitle(c)` (`board-map.ts`): `label`, plus ` (<ref> pin <pin>)` for a header pin (`GND (J4 pin 3)`); used by the Notes drawer and as the popover's accessible name. The popover's subtitle is `<group> · pin <pin>` for a pin (instead of the kind), and it hides the Pins line for a pin (the label already is the net).
 - `<ConnectorPopover connector note onSave onDelete>` (a plain DOM panel that `DigitalTwin` shows in the **center** of the canvas (horizontally and vertically; decision 2026-12-03, issue #58), with a max height of the canvas minus 1.5 rem and its own scrolling (centering: a `pointer-events-none absolute inset-3 flex items-center justify-center` overlay; the panel root is `pointer-events-auto max-h-full overflow-auto` and is itself the scroll container, so its pop-in transform never changes the layout — a separate scrolling wrapper made the panel jump sideways when a scrollbar flashed during the animation, issue #64), not a drei `<Html>`, so it works on phones and in tests): label, kind, pin names, the motor connected to it (if any), a note textarea (500 characters), a link field (validated as above; site links open in the same tab, URLs in a new tab), and for `motor`/`servo` connectors a code hint, e.g. `EncodedMotor.get_default_encoded_motor(3)` / `Servo.get_default_servo(1)`.
 
-### web/src/twin/Motors.tsx and AddMotorDialog.tsx
+### web/src/twin/Motors.tsx
 
-- `<AddMotorDialog>`: type (XRP motor / N20), label, port (free motor connectors; "not connected" allowed). Adds the motor at a default position beside its port.
-- Each motor is drawn from its GLB; selecting it shows a `TransformControls` gizmo (translate/rotate, toggled) to place it on the model; changes are saved on release.
-- A wire (tube along a quadratic curve) connects the motor's `connector` node to the port's connector position. The wire follows the motor **while it is dragged** (issue #44): the gizmo's `onObjectChange` copies the group's position and rotation into a local `live` placement that the wire geometry is built from (`wireStart(connectorLocal, position, rotation)`: the connector node's local position transformed by the placement), and `live` is cleared when the saved placement changes; only saving waits for the release. The previous tube geometry is disposed when a new one is built.
-- Motor menu: change port, rename, delete.
+- `<Motors motors selectedId gizmoMode wiringId portWorld(portId): {position, normal} | null onSelect(id) onContextMenu(id, clientX, clientY) onStartWire(id) onPlaced(id, position, rotation) onMotorConnector(id, point: {position, direction})>`.
+- Each motor is drawn from its GLB. Clicking it (left button) calls `onSelect` (the parent toggles move/rotate when it is already selected); a right click (`onContextMenu`, browser menu prevented) calls `onContextMenu` with the pointer's client position. While selected, a `TransformControls` gizmo (`gizmoMode`) places it; changes are saved on release. While rotating, every Euler component within 8° of a multiple of 90° snaps to it (`snapAngle`, applied to the group in `onObjectChange`, issue #101); the board's gizmo on a custom robot does the same.
+- `snapAngle(a, within = 8° in radians): number`: the nearest multiple of π/2 when `a` is within `within` of it, otherwise `a`.
+- Prop `dark: boolean` (the resolved theme): the wires' look (see `GlowingWire`).
+- Every `TransformControls` gets its object as a ref object (`object={{ current: obj }}`, memoized), never the bare `Object3D` (issue #100): drei attaches a bare object only if it passes `instanceof THREE.Object3D` against drei's own copy of three, which fails when the dev server loads two copies, and the gizmo then sits detached at the origin.
+- Port light: a `<Glow>` (motor color, 8 mm, hit radius 1.5 mm) at the motor's `connector` node; hover tooltip "<label> · <port label or "not connected">" and a second line "Click to connect"; click → `onStartWire(id)` (stops the event, so the motor is not selected).
+- Wire: a glowing white `GlowingWire` along `wireCurve(from, fromDir, to, toDir)`, from the motor's connector (`fromDir` = the motor's local −X, the back of the can, rotated by the motor) to the port (`toDir` = the port's world normal). Hidden while this motor is being wired. It follows the motor **while it is dragged** (issue #44): the gizmo's `onObjectChange` copies the group's position and rotation into a local `live` placement that the wire is built from (`wireStart(connectorLocal, position, rotation)`), cleared when the saved placement changes. The previous tube geometry is disposed when a new one is built. `onMotorConnector` reports the connector's world position and direction (for the live wire).
+- `GlowingWire({ curve, dark })`: tubes along the curve, ignoring raycasts (`raycast` returns nothing) and tagged `userData.helper`. Dark theme: a glowing white wire, a core (radius 0.6 mm, `meshBasicMaterial` white, `toneMapped: false`) and a halo around it (radius 2 mm, white, additive blending, opacity 0.3, `depthWrite: false`). Light theme (issue #101): a black wire, only the core, colored `#111111`. Geometries are disposed when the curve changes or the wire unmounts. `LiveWire` takes `dark` too.
+- `wireGeometry(curve, radius = 0.0006): TubeGeometry`: 32 segments along the curve, 6 around.
+- `wireCurve(from, fromDir, to, toDir): CubicBezierCurve3`: control points `from + fromDir · k` and `to + toDir · k` with `k = max(0.015, 0.35 · |to − from|)` (directions normalized), so the wire leaves the motor backwards and enters the port along its normal. The live wire uses `toDir = (0, 1, 0)` at the pointer.
+
+### web/src/twin/NoteCards.tsx
+
+Notes as floating cards in the scene (issue #101). Rendered inside the canvas, next to `Motors`.
+
+- `<NoteCards notes ports dark readOnly onSelect onMove>`: `notes: TwinFile["notes"]`, `ports: Map<string, WireEnd>` (world position and normal of every connector), `onSelect(connectorId)`, `onMove(connectorId, position: Vec3)`. One card per note whose connector is in `ports`.
+- Card: a drei `<Html center zIndexRange={[20, 0]}>` at the note's position (so it is a flat 2D element that always faces the camera and keeps its screen size) holding a rounded box (`rounded-xl border border-line bg-surface/90 px-2.5 py-1.5 text-xs shadow-pop backdrop-blur-md`, `w-max max-w-[14rem] whitespace-pre-wrap break-words`, so it is sized to fit its text), `cursor-grab` (`cursor-grabbing` while dragged), `select-none`. A note with a link shows a small link icon after the text (the link opens from the popover). The card's accessible name is `Note: <text>`.
+- Wire: a `GlowingWire` (same look as motor wires, `dark`) along `wireCurve(card, (port − card) normalized, port.position, port.direction)`.
+- Drag: pointer down on the card captures the pointer; each move casts a ray from the camera through the pointer (client coordinates relative to `gl.domElement`) and intersects the plane through the card's position facing the camera (normal = the camera's view direction), and the card and its wire follow (local state); on release `onMove` saves the new position. A press that moved less than 4 px is a click: `onSelect`. Read-only: no dragging, a click still selects.
+- `defaultNotePosition(port: WireEnd): Vec3`: `port.position + port.direction · 0.03 + (0, 0.04, 0)` (just above the port).
 
 ### web/src/twin/ImportModelDialog.tsx and model-import.worker.ts
 
@@ -217,7 +255,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
   4. Return the GLB bytes, triangle counts before/after, and the bounding box.
   - Progress messages per step; errors are returned as text.
   - The conversion is the exported `convertModel(fileName, data, onProgress): Promise<{glb, trianglesBefore, trianglesAfter, bbox}>` (tests call it directly; the worker only wraps it). `.glb` input skips the three.js round trip (read with glTF Transform directly). `.3mf` needs `DOMParser`, which workers lack, so the dialog runs `convertModel` on the main thread for 3MF.
-- Dialog: after conversion, shows a preview, the size before/after and the triangle count, and alignment controls: units (mm / cm / m / inch → `scale`), "Up axis" (Y or Z → rotation), rotate 90° around Y, "Sit on ground" (auto offset so the bounding box rests on y = 0). **Save** stores the GLB in `model-store` under its SHA-256, sets `twin.model`, and asks to place the board.
+- Dialog: after conversion, shows a preview, the size before/after and the triangle count, and alignment controls: units (mm / cm / m / inch → `scale`), "Up axis" (Y or Z → rotation), rotate 90° around Y. The model always sits on the ground (the offset that puts its lowest point at y = 0 is always applied; there is no "Sit on ground" option). **Save** stores the GLB in `model-store` under its SHA-256, and `DigitalTwin` sets `twin.model` and `chassis: "custom"` and selects the board.
 - Output above 20 MB is refused ("Simplify the model further in your CAD export").
 - One custom model per robot: importing again replaces it (the old file is deleted from the store).
 
@@ -230,9 +268,9 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 
 ### web/src/twin/thumbnail.ts
 
-- `saveThumbnail(robotId, blob)` stores it (skipped above 200 KB) and fires `THUMBNAIL_SAVED_EVENT` (from `ThumbnailProvider.tsx`) so the provider refreshes. `Scene`'s ref handle (`SceneHandle`: `resetView()`, `capture()`) renders from a fixed default camera with the grid and markers (objects with `userData.helper`) hidden.
+- `saveThumbnail(robotId, blob)` stores it (skipped above 200 KB) and fires `THUMBNAIL_SAVED_EVENT` (from `ThumbnailProvider.tsx`) so the provider refreshes. `Scene`'s ref handle (`SceneHandle`: `capture(from: "default" | "view" = "default")`) renders with the grid, markers and gizmos (objects with `userData.helper`) hidden, from the view's default camera at distance 0.45 (`default`), or from a copy of the current camera with a 4:3 aspect (`view`, for Set cover photo).
 - `renderThumbnail(gl, scene, camera): Promise<Blob>`: renders 320 × 240 from the default camera on a transparent background to an offscreen render target, encodes WebP (quality 0.8; PNG if WebP encoding is unsupported).
-- Rendered automatically after the model finishes loading the first time for a robot, and after model/motor changes (debounced 3 s); stored with `putThumbnail`.
+- Rendered automatically after the model finishes loading the first time for a robot, and after model/motor/chassis changes (debounced 3 s), unless the robot has a manual cover (`localStorage["xrpcode.twin.cover." + robotId]`); stored with `putThumbnail`.
 
 ### web/src/twin/ThumbnailProvider.tsx
 
@@ -257,7 +295,7 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 
 ### tests/web/twin/twin-file.test.ts
 
-- The example file round-trips; invalid JSON → `emptyTwin()`; notes over 500 characters, bad links (`javascript:`), five motors, two motors on one port, and a non-motor port for a motor are rejected; a file over 8 KB throws `TwinTooLargeError`.
+- The example file round-trips; invalid JSON → `emptyTwin()`; notes over 500 characters, bad links (`javascript:`), five motors, two motors on one port and a bad note position (`[0, "a", 0]`) are rejected; a motor on a non-motor port (`servo_1`) and a note with a position round-trip; a file over 8 KB throws `TwinTooLargeError`. A file without `chassis` parses as `"custom"` when it has a model and `"standard"` otherwise; `chassis: "custom"` without a model is rejected; `"none"` round-trips.
 
 ### tests/web/twin/twin-sync.test.ts (mock session, fake timers)
 
@@ -273,11 +311,14 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 
 ### tests/web/twin/digital-twin.test.tsx (React Three Fiber test renderer)
 
-- Connectors from a test board map are rendered by the R3F test renderer and clicking one calls `onSelect`; with the canvas mocked, a connector chosen from the Notes drawer opens the popover and saving a note updates the twin; Add motor lists only free motor ports; a twin with a model missing from the store shows the "on another computer" banner; `StatusPanel` shows SSID and IP from `info()` and calls `fetchRobotStatus` only once.
+- Connectors from a test board map are rendered by the R3F test renderer and clicking one calls `onSelect`; with the canvas mocked, there is no Notes button and the Chassis select comes before Add motor in the toolbar; `ConnectorPopover` saving a note calls `onSave` with it; Set cover photo is described by a hint mentioning the Connection page; Add motor shows the XRP motor and N20 pictures and clicking "N20 motor" adds an unconnected N20 named "Motor 1"; there is no Reset view button; choosing "Custom robot" without a model shows the "Custom robot" prompt and **Back** leaves the select on "Default chassis"; choosing "No chassis" saves `chassis: "none"`; `MotorContextMenu` calls `onDelete` from **Delete motor** and shows **Disconnect** only for a connected motor; a twin with a model missing from the store shows the "on another computer" banner; `StatusPanel` shows SSID and IP from `info()` and calls `fetchRobotStatus` only once.
 
 ### tests/web/twin/scene.test.ts
 
 - `wireStart(new Vector3(0.01, 0, 0), [0.1, 0, 0], [0, Math.PI / 2, 0])` is `(0.1, 0, -0.01)` (within 1e-9): the connector offset is rotated, then translated.
+- `wireCurve(from, (−1, 0, 0), to, (0, 1, 0))` starts at `from`, ends at `to`, its first control point is behind `from` along −X and its last control point is above `to`, both at `max(0.015, 0.35 · distance)`.
+- `snapAngle(Math.PI / 2 + 0.1) === Math.PI / 2`, `snapAngle(-Math.PI + 0.05) === -Math.PI`, `snapAngle(0.5) === 0.5`.
+- `defaultNotePosition({ position: [0, 0, 0], direction: [1, 0, 0] })` is `[0.03, 0.04, 0]`.
 - `fitDistance(1.6) === 0.5`, `fitDistance(0.45)` is larger than `1.2` (a portrait phone moves the camera back), and the result never exceeds the zoom limit of 2 m for aspects ≥ 0.3.
 
 ### tests/web/twin/build-twin-assets.test.ts (Node, fixtures under `tests/web/twin/fixtures/`)

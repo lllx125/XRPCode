@@ -1,29 +1,32 @@
-// The /(slug)/twin page: 3D robot with notes on connectors, motors, a custom model and status.
-import { RotateCcw, StickyNote } from "lucide-react";
+// The /(slug)/twin page: 3D robot with notes on connectors, motors and their wires, the
+// chassis choice (standard / none / custom) and the robot status. See
+// specs/digital-twin.md -> DigitalTwin.tsx.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "@react-three/fiber";
 import * as THREE from "three";
 import type { RobotInfo } from "@xrpcode/core";
 import type { CurrentRobot } from "@/site/RobotContext";
+import { Modal } from "@/site/Modal";
 import { useTheme } from "@/site/theme";
-import { loadBoardMap, connectorsForInfo, connectorTitle, type Connector } from "./board-map";
+import { loadBoardMap, connectorsForInfo, type Connector } from "./board-map";
 import { Connectors } from "./Connectors";
 import { ConnectorPopover } from "./ConnectorPopover";
-import { AddMotorDialog } from "./AddMotorDialog";
+import { AddMotorMenu } from "./AddMotorMenu";
+import { MotorContextMenu } from "./MotorContextMenu";
 import { ImportModelDialog } from "./ImportModelDialog";
-import { Motors } from "./Motors";
+import { LiveWire, Motors, type WireEnd } from "./Motors";
+import { NoteCards } from "./NoteCards";
 import { RobotModel, useCustomModel } from "./RobotModel";
 import { StatusPanel } from "./StatusPanel";
-import { modelStore } from "./model-store";
 import { saveThumbnail } from "./thumbnail";
-import { MOTOR_PORT_IDS, type TwinFile, type TwinModel, type TwinMotor, type Vec3 } from "./twin-file";
+import { MAX_MOTORS, type Chassis, type MotorType, type TwinFile, type TwinModel, type TwinMotor, type Vec3 } from "./twin-file";
 import { useTwin } from "./twin-sync";
 import type { SceneHandle } from "./Scene";
 
 // The canvas is loaded in the browser only (no WebGL during prerendering).
 const Scene = lazy(() => import("./Scene").then((m) => ({ default: m.Scene })));
 
-type Selection = { kind: "connector"; id: string } | { kind: "motor"; id: string } | null;
+type Selection = { kind: "connector" | "motor" | "board"; id: string } | null;
 
 const SAVE_LABEL = {
   saved: "Saved to robot",
@@ -31,6 +34,30 @@ const SAVE_LABEL = {
   saving: "Saving...",
   error: "Could not save",
 } as const;
+
+const CHASSIS_OPTIONS: { value: Chassis; label: string }[] = [
+  { value: "standard", label: "Default chassis" },
+  { value: "none", label: "No chassis" },
+  { value: "custom", label: "Custom robot" },
+];
+
+/** Where new motors appear: beside the robot, the first free slot. */
+const MOTOR_SLOTS: Vec3[] = [
+  [0.12, 0.03, 0.04],
+  [-0.12, 0.03, 0.04],
+  [0.12, 0.03, -0.06],
+  [-0.12, 0.03, -0.06],
+];
+
+/** A cover photo chosen by the user; the automatic thumbnail then stops for that robot. */
+const coverKey = (robotId: string) => "xrpcode.twin.cover." + robotId;
+const hasManualCover = (robotId: string) => {
+  try {
+    return localStorage.getItem(coverKey(robotId)) === "1";
+  } catch {
+    return false;
+  }
+};
 
 export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
   const { twin, update, saved, error } = useTwin(robot);
@@ -42,14 +69,22 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
   const [connectors, setConnectors] = useState<Connector[] | null>(null);
   const [mapError, setMapError] = useState(false);
   const [selection, setSelection] = useState<Selection>(null);
-  const [addMotor, setAddMotor] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [placeBoard, setPlaceBoard] = useState(false);
   const [gizmoMode, setGizmoMode] = useState<"translate" | "rotate">("translate");
-  const [notesOpen, setNotesOpen] = useState(false);
+  const [addMenu, setAddMenu] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [customPrompt, setCustomPrompt] = useState(false);
+  const [menu, setMenu] = useState<{ motorId: string; x: number; y: number } | null>(null);
+  /** The motor whose wire is being connected, and the point under the pointer. */
+  const [wiring, setWiring] = useState<{ motorId: string; from: WireEnd } | null>(null);
+  const [pointer, setPointer] = useState<Vec3 | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const [coverSaved, setCoverSaved] = useState(false);
   const [board, setBoard] = useState<THREE.Object3D | null>(null);
   const [mounted, setMounted] = useState(false);
   const scene = useRef<SceneHandle>(null);
+  const root = useRef<HTMLDivElement>(null);
+  /** Where each motor's wire starts (reported by Motors), for the live wire. */
+  const motorEnds = useRef(new Map<string, WireEnd>());
   const custom = useCustomModel(robotId, twin.model);
 
   useEffect(() => setMounted(true), []);
@@ -64,25 +99,39 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
   }, [info]);
 
   const byId = useMemo(() => new Map((connectors ?? []).map((c) => [c.id, c])), [connectors]);
-  const usedPorts = new Set(twin.motors.map((m) => m.port).filter((p): p is string => p !== null));
-  const freePorts = (connectors ?? []).filter((c) => c.kind === "motor" && (MOTOR_PORT_IDS as readonly string[]).includes(c.id) && !usedPorts.has(c.id));
+  const usedPorts = useMemo(() => new Set(twin.motors.map((m) => m.port).filter((p): p is string => p !== null)), [twin.motors]);
   const noMap = connectors !== null && connectors.length === 0;
 
-  /** World position of a connector (board-local position through the board's transform). */
-  const portWorld = useCallback(
-    (portId: string | null): Vec3 | null => {
-      const c = portId ? byId.get(portId) : undefined;
-      if (!c || !board) return null;
-      board.updateWorldMatrix(true, false);
-      return board.localToWorld(new THREE.Vector3(...c.position)).toArray() as Vec3;
-    },
-    [byId, board],
-  );
+  /** A temporary hint in the chip at the bottom (replaces the previous one). */
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flash = useCallback((text: string, ms = 2500) => {
+    setHint(text);
+    clearTimeout(hintTimer.current);
+    hintTimer.current = setTimeout(() => setHint(null), ms);
+  }, []);
+  useEffect(() => () => clearTimeout(hintTimer.current), []);
 
-  // ---- thumbnail: first time the model is shown, and after model/motor changes (3 s debounce) ----
-  const thumbKey = JSON.stringify([twin.model?.sha256, twin.motors, !!board]);
+  // World position and normal of every connector, recomputed when the board moves.
+  const boardPlacement = JSON.stringify([twin.chassis, twin.model?.board, custom.status]);
+  const portEnds = useMemo(() => {
+    const ends = new Map<string, WireEnd>();
+    if (!board) return ends;
+    board.updateWorldMatrix(true, false);
+    const q = board.getWorldQuaternion(new THREE.Quaternion());
+    for (const c of byId.values()) {
+      ends.set(c.id, {
+        position: board.localToWorld(new THREE.Vector3(...c.position)).toArray() as Vec3,
+        direction: new THREE.Vector3(...c.normal).applyQuaternion(q).toArray() as Vec3,
+      });
+    }
+    return ends;
+  }, [byId, board, boardPlacement]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- thumbnail: first time the model is shown, and after changes (3 s debounce),
+  // unless the user picked a cover photo ----
+  const thumbKey = JSON.stringify([twin.model?.sha256, twin.chassis, twin.motors, !!board]);
   useEffect(() => {
-    if (!robotId || !board) return;
+    if (!robotId || !board || hasManualCover(robotId)) return;
     let live = true;
     const t = setTimeout(async () => {
       try {
@@ -98,66 +147,211 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
     };
   }, [robotId, board, thumbKey]);
 
+  // ---- selection, gizmo and wiring ----
+  const cancelWiring = useCallback(() => {
+    setWiring(null);
+    setPointer(null);
+  }, []);
+  const clearAll = useCallback(() => {
+    cancelWiring();
+    setSelection(null);
+  }, [cancelWiring]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") clearAll();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [clearAll]);
+
+  /** Click on a motor or the board: select it with the move gizmo; clicking it again toggles move/rotate. */
+  function selectMovable(kind: "motor" | "board", id: string) {
+    if (readOnly) return;
+    cancelWiring();
+    if (selection?.kind === kind && selection.id === id) {
+      setGizmoMode((m) => (m === "translate" ? "rotate" : "translate"));
+    } else {
+      setSelection({ kind, id });
+      setGizmoMode("translate");
+    }
+  }
+
+  function startWire(motorId: string) {
+    if (readOnly) return;
+    const from = motorEnds.current.get(motorId);
+    if (!from) return;
+    setSelection(null);
+    setWiring({ motorId, from });
+    setPointer(null);
+  }
+
+  function clickConnector(id: string) {
+    if (!wiring) {
+      setSelection({ kind: "connector", id });
+      return;
+    }
+    // Any port may take a motor (issue #101); only one motor per port.
+    const owner = twin.motors.find((m) => m.port === id);
+    if (owner && owner.id !== wiring.motorId) return flash("That port is in use");
+    patchMotor(wiring.motorId, { port: id });
+    cancelWiring();
+  }
+
   // ---- actions ----
   const setNote = (id: string, note: { text: string; link?: string } | null) =>
     update((t) => {
       const notes = { ...t.notes };
-      if (note && note.text.trim()) notes[id] = note;
+      // Editing the text keeps where the user put the note's card.
+      const position = t.notes[id]?.position;
+      if (note && note.text.trim()) notes[id] = position ? { ...note, position } : note;
       else delete notes[id];
       return { ...t, notes };
     });
+  const moveNote = (id: string, position: Vec3) =>
+    update((t) => (t.notes[id] ? { ...t, notes: { ...t.notes, [id]: { ...t.notes[id], position } } } : t));
   const patchMotor = (id: string, patch: Partial<TwinMotor>) =>
     update((t) => ({ ...t, motors: t.motors.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
+  const deleteMotor = (id: string) => {
+    update((t) => ({ ...t, motors: t.motors.filter((m) => m.id !== id) }));
+    if (selection?.kind === "motor" && selection.id === id) setSelection(null);
+    if (wiring?.motorId === id) cancelWiring();
+  };
 
-  function addMotorNow(m: { type: TwinMotor["type"]; label: string; port: string | null }) {
-    const at = portWorld(m.port);
+  function addMotor(type: MotorType) {
     const ids = new Set(twin.motors.map((x) => x.id));
     let n = 1;
     while (ids.has("m" + n)) n++;
-    const position: Vec3 = at ? [at[0], at[1] + 0.02, at[2]] : [0, 0.05, 0.05];
+    const taken = new Set(twin.motors.map((m) => JSON.stringify(m.position)));
+    const position = MOTOR_SLOTS.find((p) => !taken.has(JSON.stringify(p))) ?? MOTOR_SLOTS[0];
+    const id = "m" + n;
     update((t) => ({
       ...t,
-      motors: [...t.motors, { id: "m" + n, type: m.type, port: m.port, label: m.label, position, rotation: [0, 0, 0] }],
+      motors: [...t.motors, { id, type, port: null, label: "Motor " + n, position, rotation: [0, 0, 0] }],
     }));
-    setAddMotor(false);
+    setSelection({ kind: "motor", id });
+    setGizmoMode("translate");
+    flash("Click the motor's glowing port, then a port on the board", 4000);
+  }
+
+  function chooseChassis(value: Chassis) {
+    if (value === "custom" && !twin.model) {
+      setCustomPrompt(true); // the select stays on the current chassis until a file is saved
+      return;
+    }
+    clearAll();
+    update((t) => ({ ...t, chassis: value }));
+  }
+
+  async function saveCover() {
+    if (!robotId) return;
+    // Hide the gizmo and any live wire before rendering (wait for the next frame).
+    clearAll();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const blob = await scene.current?.capture("view");
+    if (!blob) return;
+    await saveThumbnail(robotId, blob);
+    try {
+      localStorage.setItem(coverKey(robotId), "1");
+    } catch {
+      /* private mode: the cover is still saved, the automatic one may replace it later */
+    }
+    setCoverSaved(true);
+    setTimeout(() => setCoverSaved(false), 2000);
   }
 
   const selectedConnector = selection?.kind === "connector" ? byId.get(selection.id) : undefined;
-  const selectedMotor = selection?.kind === "motor" ? twin.motors.find((m) => m.id === selection.id) : undefined;
-  const noted = useMemo(() => new Set(Object.keys(twin.notes)), [twin.notes]);
-  const missingModel = !!twin.model && custom.status === "missing";
+  const menuMotor = menu ? twin.motors.find((m) => m.id === menu.motorId) : undefined;
+  const missingModel = twin.chassis === "custom" && !!twin.model && custom.status === "missing";
+  // While wiring, every port the motor may take glows: free ones and its own.
+  const freePorts = useMemo(
+    () => (wiring ? new Set((connectors ?? []).filter((c) => !usedPorts.has(c.id) || twin.motors.find((m) => m.port === c.id)?.id === wiring.motorId).map((c) => c.id)) : undefined),
+    [wiring, connectors, usedPorts, twin.motors],
+  );
+  const labelOf = (portId: string | null) => (portId ? (byId.get(portId)?.label ?? portId) : null);
+
+  // The chip at the bottom: wiring instructions, a temporary hint, or the gizmo mode.
+  const chip = wiring
+    ? hint ?? "Click a port on the board to connect"
+    : hint ?? (selection?.kind === "motor" || selection?.kind === "board"
+        ? gizmoMode === "translate"
+          ? "Moving · click again to rotate"
+          : "Rotating · click again to move"
+        : null);
 
   return (
-    <div className="relative h-full min-h-[24rem] w-full overflow-hidden bg-bg">
+    <div ref={root} className="relative h-full min-h-[24rem] w-full overflow-hidden bg-bg" onContextMenu={(e) => menu && e.preventDefault()}>
       {mounted && (
         <Suspense fallback={<p className="p-4 text-muted">Loading 3D model...</p>}>
-          <Scene ref={scene} dark={resolved === "dark"}>
-            <RobotModel
-              robotId={robotId}
-              model={twin.model}
-              custom={custom}
-              placeBoard={placeBoard}
-              gizmoMode={gizmoMode}
-              onBoard={setBoard}
-              onBoardChange={(b) => update((t) => (t.model ? { ...t, model: { ...t.model, board: b } } : t))}
-            />
-            {board && connectors && createPortal(
-              <Connectors
-                connectors={connectors}
-                noted={noted}
-                selectedId={selection?.kind === "connector" ? selection.id : null}
-                onSelect={(id) => setSelection({ kind: "connector", id })}
-              />,
-              board,
-            )}
-            <Motors
-              motors={twin.motors}
-              selectedId={selection?.kind === "motor" ? selection.id : null}
-              gizmoMode={gizmoMode}
-              portWorld={portWorld}
-              onSelect={(id) => setSelection({ kind: "motor", id })}
-              onPlaced={(id, position, rotation) => patchMotor(id, { position, rotation })}
-            />
+          <Scene ref={scene} dark={resolved === "dark"} view={twin.chassis === "none" ? "board" : "robot"} onPointerMissed={clearAll}>
+            {/* Pointer moves anywhere in the scene move the end of the live wire. */}
+            <group onPointerMove={wiring ? (e) => setPointer(e.point.toArray() as Vec3) : undefined}>
+              <RobotModel
+                robotId={robotId}
+                chassis={twin.chassis}
+                model={twin.model}
+                custom={custom}
+                boardSelected={selection?.kind === "board"}
+                gizmoMode={gizmoMode}
+                onSelectBoard={() => selectMovable("board", "board")}
+                onBoard={setBoard}
+                onBoardChange={(b) => update((t) => (t.model ? { ...t, model: { ...t.model, board: b } } : t))}
+              />
+              {board && connectors && createPortal(
+                <Connectors
+                  connectors={connectors}
+                  highlighted={freePorts}
+                  selectedId={selection?.kind === "connector" ? selection.id : null}
+                  onSelect={clickConnector}
+                />,
+                board,
+              )}
+              <Motors
+                motors={twin.motors}
+                selectedId={selection?.kind === "motor" ? selection.id : null}
+                gizmoMode={gizmoMode}
+                wiringId={wiring?.motorId ?? null}
+                dark={resolved === "dark"}
+                port={(id) => (id ? (portEnds.get(id) ?? null) : null)}
+                portLabel={labelOf}
+                onSelect={(id) => selectMovable("motor", id)}
+                onContextMenu={(id, x, y) => {
+                  if (readOnly) return;
+                  const r = root.current?.getBoundingClientRect();
+                  setMenu({ motorId: id, x: x - (r?.left ?? 0), y: y - (r?.top ?? 0) });
+                }}
+                onStartWire={startWire}
+                onPlaced={(id, position, rotation) => patchMotor(id, { position, rotation })}
+                onConnector={(id, end) => motorEnds.current.set(id, end)}
+              />
+              <NoteCards
+                notes={twin.notes}
+                ports={portEnds}
+                dark={resolved === "dark"}
+                readOnly={readOnly}
+                onSelect={(id) => {
+                  cancelWiring();
+                  setSelection({ kind: "connector", id });
+                }}
+                onMove={moveNote}
+              />
+              {wiring && (
+                <>
+                  {/* Catches the pointer over empty space; clicking it cancels. */}
+                  <mesh
+                    rotation={[-Math.PI / 2, 0, 0]}
+                    userData={{ helper: true }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      cancelWiring();
+                    }}
+                  >
+                    <planeGeometry args={[4, 4]} />
+                    <meshBasicMaterial visible={false} />
+                  </mesh>
+                  {pointer && <LiveWire from={wiring.from} to={pointer} dark={resolved === "dark"} />}
+                </>
+              )}
+            </group>
           </Scene>
         </Suspense>
       )}
@@ -171,56 +365,57 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
         <StatusPanel robot={robot} />
       </div>
 
-      <div className="pointer-events-auto ml-auto max-w-full shrink-0 card bg-surface/80 backdrop-blur-md flex flex-wrap items-center justify-end gap-1 p-1.5 text-sm">
-        {!readOnly && (
-          <>
-            <button type="button" className="btn btn-ghost btn-sm max-sm:hidden aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setAddMotor(true)} disabled={noMap || twin.motors.length >= 4}>
+      {/* Customizing needs a robot id, so read-only pages have no toolbar (issue #101: no Notes button). */}
+      {!readOnly && (
+        <div className="pointer-events-auto ml-auto max-w-full shrink-0 card bg-surface/80 backdrop-blur-md flex flex-wrap items-center justify-end gap-1 p-1.5 text-sm">
+          <label className="flex items-center gap-1 max-sm:hidden">
+            <span className="sr-only">Chassis</span>
+            <select
+              aria-label="Chassis"
+              value={twin.chassis}
+              onChange={(e) => chooseChassis(e.target.value as Chassis)}
+              className="input h-8 w-auto py-0 text-sm"
+            >
+              {CHASSIS_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </label>
+          <div className="relative max-sm:hidden">
+            <button
+              type="button"
+              aria-expanded={addMenu}
+              title={twin.motors.length >= MAX_MOTORS ? "At most 4 motors" : undefined}
+              className="btn btn-ghost btn-sm aria-expanded:bg-brand-soft aria-expanded:text-brand"
+              onClick={() => setAddMenu((o) => !o)}
+              disabled={noMap || twin.motors.length >= MAX_MOTORS}
+            >
               Add motor
             </button>
-            {twin.model ? (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm max-sm:hidden aria-pressed:bg-brand-soft aria-pressed:text-brand"
-                onClick={() => {
-                  update((t) => ({ ...t, model: null }));
-                  if (robotId) void modelStore.deleteModel(robotId);
-                }}
-              >
-                Use standard model
-              </button>
-            ) : null}
-            <button type="button" className="btn btn-ghost btn-sm max-sm:hidden aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setImporting(true)}>
-              Import model
+            {addMenu && <AddMotorMenu onPick={addMotor} onClose={() => setAddMenu(false)} />}
+          </div>
+          {twin.chassis === "custom" && (
+            <button type="button" className="btn btn-ghost btn-sm max-sm:hidden" onClick={() => setImporting(true)}>
+              Replace file
             </button>
-            {twin.model && custom.status === "ready" && (
-              <button type="button" aria-pressed={placeBoard} className="btn btn-ghost btn-sm max-sm:hidden aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setPlaceBoard((p) => !p)}>
-                Place board
-              </button>
-            )}
-          </>
-        )}
-        <button type="button" title="Reset view" className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => scene.current?.resetView()}>
-          <RotateCcw size={14} className="sm:hidden" aria-hidden />
-          <span className="max-sm:sr-only">Reset view</span>
-        </button>
-        {!readOnly && (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm max-sm:hidden aria-pressed:bg-brand-soft aria-pressed:text-brand"
-            onClick={async () => {
-              const blob = await scene.current?.capture();
-              if (blob && robotId) await saveThumbnail(robotId, blob);
-            }}
-          >
-            Save picture
-          </button>
-        )}
-        <button type="button" className="btn btn-ghost btn-sm aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => setNotesOpen((o) => !o)} title="Notes">
-          <StickyNote size={14} className="sm:hidden" aria-hidden />
-          <span className="max-sm:sr-only">Notes</span>
-        </button>
-        {!readOnly && <span role="status" className="chip">{SAVE_LABEL[saved]}</span>}
-      </div>
+          )}
+          {/* Our own hint instead of a native title: it opens under the button, right-aligned and
+              wrapping, so it never runs off the screen's right edge. */}
+          <div className="group relative max-sm:hidden">
+            <button type="button" aria-describedby="cover-hint" className="btn btn-ghost btn-sm" onClick={() => void saveCover()}>
+              Set cover photo
+            </button>
+            <span
+              id="cover-hint"
+              role="tooltip"
+              className="pointer-events-none absolute right-0 top-full z-10 mt-1 hidden w-56 rounded-md bg-black/80 px-2 py-1 text-xs text-white shadow group-hover:block group-focus-within:block"
+            >
+              Save this view as the robot's picture, shown on its card on the Connection page and in My robots
+            </span>
+          </div>
+          <span role="status" className="chip">{coverSaved ? "Cover photo saved" : SAVE_LABEL[saved]}</span>
+        </div>
+      )}
       </div>
 
       {(error || mapError || noMap || missingModel || readOnly) && (
@@ -238,9 +433,8 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
       )}
       </div>
 
-      {/* Selected connector or motor panel, centered over the canvas. The overlay only
-          centers (clicks pass through to the canvas); each panel scrolls itself, so its
-          pop-in transform never adds a scrollbar that would shift it sideways (#64). */}
+      {/* Selected connector panel, centered over the canvas. The overlay only centers (clicks
+          pass through to the canvas); the panel scrolls itself (#64). */}
       <div className="pointer-events-none absolute inset-3 flex items-center justify-center">
         {selectedConnector && (
           <ConnectorPopover
@@ -253,109 +447,58 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
             onClose={() => setSelection(null)}
           />
         )}
-        {selectedMotor && (
-          <MotorMenu
-            motor={selectedMotor}
-            ports={(connectors ?? []).filter((c) => c.kind === "motor" && (c.id === selectedMotor.port || !usedPorts.has(c.id)))}
-            gizmoMode={gizmoMode}
-            readOnly={readOnly}
-            onGizmoMode={setGizmoMode}
-            onPatch={(p) => patchMotor(selectedMotor.id, p)}
-            onDelete={() => {
-              update((t) => ({ ...t, motors: t.motors.filter((m) => m.id !== selectedMotor.id) }));
-              setSelection(null);
-            }}
-            onClose={() => setSelection(null)}
-          />
-        )}
       </div>
 
-      {notesOpen && <NotesDrawer twin={twin} byId={byId} onOpen={(id) => { setSelection({ kind: "connector", id }); setNotesOpen(false); }} onClose={() => setNotesOpen(false)} />}
+      {chip && (
+        <div role="status" className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center">
+          <span className="chip bg-surface/90 shadow-pop backdrop-blur-md">{chip}</span>
+        </div>
+      )}
 
-      <a href="/models/CREDITS.md" className="absolute bottom-2 right-3 text-xs text-muted underline hover:text-fg">
-        Model credits
-      </a>
+      {menu && menuMotor && (
+        <MotorContextMenu
+          motor={menuMotor}
+          portLabel={labelOf(menuMotor.port)}
+          at={{ x: menu.x, y: menu.y }}
+          onDisconnect={() => patchMotor(menuMotor.id, { port: null })}
+          onDelete={() => deleteMotor(menuMotor.id)}
+          onClose={() => setMenu(null)}
+        />
+      )}
 
-      {addMotor && <AddMotorDialog freePorts={freePorts} onAdd={addMotorNow} onClose={() => setAddMotor(false)} />}
+      {customPrompt && (
+        <Modal title="Custom robot" onClose={() => setCustomPrompt(false)}>
+          <p className="text-sm text-muted">Add a 3D file of your robot: GLB, glTF, 3MF, STL or OBJ.</p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button type="button" className="btn btn-secondary" onClick={() => setCustomPrompt(false)}>
+              Back
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setCustomPrompt(false);
+                setImporting(true);
+              }}
+            >
+              Choose file
+            </button>
+          </div>
+        </Modal>
+      )}
       {importing && robotId && (
         <ImportModelDialog
           robotId={robotId}
           onClose={() => setImporting(false)}
           onSaved={(model: TwinModel) => {
-            update((t: TwinFile) => ({ ...t, model }));
+            update((t: TwinFile) => ({ ...t, model, chassis: "custom" }));
             setImporting(false);
-            setPlaceBoard(true); // ask to place the board on the new chassis
+            // Let the user place the board on the new chassis right away.
+            setSelection({ kind: "board", id: "board" });
+            setGizmoMode("translate");
           }}
         />
       )}
     </div>
-  );
-}
-
-/** Rename, change port, move/rotate toggle and delete for the selected motor. */
-function MotorMenu(props: {
-  motor: TwinMotor;
-  ports: Connector[];
-  gizmoMode: "translate" | "rotate";
-  readOnly: boolean;
-  onGizmoMode(m: "translate" | "rotate"): void;
-  onPatch(p: Partial<TwinMotor>): void;
-  onDelete(): void;
-  onClose(): void;
-}) {
-  const { motor, ports, readOnly } = props;
-  return (
-    <div role="dialog" aria-label="Motor" className="card pointer-events-auto bg-surface/80 backdrop-blur-md w-72 max-w-full max-h-full overflow-auto animate-pop-in p-3 text-sm shadow-pop">
-      <div className="flex items-center justify-between font-semibold">
-        {motor.type === "n20" ? "N20 motor" : "XRP motor"}
-        <button type="button" aria-label="Close" className="icon-btn h-7 w-7" onClick={props.onClose}>x</button>
-      </div>
-      <label className="label mt-2 block">
-        Name
-        <input value={motor.label} disabled={readOnly} onChange={(e) => props.onPatch({ label: e.target.value })} className="input mt-0.5" />
-      </label>
-      <label className="label mt-2 block">
-        Port
-        <select value={motor.port ?? ""} disabled={readOnly} onChange={(e) => props.onPatch({ port: e.target.value || null })} className="input mt-0.5">
-          {ports.map((c) => (
-            <option key={c.id} value={c.id}>{c.label}</option>
-          ))}
-          <option value="">Not connected</option>
-        </select>
-      </label>
-      <div className="mt-2 flex gap-2">
-        {(["translate", "rotate"] as const).map((m) => (
-          <button key={m} type="button" aria-pressed={props.gizmoMode === m} className="btn btn-secondary btn-sm aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand" onClick={() => props.onGizmoMode(m)}>
-            {m === "translate" ? "Move" : "Rotate"}
-          </button>
-        ))}
-        {!readOnly && (
-          <button type="button" className="btn btn-secondary btn-sm ml-auto text-danger" onClick={props.onDelete}>
-            Delete
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** Keyboard and screen-reader access to every connector (and its note). */
-function NotesDrawer({ twin, byId, onOpen, onClose }: { twin: TwinFile; byId: Map<string, Connector>; onOpen(id: string): void; onClose(): void }) {
-  return (
-    <aside aria-label="Notes" className="absolute bottom-0 right-0 top-12 w-72 max-w-full overflow-auto border-l border-line bg-surface/85 p-3 text-sm shadow-pop backdrop-blur-md animate-fade-in">
-      <div className="section-title flex items-center justify-between">
-        Notes <button type="button" aria-label="Close notes" className="icon-btn h-7 w-7" onClick={onClose}>x</button>
-      </div>
-      <ul className="mt-2 space-y-1">
-        {[...byId.values()].map((c) => (
-          <li key={c.id}>
-            <button type="button" className="w-full rounded-md px-2 py-1 text-left font-medium hover:bg-surface-2" onClick={() => onOpen(c.id)}>
-              {connectorTitle(c)}
-            </button>
-            {twin.notes[c.id] && <div className="px-2 text-xs text-muted">{twin.notes[c.id].text}</div>}
-          </li>
-        ))}
-      </ul>
-    </aside>
   );
 }

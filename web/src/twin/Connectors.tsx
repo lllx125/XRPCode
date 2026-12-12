@@ -38,7 +38,7 @@ const HALO_OPACITY = { rest: 1, active: 1 };
  * hard edge and no solid core.
  */
 const glowTextures = new Map<string, THREE.CanvasTexture | null>();
-function getGlowTexture(color: string): THREE.CanvasTexture | null {
+export function getGlowTexture(color: string): THREE.CanvasTexture | null {
   if (glowTextures.has(color)) return glowTextures.get(color)!;
   let texture: THREE.CanvasTexture | null = null;
   if (typeof document !== "undefined") {
@@ -65,15 +65,41 @@ function getGlowTexture(color: string): THREE.CanvasTexture | null {
   return texture;
 }
 
+/**
+ * One soft ball of light (camera-facing sprite, white-hot center fading into `color`).
+ * It never takes clicks; callers put an invisible hit sphere next to it. Reused by the
+ * motor port lights (Motors.tsx).
+ */
+export function Glow({ color, size, active = false }: { color: string; size: number; active?: boolean }) {
+  const material = useMemo(
+    () =>
+      new THREE.SpriteMaterial({
+        map: getGlowTexture(color),
+        // The texture carries the color; without one (tests) fall back to a tinted sprite.
+        color: getGlowTexture(color) ? "#ffffff" : color,
+        transparent: true,
+        blending: THREE.NormalBlending, // additive vanishes on the light theme background
+        depthWrite: false,
+        // At the port itself the glow overlaps the part's body; skipping the depth test
+        // keeps the whole ball of light visible.
+        depthTest: false,
+        toneMapped: false,
+      }),
+    [color],
+  );
+  useEffect(() => () => material.dispose(), [material]);
+  return <sprite material={material} scale={size * (active ? 1.5 : 1)} renderOrder={GLOW_RENDER_ORDER} raycast={() => null} />;
+}
+
 interface Props {
   connectors: Connector[];
-  /** Connector ids that have a note (they get a white dot). */
-  noted: ReadonlySet<string>;
+  /** Markers drawn active as well (the free motor ports while a wire is being connected). */
+  highlighted?: ReadonlySet<string>;
   selectedId: string | null;
   onSelect(id: string): void;
 }
 
-export function Connectors({ connectors, noted, selectedId, onSelect }: Props) {
+export function Connectors({ connectors, highlighted, selectedId, onSelect }: Props) {
   const [hover, setHover] = useState<string | null>(null);
   return (
     <group name="connector-markers" userData={{ helper: true }}>
@@ -81,9 +107,8 @@ export function Connectors({ connectors, noted, selectedId, onSelect }: Props) {
         <Marker
           key={c.id}
           connector={c}
-          active={selectedId === c.id || hover === c.id}
+          active={selectedId === c.id || hover === c.id || !!highlighted?.has(c.id)}
           hovered={hover === c.id}
-          noted={noted.has(c.id)}
           onSelect={onSelect}
           onHover={(on) => setHover((h) => (on ? c.id : h === c.id ? null : h))}
         />
@@ -97,16 +122,14 @@ interface MarkerProps {
   /** Hovered or selected: bigger, brighter halo. */
   active: boolean;
   hovered: boolean;
-  noted: boolean;
   onSelect(id: string): void;
   onHover(on: boolean): void;
 }
 
-function Marker({ connector: c, active, hovered, noted, onSelect, onHover }: MarkerProps) {
+function Marker({ connector: c, active, hovered, onSelect, onHover }: MarkerProps) {
   const size = c.pin ? SIZES.pin : SIZES.connector;
   const color = kindColor(c.kind);
   const [x, y, z] = c.position;
-  const [nx, ny, nz] = c.normal;
 
   const haloMaterial = useMemo(
     () =>
@@ -124,18 +147,13 @@ function Marker({ connector: c, active, hovered, noted, onSelect, onHover }: Mar
       }),
     [color],
   );
-  const noteMaterial = useMemo(() => {
-    const m = haloMaterial.clone();
-    m.map = getGlowTexture("#ffffff");
-    return m;
-  }, [haloMaterial]);
+
 
   // Hovered or selected: fully bright (the sprite also grows, below).
   useEffect(() => {
     haloMaterial.opacity = active ? HALO_OPACITY.active : HALO_OPACITY.rest;
   }, [haloMaterial, active]);
   useEffect(() => () => haloMaterial.dispose(), [haloMaterial]);
-  useEffect(() => () => noteMaterial.dispose(), [noteMaterial]);
 
   return (
     <group position={[x, y, z]}>
@@ -163,16 +181,6 @@ function Marker({ connector: c, active, hovered, noted, onSelect, onHover }: Mar
         renderOrder={GLOW_RENDER_ORDER}
         raycast={() => null}
       />
-      {/* A connector with a note gets a small white glow beside its light. */}
-      {noted && (
-        <sprite
-          material={noteMaterial}
-          position={[nx * size.halo * 0.45, ny * size.halo * 0.45, nz * size.halo * 0.45]}
-          scale={size.halo * 0.4}
-          renderOrder={GLOW_RENDER_ORDER + 1}
-          raycast={() => null}
-        />
-      )}
       {hovered && (
         <Html center style={{ pointerEvents: "none" }} position={[0, size.halo, 0]}>
           <div className="whitespace-nowrap rounded-md bg-black/80 px-2 py-1 text-xs text-white shadow">

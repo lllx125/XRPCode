@@ -26,3 +26,36 @@ describe("wireStart", () => {
     expect(p.z).toBeCloseTo(-0.01, 9);
   });
 });
+
+// Rotation snapping and the default place of a note's card (issue #101).
+describe("snapAngle and defaultNotePosition", () => {
+  it("snaps near multiples of 90 degrees only", async () => {
+    const { snapAngle } = await import("@/twin/Motors");
+    expect(snapAngle(Math.PI / 2 + 0.1)).toBe(Math.PI / 2);
+    expect(snapAngle(-Math.PI + 0.05)).toBe(-Math.PI);
+    expect(snapAngle(0.5)).toBe(0.5);
+  });
+  it("puts a new note just out from and above its port", async () => {
+    const { defaultNotePosition } = await import("@/twin/NoteCards");
+    const p = defaultNotePosition({ position: [0, 0, 0], direction: [1, 0, 0] });
+    expect(p[0]).toBeCloseTo(0.03, 9);
+    expect(p[1]).toBeCloseTo(0.04, 9);
+    expect(p[2]).toBeCloseTo(0, 9);
+  });
+});
+
+// Wires are cubic Beziers that leave the motor backwards and enter the port along its normal (issue #99).
+describe("wireCurve", () => {
+  it("puts the handles behind the motor and above the port", async () => {
+    const THREE = await import("three");
+    const { wireCurve } = await import("@/twin/Motors");
+    const from = new THREE.Vector3(0.1, 0.03, 0);
+    const to = new THREE.Vector3(0, 0.04, 0);
+    const c = wireCurve(from, new THREE.Vector3(-1, 0, 0), to, new THREE.Vector3(0, 1, 0));
+    const k = Math.max(0.015, 0.35 * from.distanceTo(to));
+    expect(c.getPoint(0).distanceTo(from)).toBeCloseTo(0, 9);
+    expect(c.getPoint(1).distanceTo(to)).toBeCloseTo(0, 9);
+    expect(c.v1.distanceTo(new THREE.Vector3(0.1 - k, 0.03, 0))).toBeCloseTo(0, 9);
+    expect(c.v2.distanceTo(new THREE.Vector3(0, 0.04 + k, 0))).toBeCloseTo(0, 9);
+  });
+});

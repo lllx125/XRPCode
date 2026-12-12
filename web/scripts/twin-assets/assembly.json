@@ -117,7 +117,7 @@
       "source": "assets-src/motors/Motor.3mf",
       "license": "XRP",
       "transform": { "translation_mm": [0, 0, 0], "rotation_deg": [0, 0, 0], "scale": 1 },
-      "connector_mm": [-15, 64, 0]
+      "connector_mm": [-27, 57.5, 0]
     },
     "n20": {
       "source": "assets-src/motors/N20 Motor.3mf",

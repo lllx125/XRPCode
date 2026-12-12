@@ -1,11 +1,11 @@
 // The React Three Fiber canvas: camera, lights, ground grid, OrbitControls.
 // It renders only on interaction or change (`frameloop="demand"`) to save power.
-import { forwardRef, useImperativeHandle, useEffect, type ReactNode } from "react";
+import { forwardRef, useImperativeHandle, useEffect, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { renderThumbnail } from "./thumbnail";
-import { BOARD_ONLY, BOARD_VIEW } from "./RobotModel";
+import { BOARD_VIEW } from "./RobotModel";
 
 /**
  * Default camera distance for a canvas of this aspect ratio (width / height). The FOV is
@@ -22,41 +22,64 @@ export function defaultCameraPosition(distance = 0.5): [number, number, number] 
   const az = (40 * Math.PI) / 180;
   return [distance * Math.cos(el) * Math.sin(az), distance * Math.sin(el), distance * Math.cos(el) * Math.cos(az)];
 }
-const TARGET: [number, number, number] = BOARD_ONLY ? BOARD_VIEW.target : [0, 0.03, 0];
-const DISTANCE_SCALE = BOARD_ONLY ? BOARD_VIEW.distanceScale : 1;
-const MIN_DISTANCE = BOARD_ONLY ? BOARD_VIEW.minDistance : 0.15;
+/** What the camera frames: the whole robot, or the board alone ("No chassis"). */
+export type SceneView = "robot" | "board";
 
-/** Camera position `distance` (before the view's distance scale) from the target, at the default angle. */
-function viewCamera(distance: number): [number, number, number] {
-  const [x, y, z] = defaultCameraPosition(distance * DISTANCE_SCALE);
-  return [TARGET[0] + x, TARGET[1] + y, TARGET[2] + z];
+const VIEWS: Record<SceneView, { target: [number, number, number]; distanceScale: number }> = {
+  robot: { target: [0, 0.03, 0.04], distanceScale: 1 },
+  board: { target: BOARD_VIEW.target, distanceScale: BOARD_VIEW.distanceScale },
+};
+/** Close enough to click single header pins (2.54 mm apart). */
+const MIN_DISTANCE = BOARD_VIEW.minDistance;
+
+/** Camera position `distance` (before the view's distance scale) from the view's target, at the default angle. */
+function viewCamera(view: SceneView, distance: number): [number, number, number] {
+  const { target, distanceScale } = VIEWS[view];
+  const [x, y, z] = defaultCameraPosition(distance * distanceScale);
+  return [target[0] + x, target[1] + y, target[2] + z];
 }
 
 export interface SceneHandle {
-  resetView(): void;
-  /** Renders the thumbnail from the default camera (helpers such as the grid are hidden). */
-  capture(): Promise<Blob>;
+  /**
+   * Renders the thumbnail with helpers (grid, lights, gizmos) hidden: from the view's default
+   * camera (`default`), or from the current camera (`view`, for "Set cover photo").
+   */
+  capture(from?: "default" | "view"): Promise<Blob>;
 }
 
-/** Lives inside the canvas: exposes the reset/capture functions through the ref. */
-const Bridge = forwardRef<SceneHandle, { controlsKey: number }>(function Bridge(_props, ref) {
+/** Lives inside the canvas: frames the view and exposes `capture` through the ref. */
+const Bridge = forwardRef<SceneHandle, { view: SceneView }>(function Bridge({ view }, ref) {
   const { gl, scene, camera, controls, invalidate, size } = useThree();
+
+  // Frame the view whenever it changes (switching chassis), including the first time the
+  // controls exist. Fits the distance to the canvas shape (portrait phones need more).
+  const framedView = useRef<SceneView | null>(null);
+  useEffect(() => {
+    const c = controls as unknown as { target: THREE.Vector3; update(): void } | null;
+    if (!c || framedView.current === view) return;
+    framedView.current = view;
+    camera.position.set(...viewCamera(view, fitDistance(size.width / Math.max(size.height, 1))));
+    c.target.set(...VIEWS[view].target);
+    c.update();
+    invalidate();
+  }, [view, controls, camera, size, invalidate]);
+
   useImperativeHandle(
     ref,
     () => ({
-      resetView() {
-        camera.position.set(...viewCamera(fitDistance(size.width / Math.max(size.height, 1))));
-        const c = controls as unknown as { target: THREE.Vector3; update(): void } | null;
-        c?.target.set(...TARGET);
-        c?.update();
-        invalidate();
-      },
-      async capture() {
-        const cam = new THREE.PerspectiveCamera(35, 320 / 240, 0.01, 10);
-        cam.position.set(...viewCamera(0.45));
-        cam.lookAt(...TARGET);
+      async capture(from = "default") {
+        const cam = new THREE.PerspectiveCamera(35, 320 / 240, 0.005, 20);
+        if (from === "view" && camera instanceof THREE.PerspectiveCamera) {
+          cam.fov = camera.fov;
+          cam.position.copy(camera.position);
+          cam.quaternion.copy(camera.quaternion);
+          cam.updateProjectionMatrix();
+        } else {
+          cam.position.set(...viewCamera(view, 0.45));
+          cam.lookAt(...VIEWS[view].target);
+        }
         cam.updateMatrixWorld();
-        // Hide the grid and the connector markers: the card shows the robot only.
+        // Hide the grid, the lights and gizmos: the card shows the robot only.
         const hidden: THREE.Object3D[] = [];
         scene.traverse((o) => {
           if (o.userData.helper && o.visible) {
@@ -72,31 +95,37 @@ const Bridge = forwardRef<SceneHandle, { controlsKey: number }>(function Bridge(
         }
       },
     }),
-    [gl, scene, camera, controls, invalidate, size],
+    [gl, scene, camera, invalidate, view],
   );
   return null;
 });
 
-export const Scene = forwardRef<SceneHandle, { dark: boolean; children?: ReactNode }>(function Scene({ dark, children }, ref) {
+interface SceneProps {
+  dark: boolean;
+  view: SceneView;
+  /** A click that hit nothing interactive (clears the selection). */
+  onPointerMissed?(): void;
+  children?: ReactNode;
+}
+
+export const Scene = forwardRef<SceneHandle, SceneProps>(function Scene({ dark, view, onPointerMissed, children }, ref) {
   return (
     <Canvas
       frameloop="demand"
       dpr={[1, 2]}
-      camera={{ position: viewCamera(0.5), fov: 35, near: 0.005, far: 20 }}
+      camera={{ position: viewCamera(view, 0.5), fov: 35, near: 0.005, far: 20 }}
       gl={{ preserveDrawingBuffer: true, alpha: true, antialias: true }}
-      onCreated={({ gl, camera, size }) => {
-        gl.setClearColor(dark ? "#171717" : "#f5f5f5", 1);
-        // Fit the first view to the canvas shape (portrait phones need more distance).
-        camera.position.set(...viewCamera(fitDistance(size.width / Math.max(size.height, 1))));
-        camera.lookAt(...TARGET);
+      onPointerMissed={(e) => {
+        if (e.button === 0) onPointerMissed?.();
       }}
+      onCreated={({ gl }) => gl.setClearColor(dark ? "#171717" : "#f5f5f5", 1)}
     >
       <ThemeBackground dark={dark} />
       <hemisphereLight args={["#ffffff", "#667788", 1.1]} />
       <directionalLight position={[0.5, 1, 0.8]} intensity={2} />
       <gridHelper args={[2, 40, dark ? "#555" : "#aaa", dark ? "#333" : "#ddd"]} userData={{ helper: true }} />
-      <OrbitControls makeDefault target={TARGET} minDistance={MIN_DISTANCE} maxDistance={2} />
-      <Bridge ref={ref} controlsKey={0} />
+      <OrbitControls makeDefault target={VIEWS[view].target} minDistance={MIN_DISTANCE} maxDistance={2} />
+      <Bridge ref={ref} view={view} />
       {children}
     </Canvas>
   );

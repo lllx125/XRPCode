@@ -2,20 +2,15 @@
 import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import { useGLTF, TransformControls } from "@react-three/drei";
+import { snapRotation } from "./Motors";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "meshoptimizer";
 import { modelStore } from "./model-store";
-import type { TwinModel, Vec3 } from "./twin-file";
+import type { Chassis, TwinModel, Vec3 } from "./twin-file";
 
 export const STANDARD_MODEL_URL = "/models/xrp/xrp.glb";
 
-/**
- * Temporary (issue #90): the chassis parts are not fitted yet, so the standard model shows
- * only the controller board. The board keeps its transform, so motors and wires still line up.
- */
-export const BOARD_ONLY = true;
-
-/** Camera settings for the board-only view: look at the board center, from closer up. */
+/** Camera settings for the "No chassis" view: look at the board center, from closer up. */
 export const BOARD_VIEW = {
   /** Board center in model coordinates (assembly.json board translation, meters). */
   target: [0, 0.038, 0.037] as [number, number, number],
@@ -66,50 +61,65 @@ export function useCustomModel(robotId: string | null, model: TwinModel | null):
   return state;
 }
 
+/**
+ * Puts a custom chassis on the ground: applies scale and rotation, then picks the y position
+ * that brings its lowest point to y = 0 (x and z come from the saved position).
+ */
+export function groundChassis(chassis: THREE.Object3D, transform: TwinModel["transform"]): void {
+  chassis.scale.setScalar(transform.scale);
+  chassis.rotation.set(...transform.rotation);
+  chassis.position.set(0, 0, 0);
+  chassis.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(chassis);
+  const lift = Number.isFinite(box.min.y) ? -box.min.y : 0;
+  chassis.position.set(transform.position[0], lift, transform.position[2]);
+}
+
 interface Props {
   robotId: string | null;
+  /** Which chassis to show (twin.chassis). */
+  chassis: Chassis;
   model: TwinModel | null;
   custom: CustomModelState;
-  /** True while the user places the board on a custom model (gizmo shown). */
-  placeBoard: boolean;
-  /** Gizmo mode while placing. */
+  /** True while the board is selected on a custom robot (gizmo shown). */
+  boardSelected: boolean;
   gizmoMode?: "translate" | "rotate";
+  /** Clicking the board on a custom robot selects it. */
+  onSelectBoard(): void;
   onBoardChange(board: { position: Vec3; rotation: Vec3 }): void;
   /** Gives the parent the board object: connector markers and wires are attached to it. */
   onBoard(board: THREE.Object3D | null): void;
-  onLoaded?(): void;
 }
 
-export function RobotModel({ model, custom, placeBoard, gizmoMode = "translate", onBoardChange, onBoard, onLoaded }: Props) {
+export function RobotModel({ chassis, model, custom, boardSelected, gizmoMode = "translate", onSelectBoard, onBoardChange, onBoard }: Props) {
   const gltf = useGLTF(STANDARD_MODEL_URL);
-  // Clone so edits (board placement) never touch the cached GLTF shared by the page.
-  // The custom case moves the board out of the clone, so switching mode needs a fresh clone.
-  const useCustom = !!model && custom.status === "ready";
+  // The custom robot is shown only when chosen and loaded; otherwise the standard model
+  // (also while a custom model is loading or stored on another computer).
+  const useCustom = chassis === "custom" && !!model && custom.status === "ready";
+  // Clone so edits (board placement) never touch the cached GLTF shared by the page. The
+  // custom case moves the board out of the clone, so switching mode needs a fresh clone.
   const standard = useMemo(() => {
     const scene = gltf.scene.clone(true);
-    if (BOARD_ONLY) {
-      // Hide the chassis: every top-level node except the board.
+    if (chassis === "none") {
+      // No chassis: every top-level node except the board is hidden.
       for (const child of scene.children) child.visible = child.name === "board";
     }
     return scene;
-  }, [gltf.scene, useCustom]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gltf.scene, useCustom, chassis]);
 
-  const board = useMemo(() => {
-    const b = standard.getObjectByName("board") ?? null;
-    return b;
-  }, [standard]);
+  const board = useMemo(() => standard.getObjectByName("board") ?? null, [standard]);
+  // A ref object for TransformControls, not the bare board (see Motors.tsx, issue #100).
+  const boardRef = useMemo(() => (board ? { current: board } : undefined), [board]);
 
   // For a custom model the board is moved out of the standard chassis and placed per twin.json.
   const customRoot = useMemo(() => {
     if (!useCustom || !model || custom.status !== "ready" || !board) return null;
     const root = new THREE.Group();
-    const chassis = custom.scene.clone(true);
-    chassis.scale.setScalar(model.transform.scale);
-    chassis.rotation.set(...model.transform.rotation);
-    chassis.position.set(...model.transform.position);
-    root.add(chassis);
+    const scene = custom.scene.clone(true);
+    groundChassis(scene, model.transform);
+    root.add(scene);
     return root;
-  }, [useCustom, model, custom, board]);
+  }, [useCustom, model?.sha256, model?.transform, custom, board]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!board) return;
@@ -120,7 +130,6 @@ export function RobotModel({ model, custom, placeBoard, gizmoMode = "translate",
       board.rotation.set(...model.board.rotation);
     }
     onBoard(board);
-    onLoaded?.();
     return () => onBoard(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board, customRoot]);
@@ -136,11 +145,25 @@ export function RobotModel({ model, custom, placeBoard, gizmoMode = "translate",
   if (customRoot && board) {
     return (
       <>
-        <primitive object={customRoot} />
-        {placeBoard && (
+        <primitive
+          object={customRoot}
+          onClick={(e: { object: THREE.Object3D; stopPropagation(): void }) => {
+            // Only clicks on the board select it (the connector lights stop their own clicks).
+            let o: THREE.Object3D | null = e.object;
+            while (o && o !== board) o = o.parent;
+            if (!o) return;
+            e.stopPropagation();
+            onSelectBoard();
+          }}
+        />
+        {boardSelected && (
           <TransformControls
-            object={board}
+            object={boardRef}
             mode={gizmoMode}
+            userData={{ helper: true }}
+            onObjectChange={() => {
+              if (gizmoMode === "rotate") snapRotation(board);
+            }}
             onMouseUp={() =>
               onBoardChange({
                 position: board.position.toArray() as Vec3,

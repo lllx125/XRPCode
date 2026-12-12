@@ -5,6 +5,7 @@ const example: TwinFile = {
   version: 1,
   notes: { servo_1: { text: "Claw servo", link: "/docs/hardware/servos" } },
   motors: [{ id: "m1", type: "n20", port: "motor_3", label: "Lift", position: [0.05, 0.08, 0.02], rotation: [0, 1.57, 0] }],
+  chassis: "custom",
   model: {
     sha256: "ab".repeat(32),
     name: "my-xrp.glb",
@@ -40,9 +41,25 @@ describe("twin-file", () => {
     ["a plain http link", { ...example, notes: { a: { text: "x", link: "http://example.com" } } }],
     ["five motors", { ...example, motors: ["motor_l", "motor_r", "motor_3", "motor_4", null].map((p, i) => motor("m" + i, p)) }],
     ["two motors on one port", { ...example, motors: [motor("a", "motor_3"), motor("b", "motor_3")] }],
-    ["a non-motor port", { ...example, motors: [motor("a", "servo_1")] }],
+    ["a bad note position", { ...example, notes: { servo_1: { text: "x", position: [0, "a", 0] } } }],
+    ["a custom chassis without a model", { ...example, model: null }],
+    ["an unknown chassis", { ...example, chassis: "wheels" }],
   ])("rejects %s", (_name, bad) => {
     expect(parseTwin(JSON.stringify(bad))).toEqual(emptyTwin());
+  });
+
+  it("keeps a motor on a non-motor port and a note's position (issue #101)", () => {
+    const t = { ...example, notes: { servo_1: { text: "Claw", position: [0.02, 0.1, 0.05] } }, motors: [motor("a", "servo_1")] };
+    const back = parseTwin(serializeTwin(t as never));
+    expect(back.motors[0].port).toBe("servo_1");
+    expect(back.notes.servo_1.position).toEqual([0.02, 0.1, 0.05]);
+  });
+
+  it("derives the chassis of files written before it existed, and keeps \"none\"", () => {
+    const { chassis: _c, ...old } = example;
+    expect(parseTwin(JSON.stringify(old)).chassis).toBe("custom");
+    expect(parseTwin(JSON.stringify({ ...old, model: null })).chassis).toBe("standard");
+    expect(parseTwin(JSON.stringify({ ...example, chassis: "none" })).chassis).toBe("none");
   });
 
   it("accepts https links and /docs/ paths", () => {

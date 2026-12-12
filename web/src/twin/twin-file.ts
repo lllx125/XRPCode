@@ -10,11 +10,15 @@ export const MAX_MOTORS = 4;
 export const MOTOR_PORT_IDS = ["motor_l", "motor_r", "motor_3", "motor_4"] as const;
 
 export type MotorType = "xrp-motor" | "n20";
+/** What the page shows: the standard XRP chassis, the board alone, or the custom model. */
+export type Chassis = "standard" | "none" | "custom";
 export type Vec3 = [number, number, number];
 
 export interface TwinNote {
   text: string;
   link?: string;
+  /** Where the note's card floats in the scene (m); missing → just above its port (issue #101). */
+  position?: Vec3;
 }
 
 export interface TwinMotor {
@@ -39,7 +43,9 @@ export interface TwinFile {
   version: 1;
   notes: Record<string, TwinNote>;
   motors: TwinMotor[];
-  /** `null` = the standard XRP model. */
+  /** Which chassis the page shows (issue #99). */
+  chassis: Chassis;
+  /** The stored custom model reference; kept while another chassis is shown. */
   model: TwinModel | null;
   /** Unix seconds of the last change; the newer of cache and robot wins. */
   updated: number;
@@ -54,7 +60,7 @@ export class TwinTooLargeError extends Error {
 }
 
 export function emptyTwin(): TwinFile {
-  return { version: 1, notes: {}, motors: [], model: null, updated: 0 };
+  return { version: 1, notes: {}, motors: [], chassis: "standard", model: null, updated: 0 };
 }
 
 /** A link is an `https://` URL or a site path under `/docs/`. */
@@ -80,11 +86,13 @@ export function validateTwin(t: TwinFile): string | null {
     if (note.text.length > MAX_NOTE_CHARS) return `Note ${id} is longer than ${MAX_NOTE_CHARS} characters`;
     if (note.link !== undefined && !isValidLink(note.link)) return `Note ${id} has an invalid link`;
   }
+  if (t.chassis === "custom" && !t.model) return "Custom chassis without a model";
   if (t.motors.length > MAX_MOTORS) return `At most ${MAX_MOTORS} motors`;
   const used = new Set<string>();
   for (const m of t.motors) {
     if (m.port !== null) {
-      if (!(MOTOR_PORT_IDS as readonly string[]).includes(m.port)) return `${m.port} is not a motor port`;
+      // Any board connector may take a motor (issue #101), so only the id's shape is checked.
+      if (m.port.length === 0 || m.port.length > 64) return `Invalid port id on motor ${m.id}`;
       if (used.has(m.port)) return `Two motors on ${m.port}`;
       used.add(m.port);
     }
@@ -103,7 +111,11 @@ function pick(raw: any): TwinFile | null {
     for (const [id, n] of Object.entries<any>(raw.notes)) {
       if (!n || typeof n.text !== "string") return null;
       if (n.link !== undefined && typeof n.link !== "string") return null;
-      notes[id] = n.link === undefined ? { text: n.text } : { text: n.text, link: n.link };
+      if (n.position !== undefined && !isVec3(n.position)) return null;
+      const note: TwinNote = { text: n.text };
+      if (n.link !== undefined) note.link = n.link;
+      if (n.position !== undefined) note.position = n.position;
+      notes[id] = note;
     }
   }
   const motors: TwinMotor[] = [];
@@ -132,8 +144,14 @@ function pick(raw: any): TwinFile | null {
       board: { position: b.position, rotation: b.rotation },
     };
   }
+  // Files written before issue #99 have no `chassis`: a model meant the custom chassis.
+  let chassis: Chassis = model ? "custom" : "standard";
+  if (raw.chassis !== undefined) {
+    if (raw.chassis !== "standard" && raw.chassis !== "none" && raw.chassis !== "custom") return null;
+    chassis = raw.chassis;
+  }
   const updated = typeof raw.updated === "number" ? raw.updated : 0;
-  return { version: 1, notes, motors, model, updated };
+  return { version: 1, notes, motors, chassis, model, updated };
 }
 
 /** Parses the file text; invalid or missing content gives `emptyTwin()`. Unknown fields are dropped. */

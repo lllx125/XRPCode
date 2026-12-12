@@ -656,10 +656,6 @@ async function renderPreviewPngs(glbPath, previewDir, rootDir) {
   await mkdir(previewDir, { recursive: true });
   const require = createRequire(import.meta.url);
   const { chromium } = require("playwright");
-  const threePkgDir = path.resolve(path.dirname(require.resolve("three")), "..");
-  const threeBuildDir = path.join(threePkgDir, "build");
-  const gltfLoaderPath = path.join(threePkgDir, "examples/jsm/loaders/GLTFLoader.js");
-  const meshoptPath = path.join(threePkgDir, "examples/jsm/libs/meshopt_decoder.module.js");
 
   const glbBytes = await readFile(glbPath);
   const glbBase64 = glbBytes.toString("base64");
@@ -715,45 +711,7 @@ loader.parse(bin, "", (gltf) => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
-    await page.route("**/*", async (route) => {
-      const u = new URL(route.request().url());
-      if (u.pathname === "/preview.html") {
-        await route.fulfill({ contentType: "text/html", body: html });
-      } else if (u.pathname === "/three.module.js") {
-        await route.fulfill({
-          contentType: "application/javascript",
-          body: await readFile(path.join(threeBuildDir, "three.module.js")),
-        });
-      } else if (u.pathname === "/three.core.js") {
-        await route.fulfill({
-          contentType: "application/javascript",
-          body: await readFile(path.join(threeBuildDir, "three.core.js")),
-        });
-      } else if (u.pathname === "/GLTFLoader.js") {
-        await route.fulfill({
-          contentType: "application/javascript",
-          body: await readFile(gltfLoaderPath),
-        });
-      } else if (u.pathname.startsWith("/jsm/")) {
-        const sub = u.pathname.slice(5);
-        await route.fulfill({
-          contentType: "application/javascript",
-          body: await readFile(path.join(threePkgDir, "examples/jsm", sub)),
-        });
-      } else if (u.pathname.startsWith("/utils/")) {
-        await route.fulfill({
-          contentType: "application/javascript",
-          body: await readFile(path.join(threePkgDir, "examples/jsm", u.pathname.slice(1))),
-        });
-      } else if (u.pathname === "/meshopt_decoder.module.js") {
-        await route.fulfill({
-          contentType: "application/javascript",
-          body: await readFile(meshoptPath),
-        });
-      } else {
-        await route.abort();
-      }
-    });
+    await routeThreePage(page, html);
 
     await page.goto("http://twin-preview.local/preview.html");
     await page.waitForFunction(() => window.__ready === true);
@@ -773,7 +731,111 @@ loader.parse(bin, "", (gltf) => {
   }
 }
 
+/**
+ * Serves a three.js page to Playwright without a web server: `/preview.html` is `html`, and
+ * three.js, its GLTF loader and the meshopt decoder come from node_modules. Shared by the
+ * preview renders and the motor pictures.
+ */
+async function routeThreePage(page, html) {
+  const require = createRequire(import.meta.url);
+  const threePkgDir = path.resolve(path.dirname(require.resolve("three")), "..");
+  const files = {
+    "/three.module.js": path.join(threePkgDir, "build/three.module.js"),
+    "/three.core.js": path.join(threePkgDir, "build/three.core.js"),
+    "/GLTFLoader.js": path.join(threePkgDir, "examples/jsm/loaders/GLTFLoader.js"),
+    "/meshopt_decoder.module.js": path.join(threePkgDir, "examples/jsm/libs/meshopt_decoder.module.js"),
+  };
+  await page.route("**/*", async (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname === "/preview.html") {
+      await route.fulfill({ contentType: "text/html", body: html });
+    } else if (files[u.pathname]) {
+      await route.fulfill({ contentType: "application/javascript", body: await readFile(files[u.pathname]) });
+    } else if (u.pathname.startsWith("/jsm/")) {
+      await route.fulfill({
+        contentType: "application/javascript",
+        body: await readFile(path.join(threePkgDir, "examples/jsm", u.pathname.slice(5))),
+      });
+    } else if (u.pathname.startsWith("/utils/")) {
+      await route.fulfill({
+        contentType: "application/javascript",
+        body: await readFile(path.join(threePkgDir, "examples/jsm", u.pathname.slice(1))),
+      });
+    } else {
+      await route.abort();
+    }
+  });
+}
+
+/**
+ * Renders `motors/<name>.png` (256 x 192, transparent) for each motor GLB in `motorsDir`, seen
+ * from front-left 30 degrees above and fitted to its bounding box. Used by the Add motor menu.
+ */
+export async function renderMotorPictures(motorsDir, names = ["xrp-motor", "n20"]) {
+  const require = createRequire(import.meta.url);
+  const { chromium } = require("playwright");
+  const html = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>body{margin:0;background:transparent;overflow:hidden}</style></head>
+<body>
+<script type="importmap">{"imports":{"three":"/three.module.js","three/addons/":"/jsm/"}}</script>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "/GLTFLoader.js";
+import { MeshoptDecoder } from "/meshopt_decoder.module.js";
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(2);
+renderer.setSize(256, 192);
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+window.__render = (b64) => new Promise((resolve) => {
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 1.4));
+  const dir = new THREE.DirectionalLight(0xffffff, 2);
+  dir.position.set(0.5, 1, 0.8);
+  scene.add(dir);
+  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  loader.parse(bin, "", (gltf) => {
+    scene.add(gltf.scene);
+    const box = new THREE.Box3().setFromObject(gltf.scene);
+    const center = box.getCenter(new THREE.Vector3());
+    const radius = box.getSize(new THREE.Vector3()).length() / 2;
+    const camera = new THREE.PerspectiveCamera(30, 256 / 192, radius / 100, radius * 100);
+    const dist = radius / Math.sin((15 * Math.PI) / 180) * 1.05;
+    const el = (30 * Math.PI) / 180, az = (40 * Math.PI) / 180;
+    camera.position.set(center.x + dist * Math.cos(el) * Math.sin(az), center.y + dist * Math.sin(el), center.z + dist * Math.cos(el) * Math.cos(az));
+    camera.lookAt(center);
+    renderer.render(scene, camera);
+    resolve();
+  });
+});
+window.__ready = true;
+</script></body></html>`;
+  // Software WebGL, so it also works on machines without a GPU (CI, WSL).
+  const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 256, height: 192 } });
+    await routeThreePage(page, html);
+    await page.goto("http://twin-preview.local/preview.html");
+    await page.waitForFunction(() => window.__ready === true);
+    for (const name of names) {
+      const b64 = (await readFile(path.join(motorsDir, `${name}.glb`))).toString("base64");
+      await page.evaluate((data) => window.__render(data), b64);
+      await page.locator("canvas").screenshot({ path: path.join(motorsDir, `${name}.png`), omitBackground: true });
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const preview = process.argv.includes("--preview");
-  await buildTwinAssets({ preview });
+  const summary = await buildTwinAssets({ preview });
+  if (process.argv.includes("--pictures")) {
+    await renderMotorPictures(path.join(__dirname, "../public/models/motors"));
+    console.log("Motor pictures written to web/public/models/motors/");
+  }
+  void summary;
 }

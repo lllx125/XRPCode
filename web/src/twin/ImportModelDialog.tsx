@@ -1,5 +1,5 @@
 // Import one custom 3D model: convert in a worker, align (units, up axis, rotation,
-// sit on ground), preview, and store it in IndexedDB.
+// always on the ground), preview, and store it in IndexedDB.
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { Canvas } from "@react-three/fiber";
@@ -100,12 +100,11 @@ export function ImportModelDialog({ robotId, onSaved, onClose }: Props) {
   const [unit, setUnit] = useState<Unit>("mm");
   const [upAxis, setUpAxis] = useState<"y" | "z">("y");
   const [quarterTurns, setQuarterTurns] = useState(0);
-  const [sitOnGround, setSitOnGround] = useState(true);
   const input = useRef<HTMLInputElement>(null);
 
   const transform = useMemo(
-    () => (result ? alignTransform(result.bbox, { unit, upAxis, quarterTurns, sitOnGround }) : null),
-    [result, unit, upAxis, quarterTurns, sitOnGround],
+    () => (result ? alignTransform(result.bbox, { unit, upAxis, quarterTurns, sitOnGround: true }) : null),
+    [result, unit, upAxis, quarterTurns],
   );
 
   async function pick(f: File | undefined) {
@@ -179,10 +178,6 @@ export function ImportModelDialog({ robotId, onSaved, onClose }: Props) {
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuarterTurns((q) => (q + 1) % 4)}>
               Rotate 90 degrees
             </button>
-            <label className="label flex items-center gap-2">
-              <input type="checkbox" className="accent-brand" checked={sitOnGround} onChange={(e) => setSitOnGround(e.target.checked)} />
-              Sit on ground
-            </label>
           </div>
         </>
       )}
