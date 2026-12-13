@@ -199,6 +199,21 @@ describe("ConnectionPanel", () => {
     expect(usb.getByText("running a program")).toBeTruthy();
   });
 
+  it("an unidentified USB port held elsewhere shows 'in use' and maps port_busy on click (#102)", async () => {
+    const { RobotError } = await import("@xrpcode/core");
+    conn = base({
+      robots: [robot({ id: null, shortId: null, name: null, model: null, transports: { usb: { available: true, detail: "USB port 2" } }, best: "usb", portBusy: true })],
+      connect: vi.fn(async () => {
+        throw new RobotError("port_busy", "This USB port is in use by another tab or program. Close it, or unplug and replug the robot, then try again.");
+      }),
+    });
+    inRouter(<ConnectionPanel />);
+    const usb = within(screen.getByRole("region", { name: "USB" }));
+    expect(usb.getByText("in use by another tab or program")).toBeTruthy();
+    fireEvent.click(usb.getByRole("button", { name: /XRP on USB/ }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("in use by another tab or program"));
+  });
+
   it("iPhone browser mode: no Search buttons, the 'Open a robot by address' fallback instead", () => {
     conn = base({ env: env({ os: "ios", mobile: true, webSerial: false, webBluetooth: false, appSupported: false }) });
     inRouter(<ConnectionPanel />);

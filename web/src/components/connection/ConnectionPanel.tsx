@@ -11,6 +11,7 @@
  */
 import {
   RobotBusyError,
+  RobotError,
   TRANSPORT_PRIORITY,
   formatSlug,
   summaryKey,
@@ -153,6 +154,16 @@ export function ConnectionPanel() {
     else navigate(to);
   };
 
+  const friendlyError = (e: unknown): string => {
+    if (e instanceof RobotError && e.code === "port_busy") {
+      return t(
+        "xrpcode.connection.portBusyError",
+        "This USB port is in use by another tab or program. Close it, or unplug and replug the robot, then try again.",
+      );
+    }
+    return e instanceof Error ? e.message : String(e);
+  };
+
   /** Click on a found card: connect over the card's panel (app mode lets the app choose). */
   const open = async (summary: RobotSummary, transport: TransportKind, takeover = false) => {
     setError(null);
@@ -162,7 +173,7 @@ export function ConnectionPanel() {
       await finish(await connect(summary, opts));
     } catch (e) {
       if (e instanceof RobotBusyError) setBusyRobot({ summary, transport });
-      else setError(e instanceof Error ? e.message : String(e));
+      else setError(friendlyError(e));
     }
   };
 
@@ -175,7 +186,7 @@ export function ConnectionPanel() {
       await finish(kind === "usb" ? await browser.searchUsb() : await browser.searchBluetooth());
     } catch (e) {
       // Closing the chooser is not an error.
-      if ((e as { code?: string }).code !== "cancelled") setError(e instanceof Error ? e.message : String(e));
+      if ((e as { code?: string }).code !== "cancelled") setError(friendlyError(e));
     } finally {
       setSearching(null);
     }

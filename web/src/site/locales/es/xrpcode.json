@@ -238,6 +238,8 @@
       "rename": "Renombrar",
       "setupWifi": "Configurar Wi-Fi",
       "stateElsewhere": "controlado en otro lugar",
+      "statePortBusy": "en uso por otra pestaña o programa",
+      "portBusyError": "Este puerto USB está siendo usado por otra pestaña o programa. Ciérralo, o desconecta y vuelve a conectar el robot, e inténtalo de nuevo.",
       "stateOffline": "sin conexión",
       "stateRunning": "en ejecución",
       "stateConnected": "conectado",

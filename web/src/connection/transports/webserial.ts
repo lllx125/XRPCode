@@ -25,6 +25,15 @@ function serial(): SerialLike {
   return s;
 }
 
+const PORT_BUSY_MESSAGE =
+  "This USB port is in use by another tab or program. Close it, or unplug and replug the robot, then try again.";
+
+function isPortBusyError(e: unknown): boolean {
+  const name = (e as { name?: string })?.name;
+  const message = e instanceof Error ? e.message : String(e);
+  return name === "NetworkError" || /failed to open serial port|already open|access denied|resource busy/i.test(message);
+}
+
 export class WebSerialTransport extends BaseTransport {
   readonly kind = "usb" as const;
   readonly maxWriteChunk = 256;
@@ -40,7 +49,13 @@ export class WebSerialTransport extends BaseTransport {
 
   protected async openImpl(): Promise<void> {
     // The baud rate is ignored by USB CDC but required by the API.
-    await this.port.open({ baudRate: 115200 });
+    try {
+      await this.port.open({ baudRate: 115200 });
+    } catch (e) {
+      if (e instanceof RobotError) throw e;
+      if (isPortBusyError(e)) throw new RobotError("port_busy", PORT_BUSY_MESSAGE);
+      throw new RobotError("port_open_failed", e instanceof Error ? e.message : String(e));
+    }
     if (!this.port.readable || !this.port.writable) {
       await this.port.close().catch(() => undefined);
       throw new RobotError("error", "The serial port is not readable and writable");

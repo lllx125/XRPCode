@@ -88,9 +88,11 @@ export function RobotCard({
   if (controlledElsewhere) state = { text: t("xrpcode.connection.stateElsewhere", "controlled elsewhere"), tone: "warning" };
   else if (offline) state = { text: lastSeen ?? t("xrpcode.connection.stateOffline", "offline"), tone: "muted" };
   else if (unidentified)
-    state = summary.running
-      ? { text: t("xrpcode.connection.stateRunningProgram", "running a program"), tone: "brand" }
-      : { text: t("xrpcode.connection.clickToConnect", "click to connect"), tone: "muted" };
+    state = summary.portBusy
+      ? { text: t("xrpcode.connection.statePortBusy", "in use by another tab or program"), tone: "warning" }
+      : summary.running
+        ? { text: t("xrpcode.connection.stateRunningProgram", "running a program"), tone: "brand" }
+        : { text: t("xrpcode.connection.clickToConnect", "click to connect"), tone: "muted" };
   else if (summary.running) state = { text: t("xrpcode.connection.stateRunning", "running"), tone: "brand" };
   else if (connected) state = { text: t("xrpcode.connection.stateConnected", "connected"), tone: "success" };
 

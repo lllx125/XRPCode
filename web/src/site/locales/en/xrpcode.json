@@ -238,6 +238,8 @@
       "rename": "Rename",
       "setupWifi": "Set up Wi-Fi",
       "stateElsewhere": "controlled elsewhere",
+      "statePortBusy": "in use by another tab or program",
+      "portBusyError": "This USB port is in use by another tab or program. Close it, or unplug and replug the robot, then try again.",
       "stateOffline": "offline",
       "stateRunning": "running",
       "stateConnected": "connected",

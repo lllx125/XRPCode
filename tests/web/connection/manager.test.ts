@@ -151,14 +151,17 @@ describe("identifyPorts (#85)", () => {
     expect(t.isOpen).toBe(false);
   });
 
-  it("lists a port whose open throws as unidentified with running null", async () => {
+  it("lists a port whose open throws as unidentified with portBusy true and emits changed", async () => {
     const port = await fakePort();
     stubPorts([port]);
     const mgr = new BrowserConnectionManager(env({ webSerial: true }), memoryStorage(), { openUsbPort: setup(new Map()) });
+    const events: string[] = [];
+    mgr.subscribe((e) => events.push(e.type));
     await mgr.identifyPorts();
     const list = await mgr.list();
     expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({ id: null, running: null });
+    expect(list[0]).toMatchObject({ id: null, running: null, portBusy: true });
+    expect(events).toContain("changed");
   });
 
   it("runs once at a time: a second call does not open the port twice", async () => {
@@ -297,5 +300,24 @@ describe("openRobotPage", () => {
     mgr.openRobotPage("10.0.0.5"); // re-opening moves it to the front without duplicating
     expect(mgr.recentRobotPages()[0]).toBe("10.0.0.5");
     expect(new Set(mgr.recentRobotPages()).size).toBe(10);
+  });
+});
+
+describe("WebSerialTransport.open (#102)", () => {
+  it("maps NetworkError / 'Failed to open serial port' to RobotError('port_busy')", async () => {
+    const { WebSerialTransport } = await import("@/connection/transports/webserial");
+    const { RobotError } = await import("@xrpcode/core");
+    const err = new DOMException("Failed to execute 'open' on 'SerialPort': Failed to open serial port.", "NetworkError");
+    const t = new WebSerialTransport({
+      readable: null,
+      writable: null,
+      open: async () => {
+        throw err;
+      },
+      close: async () => undefined,
+      getInfo: () => ({}),
+    });
+    await expect(t.open()).rejects.toMatchObject({ name: "RobotError", code: "port_busy" });
+    await expect(t.open()).rejects.toBeInstanceOf(RobotError);
   });
 });

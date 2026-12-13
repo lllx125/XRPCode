@@ -261,8 +261,9 @@ export class BrowserConnectionManager {
         if (owner) return;
         s.lastSeen = Date.now();
         if (!remembered) {
-          // Unidentified item: show whether the last probe found a program running.
+          // Unidentified item: show whether the last probe found it busy or unopenable.
           s.running = this.busyPorts.has(port) ? true : null;
+          if (this.failedPorts.has(port)) s.portBusy = true;
           if (!knownId && !this.recentlyProbed(port)) needsProbe = true;
         }
       });
@@ -334,16 +335,17 @@ export class BrowserConnectionManager {
     if (changed) this.emit({ type: "changed" });
   }
 
-  /** Probes one port. Returns true when its listing changed (identified or found busy). */
+  /** Probes one port. Returns true when its listing changed (identified, busy, or failed to open). */
   private async probePort(port: SerialPortLike): Promise<boolean> {
     let transport: Transport;
     try {
       transport = await (this.deps.openUsbPort ?? defaultOpenUsbPort)(port);
     } catch {
-      // Another tab (or program) holds the port: it stays unidentified with `running: null`.
+      // Another tab (or program) holds the port: list it as in use and notify listeners.
       this.failedPorts.set(port, Date.now());
-      return false;
+      return true;
     }
+    this.failedPorts.delete(port);
     try {
       // Listen for the prompt. Ctrl-C is never sent here: it would stop a running program.
       let text = "";
@@ -369,7 +371,7 @@ export class BrowserConnectionManager {
       return true;
     } catch {
       this.failedPorts.set(port, Date.now());
-      return false;
+      return true;
     } finally {
       // Always release the port so that clicking the card can open it.
       await transport.close().catch(() => undefined);
@@ -414,6 +416,7 @@ export class BrowserConnectionManager {
       if (!port) throw new RobotError("not_found", "The USB port is not available");
       const t = new WebSerialTransport(port as SerialPortLike);
       await t.open();
+      this.failedPorts.delete(port);
       return t;
     }
     const detail = summary.transports.bluetooth?.detail ?? "";

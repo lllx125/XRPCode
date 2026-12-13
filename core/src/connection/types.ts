@@ -131,6 +131,8 @@ export interface RobotSummary {
   best: TransportKind | null;
   connection: { transport: TransportKind; pinned: boolean; state: ConnectionState } | null;
   running: boolean | null;
+  /** True when the last USB probe could not open the port (held by another tab or program). */
+  portBusy?: boolean;
   lastSeen: number | null;
 }
 
