@@ -206,13 +206,13 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 
 - `<Canvas>` (React Three Fiber) with `frameloop="demand"` (renders only on interaction or change, to save laptop/phone power), `dpr={[1, 2]}`, a hemisphere light + one directional light, a ground grid, background from the theme.
 - Props: `dark`, `view: "robot" | "board"` (`board` while `chassis` is `none`), `onPointerMissed()` (a click that hit nothing), children.
-- `OrbitControls`: left drag rotates, wheel/pinch zooms, right drag / two-finger drag pans; zoom limits: min 0.03 m (close enough to click single header pins), max 2 m. The default camera is front-left, 35° above, looking at the view's target: `robot` → target `[0, 0.03, 0.04]`, distance scale 1; `board` → `BOARD_VIEW` (target = the board center `[0, 0.038, 0.037]`, distance scale 0.35). The default distance fits the canvas: `fitDistance(aspect) = aspect >= 1.2 ? 0.5 : 0.5 * 1.2 / max(aspect, 0.3)` times the view's distance scale (exported from `Scene.tsx`; the FOV is vertical, so a portrait phone needs the camera farther away). The default camera is applied when the canvas is created and again whenever `view` changes (switching chassis frames the new model); there is no Reset view.
+- `OrbitControls`: left drag rotates, wheel/pinch zooms, right drag / two-finger drag pans; zoom limits: min 0.03 m (close enough to click single header pins), max 2 m. The default camera is front-left, 35° above, looking at the view's target: `robot` → target `[0, 0.03, 0.04]`, distance scale 1; `board` → `BOARD_VIEW` (target = the origin `[0, 0, 0]`, distance scale 0.35). The default distance fits the canvas: `fitDistance(aspect) = aspect >= 1.2 ? 0.5 : 0.5 * 1.2 / max(aspect, 0.3)` times the view's distance scale (exported from `Scene.tsx`; the FOV is vertical, so a portrait phone needs the camera farther away). The default camera is applied when the canvas is created and again whenever `view` changes (switching chassis frames the new model); there is no Reset view.
 
 ### web/src/twin/RobotModel.tsx
 
 - Props: `chassis` (from `twin.chassis`), `model`, `custom`, `boardSelected`, `gizmoMode`, `onSelectBoard()`, `onBoardChange(placement)`, `onBoard(board)`.
 - Standard (`chassis: "standard"`, also the fallback for `custom` while the custom model is missing or loading): `useGLTF("/models/xrp/xrp.glb")`, every node shown.
-- No chassis (`chassis: "none"`): the same clone with every top-level node except `board` hidden (the board keeps its transform, so motors and wires are unaffected). `BOARD_VIEW` (exported) holds the camera settings `Scene` uses for this view.
+- No chassis (`chassis: "none"`): the same clone with every top-level node except `board` hidden and `board.position` set to `[0, 0, 0]` (centered at the world origin; `portEnds`, motors and wires follow from `board.localToWorld`). `BOARD_VIEW` (exported) holds the camera settings `Scene` uses for this view.
 - Custom (`chassis: "custom"` and the model found in `model-store`): renders the custom GLB with `model.transform`'s scale and rotation, **always on the ground**: after scale and rotation its bounding box is measured and the y position is set so the lowest point is at y = 0 (`model.transform.position` x and z are used; its y is ignored), plus the `board` node of `xrp.glb` placed at `model.board`, so connectors and notes still work on a custom chassis. Clicking the board (any of its meshes; the connector lights stop the event) calls `onSelectBoard`; while `boardSelected`, a `TransformControls` gizmo (`gizmoMode`: translate or rotate) moves it and `onBoardChange` saves the placement on release.
 - Custom model set but not found on this computer (it was imported elsewhere): standard model plus a banner "This robot's custom model (my-xrp.glb) is on another computer. Import it here to see it."
 
@@ -255,7 +255,7 @@ Notes as floating cards in the scene (issue #101). Rendered inside the canvas, n
   4. Return the GLB bytes, triangle counts before/after, and the bounding box.
   - Progress messages per step; errors are returned as text.
   - The conversion is the exported `convertModel(fileName, data, onProgress): Promise<{glb, trianglesBefore, trianglesAfter, bbox}>` (tests call it directly; the worker only wraps it). `.glb` input skips the three.js round trip (read with glTF Transform directly). `.3mf` needs `DOMParser`, which workers lack, so the dialog runs `convertModel` on the main thread for 3MF.
-- Dialog: after conversion, shows a preview, the size before/after and the triangle count, and alignment controls: units (mm / cm / m / inch → `scale`), "Up axis" (Y or Z → rotation), rotate 90° around Y. The model always sits on the ground (the offset that puts its lowest point at y = 0 is always applied; there is no "Sit on ground" option). **Save** stores the GLB in `model-store` under its SHA-256, and `DigitalTwin` sets `twin.model` and `chassis: "custom"` and selects the board.
+- Dialog: after conversion, shows a preview, the size before/after and the triangle count, and alignment controls: units (mm / cm / m / inch → `scale`), "Up axis" (Y or Z → rotation), rotate 90° around Y. `alignTransform(bbox, opts)` centers the rotated/scaled model at x = 0, z = 0 and puts its lowest point at y = 0 when `sitOnGround` is true (always true in the dialog; there is no "Sit on ground" option). **Save** stores the GLB in `model-store` under its SHA-256, and `DigitalTwin` sets `twin.model` and `chassis: "custom"` and selects the board.
 - Output above 20 MB is refused ("Simplify the model further in your CAD export").
 - One custom model per robot: importing again replaces it (the old file is deleted from the store).
 
@@ -320,6 +320,8 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 - `snapAngle(Math.PI / 2 + 0.1) === Math.PI / 2`, `snapAngle(-Math.PI + 0.05) === -Math.PI`, `snapAngle(0.5) === 0.5`.
 - `defaultNotePosition({ position: [0, 0, 0], direction: [1, 0, 0] })` is `[0.03, 0.04, 0]`.
 - `fitDistance(1.6) === 0.5`, `fitDistance(0.45)` is larger than `1.2` (a portrait phone moves the camera back), and the result never exceeds the zoom limit of 2 m for aspects ≥ 0.3.
+- `prepareStandardScene(scene, "none")` hides non-`board` children and puts `board` at `[0, 0, 0]`, matching `BOARD_VIEW.target`.
+- `alignTransform` centers an off-origin bounding box in x and z around 0 and lifts `min.y` to 0.
 
 ### tests/web/twin/build-twin-assets.test.ts (Node, fixtures under `tests/web/twin/fixtures/`)
 

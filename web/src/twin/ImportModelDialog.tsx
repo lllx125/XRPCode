@@ -13,28 +13,38 @@ import type { TwinModel, Vec3 } from "./twin-file";
 const UNITS = { mm: 0.001, cm: 0.01, m: 1, inch: 0.0254 } as const;
 type Unit = keyof typeof UNITS;
 
-/** Transform for the chosen alignment; "sit on ground" puts the lowest point at y = 0. */
+/** Transform for the chosen alignment: centers x/z at the origin, and "sit on ground" puts min y at 0. */
 export function alignTransform(
   bbox: ConvertResult["bbox"],
   opts: { unit: Unit; upAxis: "y" | "z"; quarterTurns: number; sitOnGround: boolean },
 ): TwinModel["transform"] {
   const scale = UNITS[opts.unit];
   const rotation: Vec3 = [opts.upAxis === "z" ? -Math.PI / 2 : 0, (opts.quarterTurns * Math.PI) / 2, 0];
-  let y = 0;
-  if (opts.sitOnGround) {
-    // Rotate and scale the 8 corners, then lift so the lowest one touches the ground.
-    const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)),
-      new THREE.Vector3(scale, scale, scale),
-    );
-    let minY = Infinity;
-    for (const x of [bbox.min[0], bbox.max[0]])
-      for (const yy of [bbox.min[1], bbox.max[1]])
-        for (const z of [bbox.min[2], bbox.max[2]]) minY = Math.min(minY, new THREE.Vector3(x, yy, z).applyMatrix4(m).y);
-    y = -minY;
-  }
-  return { scale, rotation, position: [0, y, 0] };
+  // Rotate and scale the 8 corners so we can center x/z at 0 and lift the lowest point to y = 0.
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)),
+    new THREE.Vector3(scale, scale, scale),
+  );
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const x of [bbox.min[0], bbox.max[0]])
+    for (const yy of [bbox.min[1], bbox.max[1]])
+      for (const z of [bbox.min[2], bbox.max[2]]) {
+        const p = new THREE.Vector3(x, yy, z).applyMatrix4(m);
+        minX = Math.min(minX, p.x);
+        maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y);
+        minZ = Math.min(minZ, p.z);
+        maxZ = Math.max(maxZ, p.z);
+      }
+  const cx = Number.isFinite(minX) && Number.isFinite(maxX) ? -(minX + maxX) / 2 : 0;
+  const y = opts.sitOnGround && Number.isFinite(minY) ? -minY : 0;
+  const cz = Number.isFinite(minZ) && Number.isFinite(maxZ) ? -(minZ + maxZ) / 2 : 0;
+  return { scale, rotation, position: [cx, y, cz] };
 }
 
 /** Runs the conversion in a Worker; 3MF needs `DOMParser`, so it runs on the main thread. */

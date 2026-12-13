@@ -10,15 +10,29 @@ import type { Chassis, TwinModel, Vec3 } from "./twin-file";
 
 export const STANDARD_MODEL_URL = "/models/xrp/xrp.glb";
 
-/** Camera settings for the "No chassis" view: look at the board center, from closer up. */
+/** Camera settings for the "No chassis" view: look at the board centered at the origin, from closer up. */
 export const BOARD_VIEW = {
-  /** Board center in model coordinates (assembly.json board translation, meters). */
-  target: [0, 0.038, 0.037] as [number, number, number],
+  /** World origin where the board sits when shown without a chassis. */
+  target: [0, 0, 0] as [number, number, number],
   /** Multiplies every default camera distance. */
   distanceScale: 0.35,
   /** Close enough to click single header pins (2.54 mm apart). */
   minDistance: 0.03,
 };
+
+/**
+ * Configures a cloned standard XRP scene for the active chassis mode: in "none" mode,
+ * hides everything except `board` and centers `board` at the world origin.
+ */
+export function prepareStandardScene<T extends THREE.Object3D>(scene: T, chassis: Chassis): T {
+  if (chassis === "none") {
+    for (const child of scene.children) {
+      child.visible = child.name === "board";
+      if (child.name === "board") child.position.set(0, 0, 0);
+    }
+  }
+  return scene;
+}
 
 /** Parses GLB bytes (meshopt-compressed or not) into a three.js scene. */
 export function loadGlb(bytes: Uint8Array): Promise<THREE.Group> {
@@ -98,14 +112,10 @@ export function RobotModel({ chassis, model, custom, boardSelected, gizmoMode = 
   const useCustom = chassis === "custom" && !!model && custom.status === "ready";
   // Clone so edits (board placement) never touch the cached GLTF shared by the page. The
   // custom case moves the board out of the clone, so switching mode needs a fresh clone.
-  const standard = useMemo(() => {
-    const scene = gltf.scene.clone(true);
-    if (chassis === "none") {
-      // No chassis: every top-level node except the board is hidden.
-      for (const child of scene.children) child.visible = child.name === "board";
-    }
-    return scene;
-  }, [gltf.scene, useCustom, chassis]);
+  const standard = useMemo(
+    () => prepareStandardScene(gltf.scene.clone(true), chassis),
+    [gltf.scene, useCustom, chassis],
+  );
 
   const board = useMemo(() => standard.getObjectByName("board") ?? null, [standard]);
   // A ref object for TransformControls, not the bare board (see Motors.tsx, issue #100).

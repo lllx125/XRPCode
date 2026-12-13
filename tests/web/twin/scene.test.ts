@@ -59,3 +59,47 @@ describe("wireCurve", () => {
     expect(c.v2.distanceTo(new THREE.Vector3(0, 0.04 + k, 0))).toBeCloseTo(0, 9);
   });
 });
+
+// No-chassis and newly imported custom models start centered at the origin (issue #105).
+describe("origin alignment (#105)", () => {
+  it("prepareStandardScene centers the board at [0, 0, 0] and hides the chassis in 'none' mode", async () => {
+    const THREE = await import("three");
+    const { BOARD_VIEW, prepareStandardScene } = await import("@/twin/RobotModel");
+    const scene = new THREE.Group();
+    const frame = new THREE.Group();
+    frame.name = "frame";
+    const board = new THREE.Group();
+    board.name = "board";
+    board.position.set(0, 0.038, 0.037);
+    board.rotation.set(0, Math.PI, 0);
+    scene.add(frame, board);
+
+    prepareStandardScene(scene, "none");
+    expect(frame.visible).toBe(false);
+    expect(board.visible).toBe(true);
+    expect(board.position.toArray()).toEqual([0, 0, 0]);
+    expect(board.rotation.y).toBeCloseTo(Math.PI, 9);
+    expect(BOARD_VIEW.target).toEqual([0, 0, 0]);
+  });
+
+  it("alignTransform centers an off-origin custom model in x and z and sits it on y = 0", async () => {
+    const THREE = await import("three");
+    const { alignTransform } = await import("@/twin/ImportModelDialog");
+    // Box from [100, 200, 10] to [300, 400, 50] in mm, Z-up, rotated 90 deg about Y.
+    const bbox = { min: [100, 200, 10] as [number, number, number], max: [300, 400, 50] as [number, number, number] };
+    const t = alignTransform(bbox, { unit: "mm", upAxis: "z", quarterTurns: 1, sitOnGround: true });
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(...t.position),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(...t.rotation)),
+      new THREE.Vector3(t.scale, t.scale, t.scale),
+    );
+    const out = new THREE.Box3();
+    for (const x of [bbox.min[0], bbox.max[0]])
+      for (const y of [bbox.min[1], bbox.max[1]])
+        for (const z of [bbox.min[2], bbox.max[2]]) out.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(m));
+    const center = out.getCenter(new THREE.Vector3());
+    expect(center.x).toBeCloseTo(0, 9);
+    expect(center.z).toBeCloseTo(0, 9);
+    expect(out.min.y).toBeCloseTo(0, 9);
+  });
+});
