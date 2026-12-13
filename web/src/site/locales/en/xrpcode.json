@@ -313,7 +313,7 @@
       "showNavigation": "Show navigation",
       "title": "Control",
       "listening": "Robot is listening",
-      "notListening": "Run a program that uses the gamepad",
+      "notListening": "Start a gamepad program from the Code page or a laptop, or power-cycle the robot",
       "fullScreen": "Full screen",
       "keyboard": "Keyboard",
       "menu": "Menu",
@@ -327,12 +327,7 @@
       "connectToControl": "Connect to control the robot",
       "noPanel": "This robot has no control panel.",
       "createOne": "Create one",
-      "enlarge": "Enlarge the window or rotate your phone",
-      "program": "Program",
-      "selectProgram": "Select a program",
-      "refreshPrograms": "Refresh programs",
-      "stop": "Stop",
-      "run": "Run"
+      "enlarge": "Enlarge the window or rotate your phone"
     },
     "byline": "by Cornell Cup Robotics",
     "robotSetup": {

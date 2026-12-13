@@ -50,15 +50,15 @@ Wi-Fi and Bluetooth share one radio, so enabling Wi-Fi also slows Bluetooth (see
 
 ## O1. The last program runs on every boot
 
-The official `main.py` does three things on every boot:
+The shipped official library `/main.py` does three things on every boot:
 
-1. Starts the Bluetooth REPL.
-2. Runs `/law.py`, which is the last program run from the IDE.
+1. Starts the Bluetooth REPL (only when `os.dupterm(None, 0)` is free).
+2. Runs `/law.py`, which was the last program run from the older IDE.
 3. Imports `XRPLib.resetbot` to stop motors afterwards.
 
-It skips step 2 only if `/lib/ble/isrunning` contains `0x01` (set by the IDE's STOP message over Bluetooth).
+Current XRPWeb (and XRPCode) achieves the same run-on-boot behavior by rewriting `/main.py` on Run with a launcher that starts `ble.blerepl` if dupterm slot 0 is free, checks `/lib/ble/isrunning` (skipping the program and clearing the byte to `0x00` if it is `0x01`, set by STOP over Bluetooth), compiles and runs the last-run file, and imports `XRPLib.resetbot` in `finally`.
 
-On our test robot, `/law.py` drives all four motors at full effort, so the robot spins every time it is reset or powered on. This is by design ("run on boot"), but anyone testing by resetting the robot should know about it. A Wi-Fi service started from `main.py` would also have to coexist with whatever `/law.py` does.
+On our test robot, `/law.py` drives all four motors at full effort, so the robot spins every time it is reset or powered on. This is by design ("run on boot"), but anyone testing by resetting the robot should know about it. A Wi-Fi service started from `/boot.py` holds dupterm slot 0 before `/main.py` runs, so the launcher skips `ble.blerepl` while on Wi-Fi.
 
 ## Not yet tested
 

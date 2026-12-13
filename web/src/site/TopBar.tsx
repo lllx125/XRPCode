@@ -40,6 +40,7 @@ export function TopBar({
   subpageIds,
   basePath,
   showDownload = !appMode,
+  homeHref,
   agentSidebar,
 }: {
   robot: CurrentRobot;
@@ -50,6 +51,8 @@ export function TopBar({
   basePath?: string;
   /** Show the Download link (default: outside app mode; the robot page passes false). */
   showDownload?: boolean;
+  /** Absolute home URL when hosted off-origin (e.g. the robot-served Wi-Fi page). */
+  homeHref?: string;
   /** Agent sidebar toggle (the shell passes it in app mode on laptops, except on the Agent tab). */
   agentSidebar?: { open: boolean; toggle(): void };
 }) {
@@ -89,15 +92,27 @@ export function TopBar({
     );
   });
 
+  const logoContent = (
+    <>
+      <span className="logo">XRPCode</span>
+      {/* Byline (issue #79); only on wide screens, the robot name and status need the room. */}
+      <span className="hidden text-xs font-medium text-muted lg:inline">{t("xrpcode.byline", "by Cornell Cup Robotics")}</span>
+    </>
+  );
+
   return (
     <>
       <header className="app-header flex h-14 items-center justify-between gap-3 px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-3">
-          <Link to="/" className="flex shrink-0 items-baseline gap-1.5 text-lg" title={t("xrpcode.topbar.home")}>
-            <span className="logo">XRPCode</span>
-            {/* Byline (issue #79); only on wide screens, the robot name and status need the room. */}
-            <span className="hidden text-xs font-medium text-muted lg:inline">{t("xrpcode.byline", "by Cornell Cup Robotics")}</span>
-          </Link>
+          {homeHref ? (
+            <a href={homeHref} className="flex shrink-0 items-baseline gap-1.5 text-lg" title={t("xrpcode.topbar.home")}>
+              {logoContent}
+            </a>
+          ) : (
+            <Link to="/" className="flex shrink-0 items-baseline gap-1.5 text-lg" title={t("xrpcode.topbar.home")}>
+              {logoContent}
+            </Link>
+          )}
           <span aria-hidden className="hidden h-5 w-px shrink-0 bg-line sm:block" />
           <span className="min-w-12 truncate text-sm font-semibold">
             {name}

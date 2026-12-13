@@ -31,14 +31,39 @@ export interface WifiOpenOptions {
   timeoutMs?: number;
   /** The window that opens the tab and receives the message (tests pass a fake). */
   win?: Window;
+  /** Optional host probe (app path): checks status via `fetchRobotStatus` before opening the tab. */
+  checkHost?(host: string): Promise<{ id: string; name?: string } | null>;
 }
 
 /** How often to check whether the user closed the robot's tab. */
 const CLOSED_POLL_MS = 500;
 
+const PLACEHOLDER_HTML =
+  '<!doctype html><title>XRP: connecting…</title><body style="font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#475569"><p>XRP: connecting…</p></body>';
+
+function writePlaceholder(opened: Window): void {
+  try {
+    const doc = opened.document;
+    if (!doc) return;
+    doc.open();
+    doc.write(PLACEHOLDER_HTML);
+    doc.close();
+  } catch {
+    /* already navigated or cross-origin */
+  }
+}
+
+function closeTab(opened: Window): void {
+  try {
+    opened.close?.();
+  } catch {
+    /* ignore */
+  }
+}
+
 /**
- * Opens the robot page. Must be called synchronously from a click handler:
- * pop-up blockers only allow `window.open` there.
+ * Opens the robot page. Must be called synchronously from a click handler when no `checkHost`
+ * is provided: pop-up blockers only allow `window.open` there.
  */
 export function openRobotPageOverWifi(
   target: WifiOpenTarget,
@@ -47,15 +72,55 @@ export function openRobotPageOverWifi(
   const win = opts.win ?? window;
   const timeoutMs = opts.timeoutMs ?? 8000;
   // Last known IP first (fast, works without mDNS), then the robot's local name.
-  const candidates = [target.lastIp ? `http://${target.lastIp}/` : null, `http://${target.name}.local/`].filter(
-    (u): u is string => u !== null,
-  );
+  const hosts = [target.lastIp, `${target.name}.local`].filter((h): h is string => h !== null);
+  const candidates = hosts.map((h) => `http://${h}/`);
   const tried: string[] = [];
 
-  // No `noopener`: the robot page needs `window.opener` to report back.
-  const opened = win.open(candidates[0], "_blank");
+  if (opts.checkHost) {
+    let cancelled = false;
+    const check = opts.checkHost;
+    const result = (async (): Promise<WifiOpenResult> => {
+      for (let i = 0; i < hosts.length; i++) {
+        if (cancelled) return { ok: false, reason: "closed", tried: [...tried] };
+        const url = candidates[i];
+        tried.push(url);
+        opts.onTry?.(url);
+        const status = await check(hosts[i]).catch(() => null);
+        if (cancelled) return { ok: false, reason: "closed", tried: [...tried] };
+        if (!status) continue;
+        if (status.id !== target.id) {
+          return {
+            ok: false,
+            reason: "other_robot",
+            tried: [...tried],
+            otherName: typeof status.name === "string" ? status.name : undefined,
+          };
+        }
+        const opened = win.open(url, "_blank");
+        if (!opened) return { ok: false, reason: "popup_blocked", tried: [...tried] };
+        return { ok: true, url };
+      }
+      return { ok: false, reason: "timeout", tried: [...tried] };
+    })();
+    return {
+      result,
+      cancel() {
+        cancelled = true;
+      },
+    };
+  }
+
+  // Open an empty placeholder tab first (no `noopener`: the robot page needs `window.opener`),
+  // keep this dialog tab in front, and bring the robot tab forward only once it loads.
+  const opened = win.open("", "_blank");
   if (!opened) {
     return { result: Promise.resolve({ ok: false, reason: "popup_blocked", tried: [candidates[0]] }), cancel() {} };
+  }
+  writePlaceholder(opened);
+  try {
+    win.focus?.();
+  } catch {
+    /* ignore */
   }
 
   let settle: (r: WifiOpenResult) => void = () => {};
@@ -73,6 +138,7 @@ export function openRobotPageOverWifi(
   const finish = (r: WifiOpenResult) => {
     if (done) return;
     cleanup();
+    if (!r.ok && r.reason !== "closed") closeTab(opened);
     settle(r);
   };
 
@@ -82,28 +148,35 @@ export function openRobotPageOverWifi(
     const data = e.data as { type?: unknown; id?: unknown; name?: unknown } | null;
     if (!data || data.type !== ROBOT_PAGE_LOADED) return;
     const url = tried[tried.length - 1];
-    if (data.id === target.id) finish({ ok: true, url });
-    else
+    if (data.id === target.id) {
+      try {
+        opened?.focus?.();
+      } catch {
+        /* ignore */
+      }
+      finish({ ok: true, url });
+    } else {
       finish({
         ok: false,
         reason: "other_robot",
         tried: [...tried],
         otherName: typeof data.name === "string" ? data.name : undefined,
       });
+    }
   }
 
-  /** Waits for the robot page at `candidates[i]`; on timeout moves on to the next one. */
+  /** Navigates `opened` to `candidates[i]` and waits for it to report loaded; on timeout tries next. */
   const attempt = (i: number) => {
     tried.push(candidates[i]);
     opts.onTry?.(candidates[i]);
+    try {
+      // Setting `location.href` of a cross-origin window we opened is allowed.
+      opened.location.href = candidates[i];
+    } catch {
+      /* the tab is gone; the closed check reports it */
+    }
     attemptTimer = setTimeout(() => {
       if (i + 1 < candidates.length) {
-        try {
-          // Setting `location.href` of a cross-origin window we opened is allowed.
-          opened.location.href = candidates[i + 1];
-        } catch {
-          /* the tab is gone; the closed check reports it */
-        }
         attempt(i + 1);
       } else {
         finish({ ok: false, reason: "timeout", tried: [...tried] });
@@ -120,5 +193,11 @@ export function openRobotPageOverWifi(
   }, CLOSED_POLL_MS);
   attempt(0);
 
-  return { result, cancel: cleanup };
+  return {
+    result,
+    cancel() {
+      if (!done) closeTab(opened);
+      cleanup();
+    },
+  };
 }

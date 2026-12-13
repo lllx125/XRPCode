@@ -431,16 +431,17 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
 
 - `const ROBOT_PAGE_LOADED = "xrp-robot-page-loaded"` (message `type`).
 - `type WifiOpenResult = {ok: true; url: string} | {ok: false; reason: "popup_blocked" | "closed" | "timeout" | "other_robot"; tried: string[]; otherName?: string}`.
-- `openRobotPageOverWifi(target: {id: string; name: string; lastIp: string | null}, opts: {onTry?(url: string): void; timeoutMs?: number; win?: Window}): {result: Promise<WifiOpenResult>; cancel(): void}`:
+- `openRobotPageOverWifi(target: {id: string; name: string; lastIp: string | null}, opts: {onTry?(url: string): void; timeoutMs?: number; win?: Window; checkHost?(host: string): Promise<{id: string; name?: string} | null>}): {result: Promise<WifiOpenResult>; cancel(): void}`:
   - Must be called synchronously from a click handler (pop-up blockers allow `window.open` only there).
   - Candidates, in order: `http://<lastIp>/` (when `lastIp` is set), then `http://<name>.local/`.
-  - `win.open(candidates[0], "_blank")` (`win` defaults to `window`; no `noopener`, the robot page needs `window.opener`). A `null` result → `{ok: false, reason: "popup_blocked"}`.
+  - **With the app (`checkHost` provided)**: checks each candidate host via `checkHost(host)` (`onTry(url)` before each check) without opening a tab first. First match with `status.id === target.id` opens `win.open(url, "_blank")` (`null` → `popup_blocked`) and returns `{ok: true, url}`. A mismatch (`status.id !== target.id`) returns `{ok: false, reason: "other_robot", otherName: status.name}` without opening. If no candidate answers → `{ok: false, reason: "timeout"}`.
+  - **Without the app (default browser mode)**: opens an empty placeholder tab `win.open("", "_blank")` (no `noopener`, the robot page needs `window.opener`), writes an `"XRP: connecting…"` placeholder into its document, calls `win.focus?.()` so the opener tab (with `<OpenWifiDialog>`) stays in front while connecting, and navigates `opened.location.href` to `candidates[0]`. A `null` `win.open` result → `{ok: false, reason: "popup_blocked"}`.
   - Listens to `message` events on `win`. A message whose `source` is the opened window and whose `data.type === ROBOT_PAGE_LOADED`:
-    - `data.id === target.id` → `{ok: true, url}`.
-    - another id → `{ok: false, reason: "other_robot", otherName: data.name}` (the address now belongs to a different robot).
-  - After `timeoutMs` (default 8000) with no such message, if another candidate is left, navigates the opened window to it (`opened.location.href = next`, allowed cross-origin), calls `onTry(next)`, and waits again. When none is left → `{ok: false, reason: "timeout"}`. `tried` lists every URL tried.
+    - `data.id === target.id` → calls `opened.focus?.()` to bring the loaded robot tab forward, then resolves `{ok: true, url}`.
+    - another id → closes `opened` and resolves `{ok: false, reason: "other_robot", otherName: data.name}` (the address now belongs to a different robot).
+  - After `timeoutMs` (default 8000) with no such message, if another candidate is left, navigates the opened window to it (`opened.location.href = next`, allowed cross-origin), calls `onTry(next)`, and waits again. When none is left → closes `opened` and resolves `{ok: false, reason: "timeout"}`. `tried` lists every URL tried.
   - The opened window being closed (checked every 500 ms) → `{ok: false, reason: "closed"}`.
-  - `onTry(candidates[0])` is called right after opening. `cancel()` removes the listener and timers and resolves nothing further; the result promise settles once. Listeners and timers are removed when it settles.
+  - `onTry(candidates[0])` is called right after opening. `cancel()` removes the listener and timers, closes the placeholder tab if still pending, and resolves nothing further; the result promise settles once. Listeners and timers are removed when it settles.
 
 ### web/src/connection/react.tsx
 
@@ -744,7 +745,7 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 
 ### tests/web/connection/open-wifi.test.ts
 
-- With a fake `win` (fake `open`, fake opened window, dispatched `message` events) and fake timers: a message from the opened window with the target id → `{ok: true}`; another id → `other_robot` with `otherName`; a message from another source is ignored; no message → after 8 s the window navigates to `http://<name>.local/` (`onTry` called), after another 8 s → `timeout` with both URLs in `tried`; `lastIp: null` starts with `.local`; `open` returning `null` → `popup_blocked`; the window closing → `closed`.
+- With a fake `win` (fake `open`, fake opened window with `focus` and `close`, dispatched `message` events) and fake timers: opens `""` first with the `"XRP: connecting…"` placeholder, calls `win.focus()`, navigates `opened.location.href` to `http://<lastIp>/`; a message from the opened window with the target id calls `opened.focus()` and resolves `{ok: true}`; another id closes `opened` and returns `other_robot` with `otherName`; a message from another source is ignored; no message → after 8 s the window navigates to `http://<name>.local/` (`onTry` called), after another 8 s → closes `opened` and returns `timeout` with both URLs in `tried`; `lastIp: null` starts with `.local`; `open` returning `null` → `popup_blocked`; the window closing → `closed`; with `checkHost` (app path), checks `lastIp` then `.local` before calling `win.open` only on match.
 
 ### tests/web/connection/components.test.tsx (React Testing Library)
 

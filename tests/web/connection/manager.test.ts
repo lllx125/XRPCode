@@ -228,7 +228,7 @@ describe("identifyPorts (#85)", () => {
       stubPorts([port]);
       let held = true;
       const mgr = new BrowserConnectionManager(env({ webSerial: true }), memoryStorage(), {
-        openUsbPort: async (p) => {
+        openUsbPort: async () => {
           if (held) throw new Error("port busy");
           await a.transport.open();
           return a.transport;

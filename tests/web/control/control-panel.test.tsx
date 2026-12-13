@@ -43,10 +43,12 @@ function renderPanel(s: any) {
 beforeEach(() => localStorage.clear());
 
 describe("ControlPanel", () => {
-  it("shows the default gamepad when /control_panel.json is missing", async () => {
+  it("shows the default gamepad when /control_panel.json is missing (and no program picker)", async () => {
     renderPanel(session());
     expect(await screen.findByText("LB")).toBeInTheDocument();
     expect(screen.getAllByRole("button").length).toBeGreaterThan(10);
+    expect(screen.queryByLabelText("Program")).toBeNull();
+    expect(screen.getByText(/power-cycle/)).toBeInTheDocument();
   });
 
   it("shows the widgets of a valid file", async () => {

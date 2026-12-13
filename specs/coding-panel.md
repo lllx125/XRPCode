@@ -11,10 +11,10 @@ Decisions (2026-11-20, issues #12 and #20):
   - Sync state lives in the app's data folder, not in the repo, so the repo stays clean.
   - No Git on the robot (minimal robot rule) and no robot ↔ GitHub link: Git stays on the laptop. Deleting on the robot only happens through an explicit "Delete on robot". A 3-way text merge is not in v1 (conflicts: keep mine / use robot, with a diff).
 - **Browser mode** (no app): the editor edits robot files directly; unsaved edits are kept as drafts in IndexedDB.
-- **No coding on phones** (decision 2026-11-20, issue #23): the panel targets computers and tablets. It is not part of the phones' robot-page bundle; phones run existing programs from the Control Panel's file dropdown.
+- **No coding on phones** (decision 2026-11-20, issue #23): the panel targets computers and tablets. It is not part of the phones' robot-page bundle; phones drive the program already running (run-on-boot, #19).
 - **Reuse XRPWeb** (`Open-STEM/XRPWeb`, GPL-3.0): the Monaco editor with the in-browser Pyright language server and its stub bundles, the Blockly 12 blocks / Python generators / toolbox / locales, the block plugin system, the drivers catalog. Files that work unchanged are vendored unchanged (only import paths are rewritten); files tied to XRPWeb's managers (`AppMgr`, `EditorMgr`, `CommandToXRPMgr`) are ported: their logic is kept, the glue is ours.
 - **No Google Drive** (user decision): XRPWeb's Drive storage and Drive backup are replaced by ZIP backup/restore to the computer.
-- **Official parity** (XRPWeb File / View menus and file tree): New File (Python or Blockly), Upload Files, Export to PC, Save, Save As, Copy, New Folder, Rename, Delete, storage bar, View Python, Convert to Python, font size +/−, drivers, 3rd-party block plugins, power check before Run, save all before Run. AI Buddy is replaced by the Agent module. Run-on-boot (XRPWeb rewrites `/main.py` on every Run) is issue #19.
+- **Official parity** (XRPWeb File / View menus and file tree): New File (Python or Blockly), Upload Files, Export to PC, Save, Save As, Copy, New Folder, Rename, Delete, storage bar, View Python, Convert to Python, font size +/−, drivers, 3rd-party block plugins, power check before Run, save all before Run, run-on-boot (`/main.py` updated on Run, issue #19). AI Buddy is replaced by the Agent module.
 - Minimal robot rule (`specs/xrp-local.md`): directories are listed lazily, hashes are computed only on explicit sync, nothing is polled, all language and block tooling runs in the browser.
 
 ## Relevant code
@@ -91,7 +91,7 @@ Tests: `tests/core/workspace/*.test.ts`, `tests/web/coding/*.test.ts(x)`, `tests
 - Text files are UTF-8. Files that are not valid UTF-8 open read-only with "Binary file (N bytes)" and can be exported, not edited.
 - Max editable file size: 256 KB (larger files: export only).
 - File types: `.py` → Python editor; `.blocks` → Blockly editor; `.json`, `.txt`, `.md`, `.csv` → Python editor component in plain-text / JSON mode (no LSP); others → binary view.
-- User-visible strings come from the XRPWeb locale files through Site's `i18n` (XRPWeb's keys, e.g. `newFile`, `saveFileAs`, `no-editor-run`); strings XRPWeb does not have get new keys in the same files (`web/src/site/locales/{en,es}/xrpcode.json`, see Site).
+- User-visible strings come from the XRPWeb English locale file through Site's `i18n` (XRPWeb's keys, e.g. `newFile`, `saveFileAs`, `no-editor-run`); strings XRPWeb does not have get new keys in `web/src/site/locales/en/xrpcode.json` (see Site).
 
 ### web/scripts/vendor-xrpweb.mjs and web/src/coding/xrpweb-url.ts
 
@@ -255,11 +255,11 @@ Replaces XRPWeb's Google Drive backup (user decision: no Drive).
   2. `checkPower(session)`: `"switch_off"` / `"battery_low"` → `<PowerDialogs>`; **Cancel** stops here, **Run anyway** continues.
   3. Save **all** dirty tabs (XRPWeb `saveAllUnsavedEditors`), not only the active one.
   4. App mode: `upload(robotId)` of all locally changed files (so imported modules are current). If the result has conflicts, open `<ConflictDialog>` and stop; the user resolves and presses Run again.
-  5. Writes a local marker line into the console (`\r\n[Run] /path\r\n`, dimmed; not sent to the robot), then `session.run("/" + path, bytes => store.appendConsole(bytes))`. While it runs, the toolbar and Site's top bar show Stop (→ `session.stop()`).
+  5. Run-on-boot (#19): when `path !== "/main.py"` and `path` differs from the last path written for `session` (`lastBootPath: WeakMap<RobotSession, string>`), writes `buildMainLauncher(path)` to `/main.py` via `session.writeFile`. Writes a local marker line into the console (`\r\n[Run] /path\r\n`, dimmed; not sent to the robot), then `session.run(path, bytes => store.appendConsole(bytes))`. While it runs, the toolbar and Site's top bar show Stop (→ `session.stop()`).
   6. When the run ends: the file tree refreshes the expanded folders.
   - If `session.running` is already true, Run is disabled.
   - `RobotBusyError` from another client → message "The robot is busy (another device is controlling it)".
-- Run does not change the robot's run-on-boot file (issue #19).
+- `buildMainLauncher(path: string): string` (exported): generates XRPWeb's `/main.py` boot launcher for `path` (`.py` or `.blocks`, since `.blocks` starts with generated Python): checks `os.dupterm(None, 0)` (starts `ble.blerepl` only when slot 0 is free, compatible with XRP local Wi-Fi `/boot.py`), skips execution when `/lib/ble/isrunning` starts with `b'\x01'` and clears it to `b'\x00'` (compatible with Bluetooth `stopByReset`), compiles & executes `path`, prints exceptions, and imports `XRPLib.resetbot` in `finally`.
 
 ### Save
 
@@ -375,7 +375,7 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 ### tests/web/coding/blockly-setup.test.ts (jsdom, real vendored files)
 
 - `loadXrpBlockly()` registers every block type used in the gamepad example fixture; `blocklyToPython` on that workspace returns text that `parseBlocks` reads back, contains `XRPLib` imports, and never contains `from numbers import Number`.
-- The toolbox category names follow `i18n.language` (`en` vs `es`).
+- The toolbox category names are localized from the English locale (`i18n.language === "en"`).
 
 ### tests/web/coding/plugins.test.ts (FakeRobot from Connection, mocked `fetch`)
 
@@ -402,6 +402,11 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 ### tests/web/coding/drafts.test.ts (fake-indexeddb)
 
 - Save/load/delete; a draft whose base differs from the current file is reported as stale.
+
+### tests/web/coding/run.test.ts
+
+- `runFile` writes `buildMainLauncher("/drive.py")` to `/main.py` before calling `session.run("/drive.py")`, skips rewriting `/main.py` on a second run of the same path on the same session, rewrites `/main.py` when running a different path or on a new session, supports `.blocks` files (`/prog.blocks`), and does not overwrite `/main.py` when running `/main.py` itself.
+- `buildMainLauncher` checks `os.dupterm(None, 0)`, honors `/lib/ble/isrunning`, and imports `XRPLib.resetbot` in `finally`.
 
 ### tests/web/coding/coding-panel.test.tsx (React Testing Library; `PythonEditor` and `BlocklyEditor` mocked with textareas)
 

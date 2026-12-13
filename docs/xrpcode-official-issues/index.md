@@ -41,4 +41,4 @@ All numbers below come from short tests (seconds to a few minutes) at about 1 m 
 | W2 | eduroam (WPA2-Enterprise) cannot be joined | Firmware | Use RedRover or a WPA2 password network | No |
 | W3 | `socket.write()` can send only part of a buffer | Firmware (expected MicroPython behavior) | Large responses truncated unless the caller loops | Not a bug, but easy to get wrong |
 | W4 | Default Wi-Fi power saving adds latency | Firmware default | Ping 78 ms instead of 12 ms under load | Configurable |
-| O1 | The last-run program (`/law.py`) runs on every boot | Official `main.py` | Robot drives its motors on every reset | By design |
+| O1 | The last-run program (`/law.py` or rewritten `/main.py`) runs on every boot | Official `main.py` / XRPWeb | Robot drives its motors on every reset | By design |

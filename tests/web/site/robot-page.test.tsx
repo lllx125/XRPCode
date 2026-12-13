@@ -32,6 +32,10 @@ describe("robot-page bundle", () => {
     window.location.hash = "";
     const { unmount } = render(<RobotPageApp />);
     expect(await screen.findByText("CONTROL-PANEL")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /XRPCode/ })).toHaveAttribute(
+      "href",
+      "https://xrpcode.cornellcuprobotics.com/",
+    );
     expect(screen.getByRole("link", { name: "Control" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Connection" })).toBeInTheDocument();
     for (const name of ["Code", "Robot", "Agent"]) expect(screen.queryByRole("link", { name })).toBeNull();

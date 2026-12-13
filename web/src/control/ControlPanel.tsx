@@ -12,7 +12,6 @@ import { enterControlMode, exitControlMode } from "./device";
 import { buildKeyMap, describeKeys } from "./keyboard";
 import { parseLayout, type PanelLayout } from "./layout";
 import { PanelCanvas } from "./PanelCanvas";
-import { ProgramBar } from "./ProgramBar";
 
 const PANEL_PATH = "/control_panel.json";
 
@@ -216,7 +215,7 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
         )}
         <span className={"chip " + (control.listening ? "chip-success" : "")}>
           <span aria-hidden className={"dot " + (control.listening ? "dot-success" : "")} />
-          {control.listening ? t("xrpcode.control.listening", "Robot is listening") : t("xrpcode.control.notListening", "Run a program that uses the gamepad")}
+          {control.listening ? t("xrpcode.control.listening", "Robot is listening") : t("xrpcode.control.notListening", "Start a gamepad program from the Code page or a laptop, or power-cycle the robot")}
         </span>
         {control.gamepadName && (
           <span className="chip chip-brand truncate" title={control.gamepadName}>
@@ -260,7 +259,6 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
         </div>
       )}
 
-      <ProgramBar session={session} robotId={robotId} />
       {!connected && <p className="px-3 py-1 text-sm text-muted">{t("xrpcode.control.connectToControl", "Connect to control the robot")}</p>}
       </>)}
 

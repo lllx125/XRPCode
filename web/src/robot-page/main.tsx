@@ -19,6 +19,8 @@ import { ThemeProvider } from "@/site/theme";
 import { TopBar } from "@/site/TopBar";
 import "../app.css";
 
+const MAIN_SITE_HOME = "https://xrpcode.cornellcuprobotics.com/";
+
 /** Layout: connects to the (single) robot automatically, then top bar + subpage. */
 function RobotPageLayout() {
   const { robots, connect } = useConnection();
@@ -55,7 +57,7 @@ function RobotPageLayout() {
       <ControlBridge robot={current}>
         {/* Same full-height column as the site's robot shell (specs/site.md). */}
         <div className="flex h-dvh flex-col">
-          <TopBar robot={current} subpageIds={["control", "connection"]} basePath="" showDownload={false} />
+          <TopBar robot={current} subpageIds={["control", "connection"]} basePath="" showDownload={false} homeHref={MAIN_SITE_HOME} />
           <UpdatePrompt />
           <div className="min-h-0 flex-1 overflow-auto pb-16 sm:pb-0">
             <Outlet />

@@ -34,7 +34,7 @@ Decision (2026-11-20, issue #25): **Vite instead of Next.js**, like XRPWeb, so X
 - `web/src/site/theme.tsx` (`ThemeProvider`, `useTheme()`)
 - `web/src/site/routes.ts` (subpage list, reserved paths)
 - `web/src/site/i18n.ts` (i18next instance; XRPWeb's translations + ours)
-- `web/src/site/locales/en/xrpcode.json`, `web/src/site/locales/es/xrpcode.json` (strings XRPWeb does not have)
+- `web/src/site/locales/en/xrpcode.json` (strings XRPWeb does not have)
 - `web/src/vendor/xrpweb/locales/{en,es}/{en,es}.json`, `blockly.json` (vendored by Coding Panel's `vendor-xrpweb.mjs`, unchanged)
 - `web/src/robot-page/main.tsx` (entry of the robot-page bundle)
 - `web/vite.robot-page.config.ts` (second Vite build: the robot-page bundle)
@@ -183,7 +183,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 - `<TopBar robot: CurrentRobot>`:
   - Subpage links are `subpageHref(robot.slug, id)` (the robot-page bundle passes `basePath=""` for its hash routes).
-  - Left: XRPCode logo (link to `/`; the same smaller byline "by Cornell Cup Robotics" as `SiteHeader` inside the link, shown from 1024 px up since the robot name and status chip need the room on smaller screens, issue #79), robot name and short id, a status chip: transport badge (USB / Wi-Fi / Bluetooth) and state (`connected`, `running`, `switching`, `disconnected`).
+  - Left: XRPCode logo (link to `homeHref` when passed — an `<a href={homeHref}>` — otherwise `<Link to="/">`; the same smaller byline "by Cornell Cup Robotics" as `SiteHeader` inside the link, shown from 1024 px up since the robot name and status chip need the room on smaller screens, issue #79), robot name and short id, a status chip: transport badge (USB / Wi-Fi / Bluetooth) and state (`connected`, `running`, `switching`, `disconnected`).
   - Center: one `<NavLink>` per entry of `SUBPAGES`, the current one highlighted (`isActive`). Entries with `needsApp` show a small lock icon outside app mode but stay clickable.
   - Right: a **gamepad icon** while `useControl().listening` (XRPWeb shows the same indicator while a program reads the gamepad; tooltip = gamepad name or "Keyboard"); **Stop** button, visible while `session.running`; calls `session.stop()` (always reachable, whatever subpage is open); **XRPVibe** link to `/download` (`Download` icon; label "XRPVibe" hidden below 640 px; title "Download the xrpVibe app") when `showDownload` (prop, default `!appMode`; the robot-page bundle passes `false` since its links point to the robot); theme toggle. No Help or Settings buttons.
 - On a phone (`useMediaQuery(PHONE_QUERY)`: narrow portrait, or a landscape touch screen; issue #68) the subpage links move to a fixed bottom tab bar (icons + labels); the robot name and Stop stay in the top bar.
@@ -200,12 +200,10 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 ### web/src/site/i18n.ts
 
-- XRPWeb's `utils/i18n/index.ts` setup: `i18next` + `initReactI18next` + `LanguageDetector`, `fallbackLng: "en"`, `interpolation.escapeValue: false`. Resources per language: `translation: {...xrpweb <lang>.json, ...xrpcode.json, blockly: xrpweb blockly.json}` (our keys never overwrite XRPWeb keys; a test checks there is no overlap).
-- Languages: `en`, `es` (XRPWeb's). The choice is stored by the detector in `localStorage["i18nextLng"]` (detector default, as XRPWeb).
-- `export default i18n` and re-exports `useTranslation`. Coding Panel's vendored Blockly files import this module (alias rewrite `@/utils/i18n` → `@/site/i18n`).
-- New user-visible strings in any module go into `xrpcode.json` in both languages (Spanish may be machine-translated first; a missing key falls back to English).
+- XRPWeb's `utils/i18n/index.ts` setup simplified to English only (#86): `i18next` + `initReactI18next`, `lng: "en"`, `fallbackLng: "en"`, `interpolation.escapeValue: false`. Resources (`en` only): `translation: {...xrpwebEn, ...xrpcodeEn, blockly: blocklyEn}` (our keys never overwrite XRPWeb keys; a test checks there is no overlap). Sets `<html lang="en">`.
+- `export default i18n`, `export const LANGUAGES = ["en"] as const`, and re-exports `useTranslation`. Coding Panel's vendored Blockly files import this module (alias rewrite `@/utils/i18n` → `@/site/i18n`).
+- New user-visible strings in any module go into `web/src/site/locales/en/xrpcode.json`.
   - Keys are grouped per module: `xrpcode.connection.*` (`web/src/connection/`), `xrpcode.control.*` (`web/src/control/`), `xrpcode.agent.*` (`web/src/agent/`), `xrpcode.coding.*`, `xrpcode.twin.*`, `xrpcode.robotSetup.*` (`web/src/robot-setup/`); site-wide keys (`nav`, `topbar`, `state`, `transport`, `home`, `robot`, `byline`) stay at the top level. Components call `t("xrpcode.<module>.<key>", "<English default>")` so a missing key still shows English. Interpolation uses `{{name}}`.
-  - Every key exists in both `en` and `es`; the Spanish value is a real translation (not an English copy), except brand and technical names that are the same in both languages (`USB`, `Wi-Fi`, `Bluetooth`, `XRPLib`, `Python`, `Blockly`, `Control`). A test checks that both files have the same key set (`tests/web/site/i18n.test.ts`).
   - Not translated: robot output, file names, error text coming from the robot or the operating system, and developer-only logs.
 
 ### web/src/site/theme.tsx
@@ -232,9 +230,9 @@ All site UI (app pages, dialogs and the robot-page bundle) styles itself with th
 
 The robot serves a bootstrap page that loads this bundle from `https://xrpcode.cornellcuprobotics.com/robot-page/v1/robot-page.js` (see XRP local, `page.py`). Phones use it over Wi-Fi without the app.
 
-- `web/src/robot-page/main.tsx`: mounts into `#root` a reduced shell: `<I18nextProvider><ThemeProvider><ConnectionProvider>` (Connection detects `window.__XRP_ROBOT__` and runs in `robotPage` mode), connects to the robot automatically (`useConnection().connect` for the single robot), mounts `<UpdatePrompt>`, then a `createHashRouter` (React Router library mode) with the routes `#/control` (default) and `#/connection`, rendering the same `<TopBar>`, `<ControlBridge>` and subpage components.
+- `web/src/robot-page/main.tsx`: mounts into `#root` a reduced shell: `<I18nextProvider><ThemeProvider><ConnectionProvider>` (Connection detects `window.__XRP_ROBOT__` and runs in `robotPage` mode), connects to the robot automatically (`useConnection().connect` for the single robot), mounts `<UpdatePrompt>`, then a `createHashRouter` (React Router library mode) with the routes `#/control` (default) and `#/connection`, rendering the same `<TopBar>` (with `homeHref="https://xrpcode.cornellcuprobotics.com/"`, so clicking the top-bar logo on the robot page returns to the main site home), `<ControlBridge>` and subpage components.
   - Once the robot is listed (its `/xrp/status` answered), posts `{type: "xrp-robot-page-loaded", id, name}` to `window.opener` (if any) once, target origin `"*"` (the message only carries the robot's public id and name). The site's "Open over Wi-Fi" uses it to know that the page loaded (Connection, `open-wifi.ts`).
-- Included subpages: **Control** (default) and **Connection** only. Code is not included: people are not expected to code on a phone (decision 2026-11-20, issue #23); the Control Panel's file dropdown runs existing programs. Twin and Agent are not included (Agent needs the app; Twin's 3D libraries are large).
+- Included subpages: **Control** (default) and **Connection** only. Code is not included: people are not expected to code on a phone (decision 2026-11-20, issue #23); phones drive the program already running (run-on-boot, #19). Twin and Agent are not included (Agent needs the app; Twin's 3D libraries are large).
 - i18n and the theme toggle are included (same components).
 - `web/vite.robot-page.config.ts`: Vite library build (`build.lib = { entry: "src/robot-page/main.tsx", formats: ["es"], fileName: () => "robot-page.js" }`, `cssFileName: "robot-page"`), `minify: true`, target `es2020`, everything bundled into one file (`inlineDynamicImports`), output `web/public/robot-page/v1/` (`robot-page.js`, `robot-page.css`), run before `react-router build` so the files are copied into `build/client`. The `v1` path segment changes only when `robotPageVersion` changes in XRP local, so robots with an older service keep loading a compatible bundle.
 - `/robot-page/**` is served with `Access-Control-Allow-Origin: *` and `Cache-Control: public, max-age=300` (`vercel.json` headers, above).
@@ -277,7 +275,7 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 
 ### tests/web/site/robot-page.test.tsx
 
-- With `window.__XRP_ROBOT__` set and a mocked `ConnectionProvider`: the bundle's shell renders Control first, `#/connection` shows the Connection tab, and Code/Twin/Agent links are absent. With a fake `window.opener`, it posts `{type: "xrp-robot-page-loaded", id, name}` exactly once after the robot is listed.
+- With `window.__XRP_ROBOT__` set and a mocked `ConnectionProvider`: the bundle's shell renders Control first, `#/connection` shows the Connection tab, Code/Twin/Agent links are absent, and the XRPCode top-bar logo links to `https://xrpcode.cornellcuprobotics.com/`. With a fake `window.opener`, it posts `{type: "xrp-robot-page-loaded", id, name}` exactly once after the robot is listed.
 
 ### tests/web/site/modal.test.tsx
 
@@ -285,4 +283,4 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 
 ### tests/web/site/i18n.test.ts
 
-- XRPWeb keys and `xrpcode.json` keys do not overlap; `en/xrpcode.json` and `es/xrpcode.json` have the same key set; no `es` value equals its `en` value unless the value is in the brand/technical allow-list or has no letters after removing `{{…}}` placeholders, brand words and punctuation; `changeLanguage("es")` makes `t("newFile")` return the Spanish text and updates `<html lang>`; an unknown key in `es` falls back to English.
+- XRPWeb keys and `en/xrpcode.json` keys do not overlap; `i18n.language` is `"en"`, `t("newFile")` and `t("xrpcode.nav.agent")` return English strings, and `<html lang>` is `"en"`.

@@ -23,7 +23,6 @@ Minimal robot rule (`specs/xrp-local.md`): the panel file is read once when the 
 - `web/src/control/gamepad-api.ts` (physical gamepad source)
 - `web/src/control/PanelCanvas.tsx` (lays widgets out on the grid)
 - `web/src/control/widgets/Joystick.tsx`, `Button.tsx`, `Slider.tsx`, `Dpad.tsx`, `Abxy.tsx`, `Label.tsx`, `SquareBox.tsx` (`<SquareBox>`: the largest centered square, used by `Joystick`, `Dpad` and `Abxy`)
-- `web/src/control/ProgramBar.tsx` (pick and run a program from the panel)
 - `web/src/control/device.ts` (fullscreen, orientation lock, wake lock)
 
 Tests: `tests/web/control/*.test.ts(x)`.
@@ -142,16 +141,16 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
 
 - `<ControlPanel robot: CurrentRobot>`.
 - On mount (and **Reload layout**): if `robot.session` exists and not running, `session.readFile("/control_panel.json")`; a missing file → default layout. If a program is running (commands are refused while running), uses the layout cached in `localStorage["xrpcode.control.layout." + robotId]` from the last read, else the default. A successful read updates the cache.
-- Renders: header (title, listening state, gamepad name, **Full screen** button, keyboard legend toggle, menu: Reload layout, Edit layout, Create from default, Default panel preference), `<ProgramBar>`, `<PanelCanvas>`.
+- Renders: header (title, listening state — when not listening, `"Start a gamepad program from the Code page or a laptop, or power-cycle the robot"`, gamepad name, **Full screen** button, keyboard legend toggle, menu: Reload layout, Edit layout, Create from default, Default panel preference), `<PanelCanvas>`.
   - **Create from default**: writes `DEFAULT_LAYOUT` as formatted JSON to `/control_panel.json` (asks before overwriting), then opens it like Edit layout.
 - Uses `useControl()` (no own sender): widgets write to its `InputState` `touch` source; a loaded layout's `keys` are passed with `setLayoutKeys` and cleared on unmount.
 - Without a session: widgets are shown disabled with "Connect to control the robot".
 - **Full screen** (decisions 2026-12-09, issues #78 and #76): a **Full screen** button (`aria-label="Full screen"`, `Maximize` icon, label text hidden on narrow screens) in the header on all devices (laptop, tablet, phone). It is also offered by `<PanelCanvas>` when the canvas is too small (see below).
   - Entering (from a user tap): sets the `fullScreen` state, then calls `enterControlMode(root)` (browser Fullscreen API on the panel root, landscape lock where allowed, wake lock).
-  - While `fullScreen`: the panel root is a CSS overlay (`fixed inset-0 z-50`, `bg-bg`) so it covers the site's top bar, tab bar and banners even where the Fullscreen API is missing (iOS Safari); the header, keyboard legend, notices, warning banner, `<ProgramBar>` and the "Connect to control the robot" line are not rendered; only the canvas (or the empty / error view) fills the viewport. One small floating **Exit full screen** button (`aria-label="Exit full screen"`, `Minimize` icon, `absolute top-2 left-1/2 -translate-x-1/2`, top center so it does not cover the default layout's widgets, which sit in the side and lower parts).
+  - While `fullScreen`: the panel root is a CSS overlay (`fixed inset-0 z-50`, `bg-bg`) so it covers the site's top bar, tab bar and banners even where the Fullscreen API is missing (iOS Safari); the header, keyboard legend, notices, warning banner and the "Connect to control the robot" line are not rendered; only the canvas (or the empty / error view) fills the viewport. One small floating **Exit full screen** button (`aria-label="Exit full screen"`, `Minimize` icon, `absolute top-2 left-1/2 -translate-x-1/2`, top center so it does not cover the default layout's widgets, which sit in the side and lower parts).
   - Leaving: the Exit button, `Escape` (keydown on `window`), or the browser leaving fullscreen (`fullscreenchange` with `document.fullscreenElement === null` after the panel had been the fullscreen element) clear `fullScreen` and call `exitControlMode()`. Unmounting the panel while full screen also calls `exitControlMode()`.
   - The running program, the `InputState` and the sender are not touched by entering or leaving.
-- **Immersive** (`useImmersive().immersive`, a landscape phone, see `specs/site.md`): the header is compact (`py-1`, no title) and has a **Show navigation** button (`aria-label="Show navigation"`, `PanelTop` icon) calling `showNavigation()`; the Stop button of the program bar stays available since the top bar is hidden.
+- **Immersive** (`useImmersive().immersive`, a landscape phone, see `specs/site.md`): the header is compact (`py-1`, no title) and has a **Show navigation** button (`aria-label="Show navigation"`, `PanelTop` icon) calling `showNavigation()`; Stop stays in the Site top bar.
 
 ### web/src/control/PanelCanvas.tsx and widgets
 
@@ -167,11 +166,6 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
 - Widgets are large enough for thumbs: minimum `MIN_CELL_PX = 44` CSS px per cell. Below that (issue #76), the canvas shows, instead of the grid, a **Full screen** button (`btn btn-primary`, `Maximize` icon) that calls the `onFullScreen` prop (the panel's full-screen entry, which also asks for landscape). When `onFullScreen` is not given (already full screen), it shows the text "Enlarge the window or rotate your phone".
 - Props: `<PanelCanvas layout state values disabled? onFullScreen?: () => void>`.
 
-
-### web/src/control/ProgramBar.tsx
-
-- For phones (no Code page needed): a dropdown of the `.py` and `.blocks` files in `/` (one `listDir("/")` when the panel opens, refreshed with a button), plus **Run** / **Stop** (`session.run(path, output → last 3 lines shown under the bar)`, `session.stop()`).
-- Remembers the last chosen program per robot in `localStorage`.
 
 ### web/src/control/device.ts
 
@@ -209,7 +203,7 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
 - Missing `/control_panel.json` → default layout; a valid file → its widgets; an invalid file → error with Edit layout. While running, the cached layout is used and no `readFile` happens.
 - A layout with a `readout` widget loads with a warning and without that widget.
 - "Create from default" asks before overwriting an existing file.
-- Full screen: clicking **Full screen** hides the header (no `Menu` button) and the program bar, shows **Exit full screen**, and calls `requestFullscreen` on the panel root (mocked); clicking **Exit full screen** or pressing `Escape` restores the header; a `fullscreenchange` event with `document.fullscreenElement` back to `null` also restores it.
+- Full screen: clicking **Full screen** hides the header (no `Menu` button), shows **Exit full screen**, and calls `requestFullscreen` on the panel root (mocked); clicking **Exit full screen** or pressing `Escape` restores the header; a `fullscreenchange` event with `document.fullscreenElement` back to `null` also restores it.
 - With the canvas measured too small (mocked `getBoundingClientRect` + `ResizeObserver`), a **Full screen** button replaces the grid and enters full screen when clicked.
 
 ### Manual / hardware checks
