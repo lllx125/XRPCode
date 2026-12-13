@@ -242,6 +242,7 @@
       "stateRunning": "en ejecución",
       "stateConnected": "conectado",
       "identify": "Identificar",
+      "identifyHint": "Hace parpadear el LED del robot durante 3 segundos para que puedas encontrarlo.",
       "wifiSettingUp": "Configurando el Wi-Fi en el robot...",
       "wifiRestarting": "Reiniciando el robot...",
       "stepInstalling": "Instalando el servicio de XRPCode",

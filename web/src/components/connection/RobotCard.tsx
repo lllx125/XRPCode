@@ -5,7 +5,7 @@
  */
 import type { RobotSummary, TransportKind } from "@xrpcode/core";
 import { Bluetooth, Bot, Lightbulb, Usb, Wifi, type LucideIcon } from "lucide-react";
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useId, useState, type ReactNode } from "react";
 import { ThumbnailContext, useConnection } from "@/connection/react";
 import { useTranslation } from "@/site/i18n";
 
@@ -63,6 +63,7 @@ export function RobotCard({
   const thumbnail = summary.id ? thumbnailFor(summary.id) : null;
   const { sessionFor } = useConnection();
   const [identifying, setIdentifying] = useState(false);
+  const identifyHintId = useId();
 
   const offline = !Object.values(summary.transports).some((x) => x?.available);
   const connected = summary.connection?.state === "connected";
@@ -155,23 +156,33 @@ export function RobotCard({
         <div className={"flex min-w-[13rem] flex-1 items-center gap-3 " + (offline ? "opacity-70" : "")}>{body}</div>
       )}
       {session && (
-        <button
-          className="btn btn-ghost btn-sm shrink-0"
-          disabled={identifying}
-          onClick={async () => {
-            setIdentifying(true);
-            try {
-              await session.identify();
-            } catch {
-              /* the robot may be busy; nothing to show */
-            } finally {
-              setIdentifying(false);
-            }
-          }}
-        >
-          <Lightbulb aria-hidden className="size-3.5" />
-          {t("xrpcode.connection.identify", "Identify")}
-        </button>
+        <div className="group relative shrink-0">
+          <button
+            className="btn btn-ghost btn-sm"
+            aria-describedby={identifyHintId}
+            disabled={identifying}
+            onClick={async () => {
+              setIdentifying(true);
+              try {
+                await session.identify();
+              } catch {
+                /* the robot may be busy; nothing to show */
+              } finally {
+                setIdentifying(false);
+              }
+            }}
+          >
+            <Lightbulb aria-hidden className="size-3.5" />
+            {t("xrpcode.connection.identify", "Identify")}
+          </button>
+          <span
+            id={identifyHintId}
+            role="tooltip"
+            className="pointer-events-none absolute right-0 top-full z-10 mt-1 hidden w-56 rounded-md bg-black/80 px-2 py-1 text-xs text-white shadow group-hover:block group-focus-within:block"
+          >
+            {t("xrpcode.connection.identifyHint", "Blinks the robot's LED for 3 seconds so you can find it.")}
+          </span>
+        </div>
       )}
       {/* Actions sit at the right; on a narrow card they wrap under the robot info. */}
       {actions && <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>}

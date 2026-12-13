@@ -120,6 +120,27 @@ describe("ConnectionPanel", () => {
     expect(screen.queryByRole("region", { name: "My robots" })).toBeNull();
   });
 
+  it("connected card shows Identify with a tooltip describing the LED blink", () => {
+    const identify = vi.fn(async () => undefined);
+    conn = base({
+      robots: [
+        robot({
+          transports: { usb: { available: true, detail: "USB port 1" } },
+          best: "usb",
+          connection: { transport: "usb", pinned: false, state: "connected" },
+        }),
+      ],
+      sessionFor: () => ({ identify }),
+    });
+    inRouter(<ConnectionPanel />);
+    const btn = screen.getByRole("button", { name: "Identify" });
+    const tipId = btn.getAttribute("aria-describedby");
+    expect(tipId).toBeTruthy();
+    const tip = document.getElementById(tipId!);
+    expect(tip?.getAttribute("role")).toBe("tooltip");
+    expect(tip?.textContent).toMatch(/LED/);
+  });
+
   it("browser mode: Search buttons in the headers, empty hints, no Wi-Fi section", () => {
     conn = base();
     inRouter(<ConnectionPanel />);
