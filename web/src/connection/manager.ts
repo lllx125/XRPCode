@@ -134,8 +134,12 @@ export class BrowserConnectionManager {
   private readonly busyPorts = new WeakMap<object, number>();
   /** Ports that could not be opened by the last probe, e.g. held by another tab (value: probe time, ms). */
   private readonly failedPorts = new WeakMap<object, number>();
+  /** Ports queued or currently being probed by `identifyPorts()`. */
+  private readonly probingPorts = new WeakSet<object>();
   /** The running `identifyPorts()` call, if any. */
   private identifying: Promise<void> | null = null;
+  /** Timer that re-probes busy/failed USB ports after `PROBE_RETRY_MS` while listeners exist. */
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly env: Environment,
@@ -159,7 +163,10 @@ export class BrowserConnectionManager {
 
   subscribe(cb: (e: BrowserEvent) => void): () => void {
     this.listeners.add(cb);
-    return () => this.listeners.delete(cb);
+    return () => {
+      this.listeners.delete(cb);
+      if (this.listeners.size === 0) this.clearRetryTimer();
+    };
   }
   private emit(e: BrowserEvent): void {
     for (const cb of [...this.listeners]) cb(e);
@@ -261,10 +268,17 @@ export class BrowserConnectionManager {
         if (owner) return;
         s.lastSeen = Date.now();
         if (!remembered) {
-          // Unidentified item: show whether the last probe found it busy or unopenable.
-          s.running = this.busyPorts.has(port) ? true : null;
-          if (this.failedPorts.has(port)) s.portBusy = true;
-          if (!knownId && !this.recentlyProbed(port)) needsProbe = true;
+          const isProbing = this.probingPorts.has(port);
+          const willProbe = !knownId && !this.recentlyProbed(port);
+          if (isProbing || willProbe) {
+            s.checking = true;
+            if (willProbe) needsProbe = true;
+          } else {
+            // Unidentified item: show whether the last probe found it busy or unopenable.
+            s.running = this.busyPorts.has(port) ? true : null;
+            if (this.failedPorts.has(port)) s.portBusy = true;
+            if (this.recentlyProbed(port)) this.scheduleRetry(this.retryRemainingMs(port));
+          }
         }
       });
       // Identify new ports in the background; `list()` itself stays fast.
@@ -304,6 +318,28 @@ export class BrowserConnectionManager {
 
   // -- identifying USB ports ------------------------------------------------
 
+  /** Remaining ms before a busy/failed port is eligible for re-probing. */
+  private retryRemainingMs(port: object): number {
+    const t = Math.max(this.busyPorts.get(port) ?? 0, this.failedPorts.get(port) ?? 0);
+    return t > 0 ? Math.max(0, PROBE_RETRY_MS - (Date.now() - t)) : 0;
+  }
+
+  private clearRetryTimer(): void {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
+  /** Re-probes busy/failed ports once the retry window passes while the page has subscribers. */
+  private scheduleRetry(delayMs = PROBE_RETRY_MS): void {
+    if (this.listeners.size === 0 || this.retryTimer !== null) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (this.listeners.size > 0) void this.identifyPorts();
+    }, Math.max(50, delayMs));
+  }
+
   /** True when the last probe of `port` found it busy or unopenable less than `PROBE_RETRY_MS` ago. */
   private recentlyProbed(port: object): boolean {
     const t = Math.max(this.busyPorts.get(port) ?? 0, this.failedPorts.get(port) ?? 0);
@@ -326,41 +362,73 @@ export class BrowserConnectionManager {
   private async identifyAll(): Promise<void> {
     if (!this.env.webSerial) return;
     const ports = await grantedXrpPorts().catch(() => [] as SerialPortLike[]);
-    let changed = false;
-    for (const port of ports) {
+    const toProbe = ports.filter((port) => {
       const hasLink = [...this.links.values()].some((l) => l.hardware === port);
-      if (hasLink || this.portIds.has(port) || this.recentlyProbed(port)) continue;
-      if (await this.probePort(port)) changed = true;
+      return !hasLink && !this.portIds.has(port) && !this.recentlyProbed(port);
+    });
+    if (toProbe.length === 0) return;
+    for (const port of toProbe) this.probingPorts.add(port);
+    this.emit({ type: "changed" });
+    for (const port of toProbe) {
+      try {
+        await this.probePort(port);
+      } finally {
+        this.probingPorts.delete(port);
+        this.emit({ type: "changed" });
+      }
     }
-    if (changed) this.emit({ type: "changed" });
   }
 
-  /** Probes one port. Returns true when its listing changed (identified, busy, or failed to open). */
-  private async probePort(port: SerialPortLike): Promise<boolean> {
+  /** Probes one port without sending Ctrl-C. */
+  private async probePort(port: SerialPortLike): Promise<void> {
     let transport: Transport;
     try {
       transport = await (this.deps.openUsbPort ?? defaultOpenUsbPort)(port);
     } catch {
-      // Another tab (or program) holds the port: list it as in use and notify listeners.
+      // Another tab (or program) holds the port: list it as in use.
+      this.busyPorts.delete(port);
       this.failedPorts.set(port, Date.now());
-      return true;
+      this.scheduleRetry();
+      return;
     }
     this.failedPorts.delete(port);
     try {
       // Listen for the prompt. Ctrl-C is never sent here: it would stop a running program.
       let text = "";
+      let onChunk: (() => void) | null = null;
       const decoder = new TextDecoder();
       const off = transport.onData((d) => {
         text += decoder.decode(d, { stream: true });
+        onChunk?.();
       });
-      await transport.write(new TextEncoder().encode("\r"));
-      await new Promise((r) => setTimeout(r, PROBE_LISTEN_MS));
+      const waitForPrompt = async (): Promise<boolean> => {
+        await transport.write(new TextEncoder().encode("\r"));
+        if (text.endsWith(REPL_PROMPT)) return true;
+        return new Promise<boolean>((resolve) => {
+          let done = false;
+          const finish = (ok: boolean) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            onChunk = null;
+            resolve(ok);
+          };
+          const timer = setTimeout(() => finish(text.endsWith(REPL_PROMPT)), PROBE_LISTEN_MS);
+          onChunk = () => {
+            if (text.endsWith(REPL_PROMPT)) finish(true);
+          };
+        });
+      };
+
+      let idle = await waitForPrompt();
+      if (!idle) idle = await waitForPrompt(); // retry once in case boot output or a slow reply delayed >>>
       off();
 
-      if (!text.endsWith(REPL_PROMPT)) {
+      if (!idle) {
         // A program is running (it prints something else or nothing): remember that.
         this.busyPorts.set(port, Date.now());
-        return true;
+        this.scheduleRetry();
+        return;
       }
       // The REPL is idle, so asking for the robot's identity is safe.
       const session = new ReplRobotSession(transport);
@@ -368,10 +436,10 @@ export class BrowserConnectionManager {
       this.busyPorts.delete(port);
       this.portIds.set(port, info.id);
       this.remember(info, "usb", null);
-      return true;
     } catch {
+      this.busyPorts.delete(port);
       this.failedPorts.set(port, Date.now());
-      return true;
+      this.scheduleRetry();
     } finally {
       // Always release the port so that clicking the card can open it.
       await transport.close().catch(() => undefined);
@@ -538,6 +606,7 @@ export class BrowserConnectionManager {
 
   /** Closes every link (used when the app takes over). */
   async closeAll(): Promise<void> {
+    this.clearRetryTimer();
     await Promise.all([...this.links.values()].map((l) => l.session.close().catch(() => undefined)));
   }
 

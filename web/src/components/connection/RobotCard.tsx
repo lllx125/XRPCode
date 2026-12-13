@@ -84,15 +84,17 @@ export function RobotCard({
 
   // State text and the color of the dot in front of it. The first match wins.
   // Offline remembered robots omit "offline" and show only "last connected ...".
-  let state: { text: string; tone: Tone } | null = null;
+  let state: { text: string; tone: Tone; pulse?: boolean } | null = null;
   if (controlledElsewhere) state = { text: t("xrpcode.connection.stateElsewhere", "controlled elsewhere"), tone: "warning" };
   else if (offline) state = { text: lastSeen ?? t("xrpcode.connection.stateOffline", "offline"), tone: "muted" };
   else if (unidentified)
-    state = summary.portBusy
-      ? { text: t("xrpcode.connection.statePortBusy", "in use by another tab or program"), tone: "warning" }
-      : summary.running
-        ? { text: t("xrpcode.connection.stateRunningProgram", "running a program"), tone: "brand" }
-        : { text: t("xrpcode.connection.clickToConnect", "click to connect"), tone: "muted" };
+    state = summary.checking
+      ? { text: t("xrpcode.connection.stateChecking", "checking robot…"), tone: "brand", pulse: true }
+      : summary.portBusy
+        ? { text: t("xrpcode.connection.statePortBusy", "in use by another tab or program"), tone: "warning" }
+        : summary.running
+          ? { text: t("xrpcode.connection.stateRunningProgram", "running a program"), tone: "brand" }
+          : { text: t("xrpcode.connection.clickToConnect", "click to connect"), tone: "muted" };
   else if (summary.running) state = { text: t("xrpcode.connection.stateRunning", "running"), tone: "brand" };
   else if (connected) state = { text: t("xrpcode.connection.stateConnected", "connected"), tone: "success" };
 
@@ -135,7 +137,7 @@ export function RobotCard({
           )}
           {state && (
             <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden className={DOT_CLASS[state.tone]} />
+              <span aria-hidden className={DOT_CLASS[state.tone] + (state.pulse ? " animate-pulse" : "")} />
               {controlledElsewhere && lastSeen ? `${state.text} · ${lastSeen}` : state.text}
             </span>
           )}

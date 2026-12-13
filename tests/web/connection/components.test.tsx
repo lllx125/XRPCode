@@ -199,6 +199,16 @@ describe("ConnectionPanel", () => {
     expect(usb.getByText("running a program")).toBeTruthy();
   });
 
+  it("an unidentified USB port being probed shows 'checking robot…' with a pulsing dot (#103)", () => {
+    conn = base({
+      robots: [robot({ id: null, shortId: null, name: null, model: null, transports: { usb: { available: true, detail: "USB port 2" } }, best: "usb", checking: true })],
+    });
+    inRouter(<ConnectionPanel />);
+    const usb = within(screen.getByRole("region", { name: "USB" }));
+    const label = usb.getByText("checking robot…");
+    expect(label.querySelector(".animate-pulse")).toBeTruthy();
+  });
+
   it("an unidentified USB port held elsewhere shows 'in use' and maps port_busy on click (#102)", async () => {
     const { RobotError } = await import("@xrpcode/core");
     conn = base({

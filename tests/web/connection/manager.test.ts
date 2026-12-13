@@ -179,16 +179,75 @@ describe("identifyPorts (#85)", () => {
     expect(opens).toHaveLength(1);
   });
 
-  it("list() starts a background probe for an unmatched port", async () => {
+  it("list() starts a background probe and reports checking: true until the probe finishes (#103)", async () => {
     const a = new FakeRobot({ kind: "usb" });
     const port = await fakePort();
     stubPorts([port]);
     const opens: object[] = [];
     const mgr = new BrowserConnectionManager(env({ webSerial: true }), memoryStorage(), { openUsbPort: setup(new Map([[port, a]]), opens) });
-    expect((await mgr.list())[0].id).toBeNull(); // not awaited: still unidentified
+    const events: string[] = [];
+    mgr.subscribe((e) => events.push(e.type));
+    const initial = await mgr.list();
+    expect(initial[0]).toMatchObject({ id: null, checking: true });
     await mgr.identifyPorts(); // joins the running probe
     expect(opens).toHaveLength(1);
-    expect((await mgr.list())[0].id).toBe(a.id);
+    const after = await mgr.list();
+    expect(after[0].id).toBe(a.id);
+    expect(after[0].checking).toBeUndefined();
+    expect(events.filter((e) => e === "changed").length).toBeGreaterThanOrEqual(2);
+    await mgr.closeAll();
+  });
+
+  it("identifies a slow port that answers on the second \\r retry (#103)", async () => {
+    const a = new FakeRobot({ kind: "usb" });
+    const t = a.transport;
+    const origWrite = t.write.bind(t);
+    let writes = 0;
+    t.write = async (d: Uint8Array) => {
+      if (writes === 0 && d.length === 1 && d[0] === 0x0d) {
+        writes++;
+        return; // swallow the first \r so only the retry gets >>>
+      }
+      writes++;
+      await origWrite(d);
+    };
+    const port = await fakePort();
+    stubPorts([port]);
+    const mgr = new BrowserConnectionManager(env({ webSerial: true }), memoryStorage(), { openUsbPort: setup(new Map([[port, a]])) });
+    await mgr.identifyPorts();
+    const list = await mgr.list();
+    expect(list[0].id).toBe(a.id);
+    expect(list[0].running).toBeNull();
+  });
+
+  it("re-probes busy/failed ports after the retry window while subscribed (#103)", async () => {
+    vi.useFakeTimers();
+    try {
+      const a = new FakeRobot({ kind: "usb" });
+      const port = await fakePort();
+      stubPorts([port]);
+      let held = true;
+      const mgr = new BrowserConnectionManager(env({ webSerial: true }), memoryStorage(), {
+        openUsbPort: async (p) => {
+          if (held) throw new Error("port busy");
+          await a.transport.open();
+          return a.transport;
+        },
+      });
+      const changed = vi.fn();
+      const unsub = mgr.subscribe(changed);
+      await mgr.identifyPorts();
+      expect((await mgr.list())[0].portBusy).toBe(true);
+
+      held = false;
+      await vi.advanceTimersByTimeAsync(10_500);
+      await mgr.identifyPorts();
+      expect((await mgr.list())[0].id).toBe(a.id);
+      unsub();
+      await mgr.closeAll();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

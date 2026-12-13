@@ -133,6 +133,8 @@ export interface RobotSummary {
   running: boolean | null;
   /** True when the last USB probe could not open the port (held by another tab or program). */
   portBusy?: boolean;
+  /** True while a USB port is queued or being probed to identify its robot. */
+  checking?: boolean;
   lastSeen: number | null;
 }
 
