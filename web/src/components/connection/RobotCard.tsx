@@ -73,17 +73,6 @@ export function RobotCard({
   const name =
     summary.name ?? (unidentified && summary.transports.usb ? t("xrpcode.connection.unknownUsb", "XRP on USB") : "XRP");
 
-  // State text and the color of the dot in front of it. The first match wins.
-  let state: { text: string; tone: Tone } | null = null;
-  if (controlledElsewhere) state = { text: t("xrpcode.connection.stateElsewhere", "controlled elsewhere"), tone: "warning" };
-  else if (offline) state = { text: t("xrpcode.connection.stateOffline", "offline"), tone: "muted" };
-  else if (unidentified)
-    state = summary.running
-      ? { text: t("xrpcode.connection.stateRunningProgram", "running a program"), tone: "brand" }
-      : { text: t("xrpcode.connection.clickToConnect", "click to connect"), tone: "muted" };
-  else if (summary.running) state = { text: t("xrpcode.connection.stateRunning", "running"), tone: "brand" };
-  else if (connected) state = { text: t("xrpcode.connection.stateConnected", "connected"), tone: "success" };
-
   // "last connected 3 days ago" for an offline remembered robot.
   const lastSeen =
     offline && summary.lastSeen !== null
@@ -91,6 +80,18 @@ export function RobotCard({
           time: formatRelativeTime(summary.lastSeen, i18n.resolvedLanguage ?? i18n.language ?? "en"),
         })
       : null;
+
+  // State text and the color of the dot in front of it. The first match wins.
+  // Offline remembered robots omit "offline" and show only "last connected ...".
+  let state: { text: string; tone: Tone } | null = null;
+  if (controlledElsewhere) state = { text: t("xrpcode.connection.stateElsewhere", "controlled elsewhere"), tone: "warning" };
+  else if (offline) state = { text: lastSeen ?? t("xrpcode.connection.stateOffline", "offline"), tone: "muted" };
+  else if (unidentified)
+    state = summary.running
+      ? { text: t("xrpcode.connection.stateRunningProgram", "running a program"), tone: "brand" }
+      : { text: t("xrpcode.connection.clickToConnect", "click to connect"), tone: "muted" };
+  else if (summary.running) state = { text: t("xrpcode.connection.stateRunning", "running"), tone: "brand" };
+  else if (connected) state = { text: t("xrpcode.connection.stateConnected", "connected"), tone: "success" };
 
   const badge = summary.connection?.transport ?? summary.best;
   const BadgeIcon = badge ? TRANSPORT_ICONS[badge] : null;
@@ -115,7 +116,7 @@ export function RobotCard({
       )}
       <div className="min-w-0 flex-1">
         <div className="truncate font-semibold">{name}</div>
-        {(summary.model || summary.shortId) && (
+        {!offline && (summary.model || summary.shortId) && (
           <div className="truncate text-xs text-muted">
             {summary.model}
             {summary.model && summary.shortId && " · "}
@@ -132,11 +133,9 @@ export function RobotCard({
           {state && (
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden className={DOT_CLASS[state.tone]} />
-              {/* "offline · last connected 3 days ago" stays one phrase. */}
-              {lastSeen ? `${state.text} · ${lastSeen}` : state.text}
+              {controlledElsewhere && lastSeen ? `${state.text} · ${lastSeen}` : state.text}
             </span>
           )}
-          {!state && lastSeen && <span>{lastSeen}</span>}
         </div>
       </div>
     </>

@@ -98,7 +98,8 @@ afterEach(cleanup);
 // -- ConnectionPanel (#88) ---------------------------------------------------
 
 /** A remembered robot that is not reachable right now. */
-const offlineRobot = () => robot({ transports: { bluetooth: { available: false, detail: "" } }, lastSeen: Date.now() - 3 * 86400_000 });
+const offlineRobot = () =>
+  robot({ model: "SparkFun XRP Controller with RP2350", transports: { bluetooth: { available: false, detail: "" } }, lastSeen: Date.now() - 3 * 86400_000 });
 
 describe("ConnectionPanel", () => {
   it("shows a USB + Bluetooth robot only in the USB section", () => {
@@ -111,7 +112,10 @@ describe("ConnectionPanel", () => {
       ],
     });
     inRouter(<ConnectionPanel />);
-    expect(screen.getByRole("region", { name: "USB" }).textContent).toContain("alice");
+    const usb = within(screen.getByRole("region", { name: "USB" }));
+    expect(usb.getByText("alice")).toBeTruthy();
+    expect(usb.getByText(/XRP/)).toBeTruthy();
+    expect(usb.getByText("d500a")).toBeTruthy();
     expect(screen.getByRole("region", { name: "Bluetooth" }).textContent).not.toContain("alice");
     expect(screen.queryByRole("region", { name: "My robots" })).toBeNull();
   });
@@ -134,7 +138,10 @@ describe("ConnectionPanel", () => {
     expect(screen.getByRole("region", { name: "Bluetooth" }).textContent).not.toContain("alice");
     const mine = within(screen.getByRole("region", { name: "My robots" }));
     expect(mine.getByText("alice")).toBeTruthy();
-    expect(mine.getByText(/last connected 3 days ago/)).toBeTruthy();
+    expect(mine.queryByText(/RP2350/)).toBeNull();
+    expect(mine.queryByText("d500a")).toBeNull();
+    expect(mine.queryByText(/\boffline\b/)).toBeNull();
+    expect(mine.getByText("last connected 3 days ago")).toBeTruthy();
     fireEvent.click(mine.getByRole("button", { name: "Forget alice" }));
     expect(conn.browser.forget).toHaveBeenCalledWith("bd545c596a4d500a");
 
