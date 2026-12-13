@@ -4,7 +4,7 @@
  */
 import { isValidName, type TransportKind } from "@xrpcode/core";
 import { Bluetooth, Pencil, Usb, Wifi, type LucideIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useConnection } from "@/connection/react";
 import { RobotSetupCard } from "@/robot-setup/RobotSetupCard";
 import { useTranslation } from "@/site/i18n";
@@ -21,7 +21,8 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
   const { mode, env, robots, sessionFor, connect, switchTransport, refresh, browser } = useConnection();
   const robot = robots.find((r) => r.id === robotId) ?? null;
   const session = sessionFor(robotId);
-  const [newName, setNewName] = useState("");
+  const [newName, setNewName] = useState(() => robot?.name ?? "");
+  const nameHintId = useId();
   const [wifiOpen, setWifiOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ip, setIp] = useState<string | null>(null);
@@ -107,7 +108,8 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
     };
   };
 
-  const canRename = isValidName(newName) && newName !== robot?.name;
+  const nameOk = isValidName(newName);
+  const canRename = nameOk && newName !== robot?.name;
   const rename = () =>
     run(async () => {
       if (!session) return;
@@ -151,28 +153,41 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
 
       {session && (
         <>
-          <section className="card flex flex-wrap items-end gap-3 p-5">
-            {/* A form so pressing Enter in the name field renames (same as the button). */}
-            <form
-              className="flex min-w-48 flex-1 flex-wrap items-end gap-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (canRename) void rename();
-              }}
-            >
-              <label className="label flex min-w-48 flex-1 flex-col gap-1.5">
-                {t("xrpcode.connection.robotName", "Robot name")}
-                <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} />
-              </label>
-              <button type="submit" className="btn btn-secondary" disabled={!canRename}>
-                <Pencil aria-hidden className="size-4" />
-                {t("xrpcode.connection.rename", "Rename")}
+          <section className="card flex flex-col gap-2 p-5">
+            <div className="flex flex-wrap items-end gap-3">
+              {/* A form so pressing Enter in the name field renames (same as the button). */}
+              <form
+                className="flex min-w-48 flex-1 flex-wrap items-end gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (canRename) void rename();
+                }}
+              >
+                <label className="label flex min-w-48 flex-1 flex-col gap-1.5">
+                  {t("xrpcode.connection.robotName", "Robot name")}
+                  <input
+                    className="input"
+                    value={newName}
+                    aria-invalid={!nameOk}
+                    aria-describedby={!nameOk ? nameHintId : undefined}
+                    onChange={(e) => setNewName(e.target.value)}
+                  />
+                </label>
+                <button type="submit" className="btn btn-secondary" disabled={!canRename}>
+                  <Pencil aria-hidden className="size-4" />
+                  {t("xrpcode.connection.rename", "Rename")}
+                </button>
+              </form>
+              <button className="btn btn-secondary" onClick={() => setWifiOpen(true)}>
+                <Wifi aria-hidden className="size-4" />
+                {t("xrpcode.connection.setupWifi", "Set up Wi-Fi")}
               </button>
-            </form>
-            <button className="btn btn-secondary" onClick={() => setWifiOpen(true)}>
-              <Wifi aria-hidden className="size-4" />
-              {t("xrpcode.connection.setupWifi", "Set up Wi-Fi")}
-            </button>
+            </div>
+            {!nameOk && (
+              <p id={nameHintId} className="text-xs text-danger">
+                {t("xrpcode.connection.nameRules", "1-24 characters: a-z, 0-9 and -, starting and ending with a letter or digit.")}
+              </p>
+            )}
           </section>
           <RobotSetupCard session={session} robotId={robotId} />
         </>

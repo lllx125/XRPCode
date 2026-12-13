@@ -378,6 +378,24 @@ describe("ConnectionTab", () => {
     expect(screen.getByRole("button", { name: "Open robot page" })).toBeTruthy();
   });
 
+  it("shows the name rules warning below the rename box when the typed name is invalid (#83)", () => {
+    const session = { info: vi.fn(async () => ({ name: "alice", wifi: { ip: null } })), refreshInfo: vi.fn(async () => ({})) };
+    conn = base({ robots: [robot()], sessionFor: () => session });
+    render(<ConnectionTab robotId="bd545c596a4d500a" />);
+    const input = screen.getByLabelText("Robot name");
+    const renameBtn = screen.getByRole("button", { name: "Rename" }) as HTMLButtonElement;
+    expect(screen.queryByText(/1-24 characters/)).toBeNull();
+    expect(renameBtn.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: "My Bot" } });
+    expect(screen.getByText("1-24 characters: a-z, 0-9 and -, starting and ending with a letter or digit.")).toBeTruthy();
+    expect(renameBtn.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: "my-bot" } });
+    expect(screen.queryByText(/1-24 characters/)).toBeNull();
+    expect(renameBtn.disabled).toBe(false);
+  });
+
   it("pressing Enter in the name field renames once (setName then refreshInfo)", async () => {
     const { setName } = await import("@/xrp-local/robot-config");
     const session = { info: vi.fn(async () => ({ name: "alice", wifi: { ip: null } })), refreshInfo: vi.fn(async () => ({})) };
