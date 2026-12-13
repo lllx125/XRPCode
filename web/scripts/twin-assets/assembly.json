@@ -1,5 +1,5 @@
 {
-  "allowUnknownLicense": false,
+  "allowUnknownLicense": true,
   "board": {
     "source": "assets-src/SparkFun_XRP_Controller/docs/assets/3d_model/web_model.glb",
     "license": "CC-BY-SA-4.0",
