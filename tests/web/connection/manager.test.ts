@@ -249,6 +249,40 @@ describe("identifyPorts (#85)", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps checking: true and retries every 2 s while a booting port is silent, then identifies once >>> arrives (#108)", async () => {
+    vi.useFakeTimers();
+    try {
+      const a = new FakeRobot({ kind: "usb" });
+      const t = a.transport;
+      const origWrite = t.write.bind(t);
+      let booting = true;
+      t.write = async (d: Uint8Array) => {
+        if (booting) return;
+        await origWrite(d);
+      };
+      const port = await fakePort();
+      stubPorts([port]);
+      const mgr = new BrowserConnectionManager(env({ webSerial: true }), memoryStorage(), { openUsbPort: setup(new Map([[port, a]])) });
+      const unsub = mgr.subscribe(() => undefined);
+
+      // Start probing during silent /boot.py: stays checking (not "running a program").
+      const p = mgr.identifyPorts();
+      await vi.advanceTimersByTimeAsync(700);
+      await p;
+      expect((await mgr.list())[0]).toMatchObject({ id: null, checking: true, running: null });
+
+      // Boot finishes: the 2 s fast retry identifies it without waiting 10 s.
+      booting = false;
+      await vi.advanceTimersByTimeAsync(2100);
+      await mgr.identifyPorts();
+      expect((await mgr.list())[0].id).toBe(a.id);
+      unsub();
+      await mgr.closeAll();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("forget / rememberedRobot", () => {

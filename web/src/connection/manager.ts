@@ -43,6 +43,10 @@ const PROBE_LISTEN_MS = 300;
 const PROBE_INFO_TIMEOUT_MS = 5000;
 /** A port found busy (or failing to open) is not probed again for this long. */
 const PROBE_RETRY_MS = 10_000;
+/** Fast retry interval while a newly plugged-in port may still be running `/boot.py` (#108). */
+const PROBE_FAST_RETRY_MS = 2000;
+/** Max silent boot-window probes (~10 s) before assuming a silent program is running. */
+const BOOT_PROBE_MAX_ATTEMPTS = 5;
 /** What an idle MicroPython REPL prints after a carriage return. */
 const REPL_PROMPT = ">>> ";
 
@@ -132,14 +136,17 @@ export class BrowserConnectionManager {
   private readonly portIds = new WeakMap<object, string>();
   /** Ports where the last probe found a running program (value: probe time, ms). */
   private readonly busyPorts = new WeakMap<object, number>();
+  /** Ports that gave 0 bytes during `/boot.py` and are in the fast-retry boot window (#108). */
+  private readonly bootingPorts = new WeakMap<object, { until: number; attempts: number }>();
   /** Ports that could not be opened by the last probe, e.g. held by another tab (value: probe time, ms). */
   private readonly failedPorts = new WeakMap<object, number>();
   /** Ports queued or currently being probed by `identifyPorts()`. */
   private readonly probingPorts = new WeakSet<object>();
   /** The running `identifyPorts()` call, if any. */
   private identifying: Promise<void> | null = null;
-  /** Timer that re-probes busy/failed USB ports after `PROBE_RETRY_MS` while listeners exist. */
+  /** Timer that re-probes booting/busy/failed USB ports while listeners exist. */
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryAt = 0;
 
   constructor(
     private readonly env: Environment,
@@ -269,10 +276,12 @@ export class BrowserConnectionManager {
         s.lastSeen = Date.now();
         if (!remembered) {
           const isProbing = this.probingPorts.has(port);
+          const bootPending = this.bootingPorts.has(port);
           const willProbe = !knownId && !this.recentlyProbed(port);
-          if (isProbing || willProbe) {
+          if (isProbing || bootPending || willProbe) {
             s.checking = true;
             if (willProbe) needsProbe = true;
+            else if (bootPending) this.scheduleRetry(this.retryRemainingMs(port));
           } else {
             // Unidentified item: show whether the last probe found it busy or unopenable.
             s.running = this.busyPorts.has(port) ? true : null;
@@ -318,8 +327,10 @@ export class BrowserConnectionManager {
 
   // -- identifying USB ports ------------------------------------------------
 
-  /** Remaining ms before a busy/failed port is eligible for re-probing. */
+  /** Remaining ms before a booting/busy/failed port is eligible for re-probing. */
   private retryRemainingMs(port: object): number {
+    const boot = this.bootingPorts.get(port);
+    if (boot) return Math.max(0, boot.until - Date.now());
     const t = Math.max(this.busyPorts.get(port) ?? 0, this.failedPorts.get(port) ?? 0);
     return t > 0 ? Math.max(0, PROBE_RETRY_MS - (Date.now() - t)) : 0;
   }
@@ -328,22 +339,28 @@ export class BrowserConnectionManager {
     if (this.retryTimer !== null) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
+      this.retryAt = 0;
     }
   }
 
-  /** Re-probes busy/failed ports once the retry window passes while the page has subscribers. */
+  /** Re-probes booting/busy/failed ports once the cooldown passes while the page has subscribers. */
   private scheduleRetry(delayMs = PROBE_RETRY_MS): void {
-    if (this.listeners.size === 0 || this.retryTimer !== null) return;
+    if (this.listeners.size === 0) return;
+    const delay = Math.max(50, delayMs);
+    const targetAt = Date.now() + delay;
+    if (this.retryTimer !== null && targetAt >= this.retryAt) return;
+    this.clearRetryTimer();
+    this.retryAt = targetAt;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
+      this.retryAt = 0;
       if (this.listeners.size > 0) void this.identifyPorts();
-    }, Math.max(50, delayMs));
+    }, delay);
   }
 
-  /** True when the last probe of `port` found it busy or unopenable less than `PROBE_RETRY_MS` ago. */
+  /** True when the last probe of `port` is still within its retry cooldown. */
   private recentlyProbed(port: object): boolean {
-    const t = Math.max(this.busyPorts.get(port) ?? 0, this.failedPorts.get(port) ?? 0);
-    return t > 0 && Date.now() - t < PROBE_RETRY_MS;
+    return this.retryRemainingMs(port) > 0;
   }
 
   /**
@@ -386,6 +403,7 @@ export class BrowserConnectionManager {
       transport = await (this.deps.openUsbPort ?? defaultOpenUsbPort)(port);
     } catch {
       // Another tab (or program) holds the port: list it as in use.
+      this.bootingPorts.delete(port);
       this.busyPorts.delete(port);
       this.failedPorts.set(port, Date.now());
       this.scheduleRetry();
@@ -425,7 +443,16 @@ export class BrowserConnectionManager {
       off();
 
       if (!idle) {
-        // A program is running (it prints something else or nothing): remember that.
+        const attempts = (this.bootingPorts.get(port)?.attempts ?? 0) + 1;
+        if (text === "" && attempts < BOOT_PROBE_MAX_ATTEMPTS) {
+          // A silent port right after plug-in is often /boot.py joining Wi-Fi (#108): keep checking and retry soon.
+          this.busyPorts.delete(port);
+          this.bootingPorts.set(port, { until: Date.now() + PROBE_FAST_RETRY_MS, attempts });
+          this.scheduleRetry(PROBE_FAST_RETRY_MS);
+          return;
+        }
+        // A program is running (printed output, or stayed silent past the boot window): remember that.
+        this.bootingPorts.delete(port);
         this.busyPorts.set(port, Date.now());
         this.scheduleRetry();
         return;
@@ -433,10 +460,12 @@ export class BrowserConnectionManager {
       // The REPL is idle, so asking for the robot's identity is safe.
       const session = new ReplRobotSession(transport);
       const info = await withTimeout(session.info(), PROBE_INFO_TIMEOUT_MS);
+      this.bootingPorts.delete(port);
       this.busyPorts.delete(port);
       this.portIds.set(port, info.id);
       this.remember(info, "usb", null);
     } catch {
+      this.bootingPorts.delete(port);
       this.busyPorts.delete(port);
       this.failedPorts.set(port, Date.now());
       this.scheduleRetry();
@@ -484,6 +513,8 @@ export class BrowserConnectionManager {
       if (!port) throw new RobotError("not_found", "The USB port is not available");
       const t = new WebSerialTransport(port as SerialPortLike);
       await t.open();
+      this.bootingPorts.delete(port);
+      this.busyPorts.delete(port);
       this.failedPorts.delete(port);
       return t;
     }
