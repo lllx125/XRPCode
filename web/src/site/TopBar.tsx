@@ -1,4 +1,4 @@
-import { Bot, Cable, Code, Download, Gamepad2, Lock, Sparkles, Square } from "lucide-react";
+import { BookOpen, Bot, Cable, Code, Download, Gamepad2, Lock, Sparkles, Square } from "lucide-react";
 import type { ComponentType } from "react";
 import { Link, NavLink } from "react-router";
 import { useControl } from "@/control/ControlBridge";
@@ -8,7 +8,6 @@ import { useMediaQuery } from "./media";
 import { PHONE_QUERY, SUBPAGES, robotHref } from "./routes";
 import type { SubpageId } from "./routes";
 import { ThemeToggle } from "./theme";
-import { CupLogoLink } from "./CupLogo";
 
 const ICONS: Record<string, ComponentType<{ size?: number }>> = { Code, Gamepad2, Bot, Sparkles, Cable };
 
@@ -164,7 +163,15 @@ export function TopBar({
               {!narrow && <span>{t("xrpcode.download.link", "XRPVibe")}</span>}
             </Link>
           )}
-          <CupLogoLink />
+          {homeHref ? (
+            <a href={new URL("docs", homeHref).href} className="icon-btn" aria-label={t("xrpcode.home.docs", "Docs")} title={t("xrpcode.home.docs", "Docs")}>
+              <BookOpen size={18} aria-hidden />
+            </a>
+          ) : (
+            <Link to="/docs" className="icon-btn" aria-label={t("xrpcode.home.docs", "Docs")} title={t("xrpcode.home.docs", "Docs")}>
+              <BookOpen size={18} aria-hidden />
+            </Link>
+          )}
           <ThemeToggle />
         </div>
       </header>

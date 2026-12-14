@@ -6,7 +6,6 @@ import { useConnection } from "@/connection/react";
 import { useTranslation } from "@/site/i18n";
 import { isPhone } from "@/site/routes";
 import { ThemeToggle } from "@/site/theme";
-import { CupLogoLink } from "@/site/CupLogo";
 
 export function SiteHeader() {
   const { t } = useTranslation();
@@ -32,11 +31,9 @@ export function SiteHeader() {
               <span className="hidden sm:inline">{t("xrpcode.download.link", "XRPVibe")}</span>
             </Link>
           )}
-          <Link to="/docs" className="nav-link">
-            <BookOpen size={16} aria-hidden />
-            {t("xrpcode.home.docs")}
+          <Link to="/docs" className="icon-btn" aria-label={t("xrpcode.home.docs", "Docs")} title={t("xrpcode.home.docs", "Docs")}>
+            <BookOpen size={18} aria-hidden />
           </Link>
-          <CupLogoLink />
           <ThemeToggle />
         </div>
       </div>
