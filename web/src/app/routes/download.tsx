@@ -26,23 +26,23 @@ export default function DownloadPage() {
       <main className="mx-auto max-w-xl px-4 pt-10 pb-16 sm:pt-14">
         <div className="card flex flex-col gap-4 p-6 sm:p-8">
           <img src="/icon.svg" alt="" aria-hidden className="h-16 w-16" />
-          <h1 className="text-3xl font-semibold tracking-tight">xrpVibe</h1>
+          <h1 className="text-3xl font-semibold tracking-tight">XRPVibe</h1>
           <p className="text-sm text-muted">
             {t(
               "xrpcode.download.text",
-              "The xrpVibe desktop app connects XRPCode to your robots over USB, Bluetooth and Wi-Fi, runs your coding agent and keeps your project folder in sync.",
+              "The XRPVibe desktop app connects XRPCode to your robots over USB, Bluetooth and Wi-Fi, runs your coding agent and keeps your project folder in sync.",
             )}
           </p>
           {mode === "app" && app?.version && (
             <p className="text-sm font-medium text-fg" data-testid="app-running">
-              {t("xrpcode.download.running", "xrpVibe v{{version}} is running.", { version: app.version })}
+              {t("xrpcode.download.running", "XRPVibe v{{version}} is running.", { version: app.version })}
             </p>
           )}
           {phone && (
             <p className="banner banner-brand text-sm" data-testid="phone-note">
               {t(
                 "xrpcode.download.phone",
-                "xrpVibe runs on Windows and macOS laptops. On this phone you can still drive and run programs on your robot from the website.",
+                "XRPVibe runs on Windows and macOS laptops. On this phone you can still drive and run programs on your robot from the website.",
               )}
             </p>
           )}

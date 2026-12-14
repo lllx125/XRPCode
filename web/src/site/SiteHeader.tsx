@@ -25,9 +25,9 @@ export function SiteHeader() {
           </span>
         </Link>
         <div className="flex items-center gap-1">
-          {/* Only show the xrpVibe download link on supported desktops outside app mode (#123). */}
+          {/* Only show the XRPVibe download link on supported desktops outside app mode (#123). */}
           {mode !== "app" && env?.appSupported !== false && !isPhone() && (
-            <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the xrpVibe app")}>
+            <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the XRPVibe app")}>
               <Download size={16} aria-hidden />
               <span className="hidden sm:inline">{t("xrpcode.download.link", "XRPVibe")}</span>
             </Link>

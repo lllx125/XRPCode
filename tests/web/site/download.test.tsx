@@ -58,7 +58,7 @@ describe("Download page", () => {
   it("shows the running version in app mode", async () => {
     connection({ mode: "app", app: { version: "0.2.0" } });
     renderAt("/download");
-    expect(await screen.findByTestId("app-running")).toHaveTextContent("xrpVibe v0.2.0 is running.");
+    expect(await screen.findByTestId("app-running")).toHaveTextContent("XRPVibe v0.2.0 is running.");
   });
 
   it("tells phone visitors the app is for laptops", async () => {
@@ -72,7 +72,7 @@ describe("Agent tab outside the app", () => {
   it("sends laptops to the Download page", async () => {
     connection({});
     renderAt("/alice-0c85e/agent");
-    expect(await screen.findByRole("heading", { name: "xrpVibe" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "XRPVibe" })).toBeInTheDocument();
   });
 
   it("tells phones to use a laptop", async () => {

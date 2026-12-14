@@ -40,7 +40,7 @@ export function AppUpdateBanner() {
       <div className="banner banner-warning" role="alert">
         {t(
           "xrpcode.appUpdate.required",
-          "This website needs xrpVibe app v{{min}} or newer (you have v{{version}}). Update the app to keep using it.",
+          "This website needs XRPVibe app v{{min}} or newer (you have v{{version}}). Update the app to keep using it.",
           { min: MIN_APP_VERSION, version: app.version },
         )}{" "}
         {download(app.update?.url ?? RELEASES_URL)}
@@ -61,7 +61,7 @@ export function AppUpdateBanner() {
   return (
     <div className="banner banner-brand flex items-center gap-2" role="status">
       <span className="flex-1">
-        {t("xrpcode.appUpdate.available", "xrpVibe app v{{update}} is available (you have v{{version}}).", {
+        {t("xrpcode.appUpdate.available", "XRPVibe app v{{update}} is available (you have v{{version}}).", {
           update: update.version,
           version: app.version,
         })}{" "}

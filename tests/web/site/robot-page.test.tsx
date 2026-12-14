@@ -80,7 +80,7 @@ describe("robot-page bundle", () => {
 
     window.location.hash = "#/agent";
     render(<RobotPageApp />);
-    expect(await screen.findByRole("link", { name: "Download the xrpVibe app" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Download the XRPVibe app" })).toHaveAttribute(
       "href",
       "https://xrpcode.cornellcuprobotics.com/download",
     );

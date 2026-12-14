@@ -115,7 +115,7 @@ describe("route table", () => {
 
   it("does not treat /download as a robot", async () => {
     await renderAt("/download");
-    expect(await screen.findByRole("heading", { name: "xrpVibe" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "XRPVibe" })).toBeInTheDocument();
   });
 
   it.each(["/robot/alice-0c85e/foo", "/a/b/c"])("renders not-found for %s", async (path) => {

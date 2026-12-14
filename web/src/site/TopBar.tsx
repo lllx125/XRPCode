@@ -159,7 +159,7 @@ export function TopBar({
             </button>
           )}
           {canShowDownload && (
-            <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the xrpVibe app")}>
+            <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the XRPVibe app")}>
               <Download size={16} aria-hidden />
               {!narrow && <span>{t("xrpcode.download.link", "XRPVibe")}</span>}
             </Link>

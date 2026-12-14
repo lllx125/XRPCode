@@ -24,7 +24,7 @@ export function AgentView({ robot: propRobot, downloadHref }: { robot?: CurrentR
           <p className="text-lg text-fg">
             {t(
               "xrpcode.robot.agentOnLaptop",
-              "The agent works on a laptop. Open XRPCode on a laptop with the xrpVibe app to chat with your coding agent.",
+              "The agent works on a laptop. Open XRPCode on a laptop with the XRPVibe app to chat with your coding agent.",
             )}
           </p>
         </div>
@@ -38,11 +38,11 @@ export function AgentView({ robot: propRobot, downloadHref }: { robot?: CurrentR
           <p className="text-lg text-fg">
             {t(
               "xrpcode.robot.agentNeedsApp",
-              "The coding agent runs locally in the xrpVibe desktop app. Download xrpVibe and open this robot from XRPCode to use the agent.",
+              "The coding agent runs locally in the XRPVibe desktop app. Download XRPVibe and open this robot from XRPCode to use the agent.",
             )}
           </p>
           <a href={downloadHref ?? "https://xrpcode.cornellcuprobotics.com/download"} className="btn btn-primary">
-            {t("xrpcode.download.title", "Download the xrpVibe app")}
+            {t("xrpcode.download.title", "Download the XRPVibe app")}
           </a>
         </div>
       </div>

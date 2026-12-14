@@ -64,7 +64,7 @@ export function TerminalSetup({ only, workspace }: { only?: "codex" | "claude"; 
         </div>
       ))}
       <p className="text-sm text-muted">
-        {t("xrpcode.agent.terminalNote", "The xrpVibe app must be running while the tools are used. Start the CLI inside the robot's workspace folder")}
+        {t("xrpcode.agent.terminalNote", "The XRPVibe app must be running while the tools are used. Start the CLI inside the robot's workspace folder")}
         {workspace ? (
           <>
             {" "}

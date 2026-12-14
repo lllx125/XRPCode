@@ -562,8 +562,8 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
 ### web/src/components/connection/AppUpdateBanner.tsx
 
 - `<AppUpdateBanner>`: rendered by Site on the home page (under the header) and in the robot shell (under the top bar). Renders nothing unless `mode === "app"` and `app` is known.
-  - `isOlderVersion(app.version, MIN_APP_VERSION)`: a `banner banner-warning`, not dismissible: "This website needs xrpVibe app v{min} or newer (you have v{version}). Update the app to keep using it." with a **Download** link (`app.update?.url`, else the GitHub releases page `https://github.com/lllx125/XRPCode/releases`, new tab).
-  - Else, when `app.update` is set and `localStorage["xrpcode.appUpdateDismissed"] !== app.update.version`: a `banner banner-brand`: "xrpVibe app v{update} is available (you have v{version})." with **Download** (`app.update.url`, new tab) and a close button that stores the version in that key (storage errors ignored), so the banner returns only for a newer release.
+  - `isOlderVersion(app.version, MIN_APP_VERSION)`: a `banner banner-warning`, not dismissible: "This website needs XRPVibe app v{min} or newer (you have v{version}). Update the app to keep using it." with a **Download** link (`app.update?.url`, else the GitHub releases page `https://github.com/lllx125/XRPCode/releases`, new tab).
+  - Else, when `app.update` is set and `localStorage["xrpcode.appUpdateDismissed"] !== app.update.version`: a `banner banner-brand`: "XRPVibe app v{update} is available (you have v{version})." with **Download** (`app.update.url`, new tab) and a close button that stores the version in that key (storage errors ignored), so the banner returns only for a newer release.
 
 ### web/src/components/connection/ConnectPrompt.tsx
 

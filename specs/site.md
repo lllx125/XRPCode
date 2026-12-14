@@ -137,17 +137,17 @@ Tests: `tests/web/site/*.test.ts(x)`.
 
 ### web/src/app/routes/home.tsx
 
-- Renders the site header and `<ConnectionPanel />`. There is no app gate or "Use the xrpVibe app" link on the page (issue #81): the header's **XRPVibe** link is the only way to the Download page.
+- Renders the site header and `<ConnectionPanel />`. There is no app gate or "Use the XRPVibe app" link on the page (issue #81): the header's **XRPVibe** link is the only way to the Download page.
 - `CupLogoLink` (issue #80): an `icon-btn` `<a href="https://cornellcuprobotics.com" target="_blank" rel="noopener noreferrer">` with `aria-label`/`title` `t("xrpcode.cupHome")` ("Cornell Cup Robotics home page"), drawing the club's single-color logo (paths from `https://cornellcuprobotics.com/logo.svg`, `viewBox="0 0 512 515"`, 18 px) as inline SVG with `fill="currentColor"`, colored `text-black dark:text-white` (black in light mode, white in dark mode). Shown in `SiteHeader` and `TopBar` right before the theme toggle.
-- `SiteHeader` (exported from `web/src/site/SiteHeader.tsx`, also used by the Download page): brand mark `<img src="/icon.svg">` (28 px) + "XRPCode" wordmark followed by a smaller muted byline `t("xrpcode.byline")` ("by Cornell Cup Robotics" / "por Cornell Cup Robotics"; `text-xs font-medium text-muted`, baseline-aligned, hidden below 640 px), all one link to `/` (issue #79); right side: **Agent sidebar** toggle (`Sparkles` icon, `aria-label="Agent sidebar"`, `aria-pressed` = open) when the `agentSidebar: {open: boolean; toggle(): void}` prop is given (the shell passes it in app mode on laptops, except on the Agent tab); **XRPVibe** link to `/download` (`Download` icon + "XRPVibe", label hidden below 640 px; title "Download the xrpVibe app"; issue #81, #123) shown only when `useConnection().mode !== "app" && env.appSupported && !isPhone()`, **Docs** link to `/docs`, theme toggle.
+- `SiteHeader` (exported from `web/src/site/SiteHeader.tsx`, also used by the Download page): brand mark `<img src="/icon.svg">` (28 px) + "XRPCode" wordmark followed by a smaller muted byline `t("xrpcode.byline")` ("by Cornell Cup Robotics" / "por Cornell Cup Robotics"; `text-xs font-medium text-muted`, baseline-aligned, hidden below 640 px), all one link to `/` (issue #79); right side: **Agent sidebar** toggle (`Sparkles` icon, `aria-label="Agent sidebar"`, `aria-pressed` = open) when the `agentSidebar: {open: boolean; toggle(): void}` prop is given (the shell passes it in app mode on laptops, except on the Agent tab); **XRPVibe** link to `/download` (`Download` icon + "XRPVibe", label hidden below 640 px; title "Download the XRPVibe app"; issue #81, #123, #138) shown only when `useConnection().mode !== "app" && env.appSupported && !isPhone()`, **Docs** link to `/docs`, theme toggle.
 
 ### web/src/app/routes/download.tsx - Download page
 
 - Own page at `/download` (static route), with `SiteHeader`. Content in a centered card:
-  - The brand icon (64 px), title "xrpVibe", text "The xrpVibe desktop app connects XRPCode to your robots over USB, Bluetooth and Wi-Fi, runs your coding agent and keeps your project folder in sync."
+  - The brand icon (64 px), title "XRPVibe", text "The XRPVibe desktop app connects XRPCode to your robots over USB, Bluetooth and Wi-Fi, runs your coding agent and keeps your project folder in sync."
   - Buttons **Download for Windows** (`/download/windows`) and **Download for macOS** (`/download/macos`); the one matching `useConnection().env.os` is `btn-primary`, the other `btn-secondary` (Windows first when the OS is neither). Below: "All releases" link to `https://github.com/lllx125/XRPCode/releases`.
-  - In app mode: a line "xrpVibe v{version} is running." (`useConnection().app?.version`) above the buttons.
-  - On a phone (`env.mobile || isPhone()`): a note "xrpVibe runs on Windows and macOS laptops. On this phone you can still drive and run programs on your robot from the website." above the buttons.
+  - In app mode: a line "XRPVibe v{version} is running." (`useConnection().app?.version`) above the buttons.
+  - On a phone (`env.mobile || isPhone()`): a note "XRPVibe runs on Windows and macOS laptops. On this phone you can still drive and run programs on your robot from the website." above the buttons.
 
 ### web/src/site/RobotContext.tsx
 
@@ -176,7 +176,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 ### Subpage route modules
 
 - Each default-exports a one-line component, e.g. `code.tsx`: `export default function Code() { return <CodingPanel robot={useCurrentRobot()} /> }`. Heavy modules are code-split by route (React Router lazy-loads each route module), so Monaco only loads on `/code` and three.js only on `/twin`.
-- `agent.tsx`: in app mode `<AgentChat>`. Otherwise: on a phone (`env.mobile || isPhone()`) a card "The agent works on a laptop. Open XRPCode on a laptop with the xrpVibe app to chat with your coding agent." (phones only drive and run programs); else `<Navigate to="/download" replace />`.
+- `agent.tsx`: in app mode `<AgentChat>`. Otherwise: on a phone (`env.mobile || isPhone()`) a card "The agent works on a laptop. Open XRPCode on a laptop with the XRPVibe app to chat with your coding agent." (phones only drive and run programs); else `<Navigate to="/download" replace />`.
 - `connection.tsx`: `<ConnectionTab robotId>` when `robotId` is known, else `<ConnectPrompt slug>`.
 - Unknown subpages (`/robot/:slug/foo`) → `not-found.tsx`.
 
