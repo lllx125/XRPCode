@@ -10,7 +10,7 @@ import { PHONE_QUERY } from "@/site/routes";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { useControl } from "./ControlBridge";
 import { DEFAULT_LAYOUT } from "./default-layout";
-import { canFullScreen, enterControlMode, exitControlMode } from "./device";
+import { enterControlMode, exitControlMode } from "./device";
 import { namedVar } from "./inputs";
 import { buildKeyMap, describeKeys } from "./keyboard";
 import { layoutNamedInputs, sliderRest, type PanelLayout } from "./layout";
@@ -205,7 +205,6 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
   const connected = !!session;
   const busy = !!session?.running; // robot commands are refused while a program runs
   const phone = useMediaQuery(PHONE_QUERY);
-  const allowFullScreen = canFullScreen();
   const keyMap = buildKeyMap(layout?.keys);
 
   // Named inputs the shown layout uses that the running program has not declared.
@@ -262,12 +261,10 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
           </span>
         )}
         <div className="ml-auto flex items-center gap-2 relative">
-          {allowFullScreen && (
-            <button type="button" aria-label={t("xrpcode.control.fullScreen", "Full screen")} title={t("xrpcode.control.fullScreen", "Full screen")} className="btn btn-primary btn-sm" onClick={enterFullScreen}>
-              <Maximize size={14} />
-              <span className="hidden sm:inline">{t("xrpcode.control.fullScreen", "Full screen")}</span>
-            </button>
-          )}
+          <button type="button" aria-label={t("xrpcode.control.fullScreen", "Full screen")} title={t("xrpcode.control.fullScreen", "Full screen")} className="btn btn-primary btn-sm" onClick={enterFullScreen}>
+            <Maximize size={14} />
+            <span className="hidden sm:inline">{t("xrpcode.control.fullScreen", "Full screen")}</span>
+          </button>
           {!phone && (
             <button type="button" aria-label={t("xrpcode.control.keyboard", "Keyboard")} aria-pressed={legend} className="icon-btn border border-line bg-surface" onClick={() => setLegend((v) => !v)}>
               <Keyboard size={16} />
@@ -300,7 +297,7 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
       {!connected && <p className="px-3 py-1 text-sm text-muted">{t("xrpcode.control.connectToControl", "Connect to control the robot")}</p>}
       </>)}
 
-      {view.kind === "layout" && <PanelCanvas layout={view.layout} state={state} values={values} disabled={!connected} onFullScreen={!fullScreen && allowFullScreen ? enterFullScreen : undefined} />}
+      {view.kind === "layout" && <PanelCanvas layout={view.layout} state={state} values={values} disabled={!connected} onFullScreen={fullScreen ? undefined : enterFullScreen} />}
       {view.kind === "empty" && (
         <div className="flex-1 flex items-center justify-center p-4 text-center text-muted">
           <p>{view.message}</p>
