@@ -63,7 +63,7 @@ describe("TopBar", () => {
   it("hides the Download link on mobile phones (#123)", async () => {
     mockWidth(true);
     renderBar(robot(false));
-    await screen.findByRole("link", { name: "Robot" });
+    await screen.findByTestId("status-chip");
     expect(screen.queryByRole("link", { name: "XRPVibe" })).toBeNull();
   });
 
@@ -84,10 +84,14 @@ describe("TopBar", () => {
     expect(stop).toHaveBeenCalled();
   });
 
-  it("uses the bottom tab bar at 375 px width", async () => {
+  it("renders no bottom tab bar or subpage tabs at 375 px width (#135)", async () => {
     mockWidth(true);
     renderBar(robot(false));
-    expect(await screen.findByTestId("bottom-bar")).toBeInTheDocument();
+    await screen.findByTestId("status-chip");
+    expect(screen.queryByTestId("bottom-bar")).toBeNull();
+    for (const name of ["Code", "Control", "Robot", "Agent", "Connection"]) {
+      expect(screen.queryByRole("link", { name })).toBeNull();
+    }
   });
 
   it("shows the lock on Agent in browser mode only", async () => {

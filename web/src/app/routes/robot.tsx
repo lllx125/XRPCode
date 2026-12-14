@@ -129,9 +129,8 @@ export default function RobotShell() {
                 </>
               )}
               <UpdatePrompt />
-              {/* pb-16 on phones keeps content clear of the fixed bottom tab bar. */}
               <div className="flex min-h-0 flex-1">
-                <div data-testid="subpage" className={"min-h-0 min-w-0 flex-1 overflow-auto " + (phone && !immersive ? "pb-16" : "")}>
+                <div data-testid="subpage" className="min-h-0 min-w-0 flex-1 overflow-auto">
                   <Outlet />
                 </div>
                 {agentSidebar?.open && (

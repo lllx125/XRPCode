@@ -101,85 +101,78 @@ export function TopBar({
   );
 
   return (
-    <>
-      <header className="app-header flex h-14 items-center justify-between gap-3 px-3 sm:px-4">
-        <div className="flex min-w-0 items-center gap-3">
-          {homeHref ? (
-            <a href={homeHref} className="flex shrink-0 items-baseline gap-1.5 text-lg" title={t("xrpcode.topbar.home")}>
-              {logoContent}
-            </a>
-          ) : (
-            <Link to="/" className="flex shrink-0 items-baseline gap-1.5 text-lg" title={t("xrpcode.topbar.home")}>
-              {logoContent}
-            </Link>
-          )}
-          <span aria-hidden className="hidden h-5 w-px shrink-0 bg-line sm:block" />
-          <span className="min-w-12 truncate text-sm font-semibold">
-            {name}
-            {summary?.shortId && <span className="ml-1.5 font-mono text-xs font-normal text-muted">{summary.shortId}</span>}
+    <header className="app-header flex h-14 items-center justify-between gap-3 px-3 sm:px-4">
+      <div className="flex min-w-0 items-center gap-3">
+        {homeHref ? (
+          <a href={homeHref} className="flex shrink-0 items-baseline gap-1.5 text-lg" title={t("xrpcode.topbar.home")}>
+            {logoContent}
+          </a>
+        ) : (
+          <Link to="/" className="flex shrink-0 items-baseline gap-1.5 text-lg" title={t("xrpcode.topbar.home")}>
+            {logoContent}
+          </Link>
+        )}
+        <span aria-hidden className="hidden h-5 w-px shrink-0 bg-line sm:block" />
+        <span className="min-w-12 truncate text-sm font-semibold">
+          {name}
+          {summary?.shortId && <span className="ml-1.5 font-mono text-xs font-normal text-muted">{summary.shortId}</span>}
+        </span>
+        <span className={"chip " + (STATE_CHIP[state] ?? "")} data-testid="status-chip">
+          <span aria-hidden className={"dot " + (STATE_DOT[state] ?? "")} />
+          {transport && <span>{t(`xrpcode.transport.${transport}`)}</span>}
+          <span>{t(`xrpcode.state.${state}`)}</span>
+        </span>
+      </div>
+      {!narrow && <nav className="flex items-center gap-1 rounded-xl border border-line bg-surface-2/60 p-1">{links}</nav>}
+      <div className="flex items-center gap-1">
+        {control.listening && (
+          <span
+            className="icon-btn text-brand hover:text-brand"
+            data-testid="gamepad-indicator"
+            title={control.gamepadName ? t("xrpcode.topbar.gamepad", { name: control.gamepadName }) : t("xrpcode.topbar.keyboard")}
+          >
+            <Gamepad2 size={18} />
           </span>
-          <span className={"chip " + (STATE_CHIP[state] ?? "")} data-testid="status-chip">
-            <span aria-hidden className={"dot " + (STATE_DOT[state] ?? "")} />
-            {transport && <span>{t(`xrpcode.transport.${transport}`)}</span>}
-            <span>{t(`xrpcode.state.${state}`)}</span>
-          </span>
-        </div>
-        {!narrow && <nav className="flex items-center gap-1 rounded-xl border border-line bg-surface-2/60 p-1">{links}</nav>}
-        <div className="flex items-center gap-1">
-          {control.listening && (
-            <span
-              className="icon-btn text-brand hover:text-brand"
-              data-testid="gamepad-indicator"
-              title={control.gamepadName ? t("xrpcode.topbar.gamepad", { name: control.gamepadName }) : t("xrpcode.topbar.keyboard")}
-            >
-              <Gamepad2 size={18} />
-            </span>
-          )}
-          {running && (
-            <button
-              className="btn btn-danger btn-sm mr-1"
-              // Always reachable, whatever subpage is open.
-              onClick={() => void robot.session?.stop()}
-            >
-              <Square size={14} />
-              {t("xrpcode.topbar.stop")}
-            </button>
-          )}
-          {agentSidebar && (
-            <button
-              type="button"
-              className={"icon-btn " + (agentSidebar.open ? "text-brand" : "")}
-              aria-label="Agent sidebar"
-              aria-pressed={agentSidebar.open}
-              title={agentSidebar.open ? "Hide the agent" : "Show the agent"}
-              onClick={agentSidebar.toggle}
-            >
-              <Sparkles size={18} />
-            </button>
-          )}
-          {canShowDownload && (
-            <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the XRPVibe app")}>
-              <Download size={16} aria-hidden />
-              {!narrow && <span>{t("xrpcode.download.link", "XRPVibe")}</span>}
-            </Link>
-          )}
-          {homeHref ? (
-            <a href={new URL("docs", homeHref).href} className="icon-btn" aria-label={t("xrpcode.home.docs", "Docs")} title={t("xrpcode.home.docs", "Docs")}>
-              <BookOpen size={18} aria-hidden />
-            </a>
-          ) : (
-            <Link to="/docs" className="icon-btn" aria-label={t("xrpcode.home.docs", "Docs")} title={t("xrpcode.home.docs", "Docs")}>
-              <BookOpen size={18} aria-hidden />
-            </Link>
-          )}
-          <ThemeToggle />
-        </div>
-      </header>
-      {narrow && (
-        <nav data-testid="bottom-bar" className="fixed inset-x-0 bottom-0 z-30 flex justify-around gap-1 border-t border-line bg-surface/85 px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] backdrop-blur-xl">
-          {links}
-        </nav>
-      )}
-    </>
+        )}
+        {running && (
+          <button
+            className="btn btn-danger btn-sm mr-1"
+            // Always reachable, whatever subpage is open.
+            onClick={() => void robot.session?.stop()}
+          >
+            <Square size={14} />
+            {t("xrpcode.topbar.stop")}
+          </button>
+        )}
+        {agentSidebar && (
+          <button
+            type="button"
+            className={"icon-btn " + (agentSidebar.open ? "text-brand" : "")}
+            aria-label="Agent sidebar"
+            aria-pressed={agentSidebar.open}
+            title={agentSidebar.open ? "Hide the agent" : "Show the agent"}
+            onClick={agentSidebar.toggle}
+          >
+            <Sparkles size={18} />
+          </button>
+        )}
+        {canShowDownload && (
+          <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the XRPVibe app")}>
+            <Download size={16} aria-hidden />
+            {!narrow && <span>{t("xrpcode.download.link", "XRPVibe")}</span>}
+          </Link>
+        )}
+        {homeHref ? (
+          <a href={new URL("docs", homeHref).href} className="icon-btn" aria-label={t("xrpcode.home.docs", "Docs")} title={t("xrpcode.home.docs", "Docs")}>
+            <BookOpen size={18} aria-hidden />
+          </a>
+        ) : (
+          <Link to="/docs" className="icon-btn" aria-label={t("xrpcode.home.docs", "Docs")} title={t("xrpcode.home.docs", "Docs")}>
+            <BookOpen size={18} aria-hidden />
+          </Link>
+        )}
+        <ThemeToggle />
+      </div>
+    </header>
   );
 }

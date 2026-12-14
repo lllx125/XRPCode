@@ -39,7 +39,7 @@ function setPhone(phone: boolean) {
 }
 
 describe("robot-page bundle", () => {
-  it("phone: shows Control first, the Connection tab at #/connection, and no Code/Twin/Agent links", async () => {
+  it("phone: renders Control only with no bottom tab bar or Connection/Code/Twin/Agent links (#135)", async () => {
     setPhone(true);
     window.location.hash = "";
     const { unmount } = render(<RobotPageApp />);
@@ -48,14 +48,16 @@ describe("robot-page bundle", () => {
       "href",
       "https://xrpcode.cornellcuprobotics.com/",
     );
-    expect(screen.getByRole("link", { name: "Control" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Connection" })).toBeInTheDocument();
-    for (const name of ["Code", "Robot", "Agent"]) expect(screen.queryByRole("link", { name })).toBeNull();
+    expect(screen.queryByTestId("bottom-bar")).toBeNull();
+    for (const name of ["Code", "Control", "Robot", "Agent", "Connection"]) {
+      expect(screen.queryByRole("link", { name })).toBeNull();
+    }
     unmount();
 
     window.location.hash = "#/connection";
     render(<RobotPageApp />);
-    expect(await screen.findByText("CONNECTION-TAB id1")).toBeInTheDocument();
+    expect(await screen.findByText("CONTROL-PANEL")).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/control");
   });
 
   it("laptop: all 5 SUBPAGES links in order, #/code default, #/twin and #/agent available (#87)", async () => {

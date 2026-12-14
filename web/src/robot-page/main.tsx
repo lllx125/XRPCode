@@ -70,7 +70,7 @@ function RobotPageLayout() {
     [slug, robot, first, session, state],
   );
   const subpageIds = useMemo(
-    () => SUBPAGES.filter((s) => hasFullTabs || s.id === "control" || s.id === "connection").map((s) => s.id),
+    () => SUBPAGES.filter((s) => hasFullTabs || s.id === "control").map((s) => s.id),
     [hasFullTabs],
   );
 
@@ -81,7 +81,7 @@ function RobotPageLayout() {
         <div className="flex h-dvh flex-col">
           <TopBar robot={current} subpageIds={subpageIds} basePath="" showDownload={false} homeHref={MAIN_SITE_HOME} />
           <UpdatePrompt />
-          <div className="min-h-0 flex-1 overflow-auto pb-16 sm:pb-0">
+          <div className="min-h-0 flex-1 overflow-auto">
             <Outlet />
           </div>
         </div>
@@ -150,9 +150,9 @@ export function createRobotPageRouter(hasFullTabs: boolean) {
           ? [
               { path: "twin", element: <TwinRoute /> },
               { path: "agent", element: <AgentRoute /> },
+              { path: "connection", element: <ConnectionRoute /> },
             ]
           : []),
-        { path: "connection", element: <ConnectionRoute /> },
         { path: "*", element: <Navigate to={defaultRoute} replace /> },
       ],
     },
