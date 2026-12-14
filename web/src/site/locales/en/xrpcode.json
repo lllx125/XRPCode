@@ -32,6 +32,8 @@
     },
     "robot": {
       "notConnected": "Not connected",
+      "connectingTitle": "Connecting to robot",
+      "connectingFailedTitle": "Couldn't connect",
       "connect": "Connect",
       "expand": "Show options",
       "collapse": "Hide options",

@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { useSyncExternalStore } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@xrpcode/core", async () => (await import("./mock-modules")).core);
@@ -102,5 +103,27 @@ describe("robot-page bundle", () => {
     expect(postMessage).toHaveBeenCalledTimes(1);
     expect(postMessage).toHaveBeenCalledWith({ type: "xrp-robot-page-loaded", id: "id1", name: "alice" }, "*");
     Object.defineProperty(window, "opener", { value: null, configurable: true });
+  });
+
+  it("shows a connecting modal while connecting over Wi-Fi and closes it once connected (#140)", async () => {
+    const offline = { ...robot, connection: null };
+    const connect = vi.fn(() => new Promise(() => undefined));
+    let current = { robots: [offline], robot: offline, session: null as any, state: "connecting" };
+    const listeners = new Set<() => void>();
+    useConnection.mockReturnValue({ mode: "robotPage", robots: [offline], connect } as any);
+    useRobot.mockImplementation(() =>
+      useSyncExternalStore((cb) => (listeners.add(cb), () => listeners.delete(cb)), () => current),
+    );
+    window.location.hash = "";
+    render(<RobotPageApp />);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Connecting to alice…");
+    expect(connect).toHaveBeenCalledWith(offline);
+
+    await act(async () => {
+      current = { robots: [robot], robot, session: {} as any, state: "connected" };
+      listeners.forEach((l) => l());
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
