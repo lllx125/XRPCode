@@ -48,7 +48,7 @@ export function TopBar({
   subpageIds?: SubpageId[];
   /** URL prefix of the links (default `/<slug>`; the robot page uses hash routes with "" ). */
   basePath?: string;
-  /** Show the Download link (default: outside app mode and not on phones; the robot page passes false). */
+  /** Show the Download link (default: outside app mode and not on phones). */
   showDownload?: boolean;
   /** Absolute home URL when hosted off-origin (e.g. the robot-served Wi-Fi page). */
   homeHref?: string;
@@ -157,10 +157,17 @@ export function TopBar({
           </button>
         )}
         {canShowDownload && (
-          <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the XRPVibe app")}>
-            <Download size={16} aria-hidden />
-            {!narrow && <span>{t("xrpcode.download.link", "XRPVibe")}</span>}
-          </Link>
+          homeHref ? (
+            <a href={new URL("download", homeHref).href} className="nav-link" title={t("xrpcode.download.title", "Download the XRPVibe app")}>
+              <Download size={16} aria-hidden />
+              {!narrow && <span>{t("xrpcode.download.link", "XRPVibe")}</span>}
+            </a>
+          ) : (
+            <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the XRPVibe app")}>
+              <Download size={16} aria-hidden />
+              {!narrow && <span>{t("xrpcode.download.link", "XRPVibe")}</span>}
+            </Link>
+          )
         )}
         {homeHref ? (
           <a href={new URL("docs", homeHref).href} className="icon-btn" aria-label={t("xrpcode.home.docs", "Docs")} title={t("xrpcode.home.docs", "Docs")}>

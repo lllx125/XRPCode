@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { createRoutesStub } from "react-router";
+import { createRoutesStub, MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@xrpcode/core", async () => (await import("./mock-modules")).core);
@@ -55,6 +55,18 @@ describe("TopBar", () => {
     const { unmount } = renderBar(robot(false));
     expect(await screen.findByRole("link", { name: "XRPVibe" })).toHaveAttribute("href", "/download");
     unmount();
+    const r2 = render(
+      <MemoryRouter initialEntries={["/control"]}>
+        <ThemeProvider>
+          <TopBar robot={robot(false)} basePath="" homeHref="https://xrpcode.cornellcuprobotics.com/" />
+        </ThemeProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("link", { name: "XRPVibe" })).toHaveAttribute(
+      "href",
+      "https://xrpcode.cornellcuprobotics.com/download",
+    );
+    r2.unmount();
     renderBar(robot(false), "/robot/alice-0c85e/twin", true);
     await screen.findByRole("link", { name: "Robot" });
     expect(screen.queryByRole("link", { name: "XRPVibe" })).toBeNull();

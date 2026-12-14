@@ -72,6 +72,10 @@ describe("robot-page bundle", () => {
     expect(names.indexOf("Robot")).toBeLessThan(names.indexOf("Agent"));
     expect(names.indexOf("Agent")).toBeLessThan(names.indexOf("Connection"));
     expect(screen.getByRole("link", { name: /XRPCode/ })).toHaveAttribute("href", "https://xrpcode.cornellcuprobotics.com/");
+    expect(screen.getByRole("link", { name: "XRPVibe" })).toHaveAttribute(
+      "href",
+      "https://xrpcode.cornellcuprobotics.com/download",
+    );
     expect(setAssetOrigin).toHaveBeenCalledWith(new URL(import.meta.url).origin);
     unmount();
 
