@@ -212,6 +212,7 @@ describe("ControlPanel full screen", () => {
   it("offers Full screen instead of the grid when the canvas is too small", async () => {
     const RO = globalThis.ResizeObserver;
     const rect = HTMLElement.prototype.getBoundingClientRect;
+    (HTMLElement.prototype as any).requestFullscreen = vi.fn(async () => {});
     // A 600 x 150 px area: 12 x 6 grid -> 25 px cells, under the 44 px minimum.
     (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
     HTMLElement.prototype.getBoundingClientRect = () => ({ width: 600, height: 150, top: 0, left: 0, right: 600, bottom: 150, x: 0, y: 0, toJSON() {} }) as DOMRect;
@@ -224,6 +225,22 @@ describe("ControlPanel full screen", () => {
       fireEvent.click(buttons[buttons.length - 1]); // the canvas one (the header one comes first)
       expect(screen.getByRole("button", { name: "Exit full screen" })).toBeInTheDocument();
       expect(screen.getByText("Enlarge the window or rotate your phone")).toBeInTheDocument();
+    } finally {
+      delete (HTMLElement.prototype as any).requestFullscreen;
+      (globalThis as any).ResizeObserver = RO;
+      HTMLElement.prototype.getBoundingClientRect = rect;
+    }
+  });
+
+  it("hides Full screen when the browser does not support Element Fullscreen (iPhone Safari, #127)", async () => {
+    const RO = globalThis.ResizeObserver;
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    (globalThis as any).ResizeObserver = class { observe() {} disconnect() {} };
+    HTMLElement.prototype.getBoundingClientRect = () => ({ width: 600, height: 150, top: 0, left: 0, right: 600, bottom: 150, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    try {
+      renderPanel(session());
+      expect(await screen.findByText("Enlarge the window or rotate your phone")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Full screen/ })).toBeNull();
     } finally {
       (globalThis as any).ResizeObserver = RO;
       HTMLElement.prototype.getBoundingClientRect = rect;
