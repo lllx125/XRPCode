@@ -1,10 +1,10 @@
 // Virtual joystick: value = offset / radius per axis, clamped to the unit circle; release -> 0, 0.
 import { useRef, useState } from "react";
-import type { InputState } from "../input-state";
-import { inputIndex, type InputName } from "../inputs";
+import { setTouch, type InputState } from "../input-state";
+import type { InputRef } from "../inputs";
 import { SquareBox } from "./SquareBox";
 
-export function Joystick({ state, axes, label, disabled }: { state: InputState; axes: [InputName, InputName]; label?: string; disabled?: boolean }) {
+export function Joystick({ state, axes, label, disabled }: { state: InputState; axes: [InputRef, InputRef]; label?: string; disabled?: boolean }) {
   const el = useRef<HTMLDivElement>(null);
   const pointer = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 }); // unit circle coordinates
@@ -21,8 +21,8 @@ export function Joystick({ state, axes, label, disabled }: { state: InputState; 
       y /= len;
     }
     setKnob({ x, y });
-    state.set("touch", inputIndex(axes[0]), x);
-    state.set("touch", inputIndex(axes[1]), y); // screen direction: down = +1
+    setTouch(state, axes[0], x);
+    setTouch(state, axes[1], y); // screen direction: down = +1
   };
   const down = (e: React.PointerEvent) => {
     if (disabled || pointer.current !== null) return;
@@ -34,8 +34,8 @@ export function Joystick({ state, axes, label, disabled }: { state: InputState; 
     if (pointer.current !== e.pointerId) return;
     pointer.current = null;
     setKnob({ x: 0, y: 0 });
-    state.set("touch", inputIndex(axes[0]), 0);
-    state.set("touch", inputIndex(axes[1]), 0);
+    setTouch(state, axes[0], 0);
+    setTouch(state, axes[1], 0);
   };
 
   return (

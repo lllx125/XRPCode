@@ -75,3 +75,44 @@ describe("DEFAULT_LAYOUT", () => {
     expect([...layoutInputs(DEFAULT_LAYOUT)].sort()).toEqual([...INPUTS].sort());
   });
 });
+
+// Named inputs, slider range, button icon and the gamepad map (issue #97).
+import { layoutNamedInputs } from "../../../web/src/control/layout";
+
+describe("named inputs (issue #97)", () => {
+  const named = {
+    version: 1,
+    widgets: [
+      { type: "button", x: 0, y: 0, w: 2, h: 1, input: "$lights", icon: "lightbulb", mode: "toggle" },
+      { type: "slider", x: 2, y: 0, w: 4, h: 1, input: "$arm", range: [0, 180] },
+    ],
+    keys: { KeyL: "$lights" },
+    gamepad: { "buttons[4]": "$lights", "axes[2]": "$arm" },
+  };
+
+  it("accepts named inputs, range, icon and gamepad; layoutNamedInputs collects them all", () => {
+    const r = parse(named);
+    expect("layout" in r).toBe(true);
+    if ("layout" in r) expect([...layoutNamedInputs(r.layout)].sort()).toEqual(["$arm", "$lights"]);
+  });
+
+  it("rejects a malformed name with the widget index", () => {
+    expect(withWidget({ type: "button", x: 0, y: 0, w: 1, h: 1, input: "$1bad" })).toEqual({ error: expect.stringMatching(/widgets\[0\]/) });
+  });
+
+  it("rejects range on a standard axis and an empty range", () => {
+    expect(withWidget({ type: "slider", x: 0, y: 0, w: 1, h: 1, input: "Y2", range: [0, 1] })).toHaveProperty("error");
+    expect(withWidget({ type: "slider", x: 0, y: 0, w: 1, h: 1, input: "$a", range: [1, 1] })).toHaveProperty("error");
+  });
+
+  it("rejects bad gamepad keys", () => {
+    const base = { version: 1, widgets: [{ type: "label", x: 0, y: 0, w: 1, h: 1, text: "x" }] };
+    expect(parse({ ...base, gamepad: { "buttons[17]": "$a" } })).toHaveProperty("error");
+    expect(parse({ ...base, gamepad: { "axes[4]": "$a" } })).toHaveProperty("error");
+  });
+
+  it("warns about an unknown icon and ignores it", () => {
+    const r = withWidget({ type: "button", x: 0, y: 0, w: 1, h: 1, input: "BUTTON_A", icon: "nope" });
+    expect("layout" in r && r.warnings.length).toBeGreaterThan(0);
+  });
+});

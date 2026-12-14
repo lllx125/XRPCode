@@ -40,3 +40,29 @@ describe("inputs", () => {
     expect(-sent).toBe(1); // what the official Gamepad.get_value(Y1) returns on the robot
   });
 });
+
+import { buildNamedUpdate, isNamedInput, isValidNamedInput, namedVar, toXppValue } from "../../../web/src/control/inputs";
+
+describe("named inputs (issue #97)", () => {
+  it("validates names", () => {
+    expect(isValidNamedInput("$lights")).toBe(true);
+    expect(isValidNamedInput("$1bad")).toBe(false);
+    expect(isValidNamedInput("lights")).toBe(false);
+    expect(isNamedInput("$x")).toBe(true);
+    expect(namedVar("$lights")).toBe("lights");
+  });
+
+  it("converts values to the declared variable type", () => {
+    expect(toXppValue(3, 0.7)).toBe(true);
+    expect(toXppValue(1, 2.6)).toBe(3);
+    expect(toXppValue(2, 0.25)).toBe(0.25);
+  });
+
+  it("buildNamedUpdate sends changed named values with a def and skips names without one", () => {
+    const defs = new Map([["lights", { id: 38, varType: 3 as const }]]);
+    const cur = new Map([["lights", 1], ["ghost", 1]]);
+    const first = buildNamedUpdate(cur, new Map(), defs);
+    expect(first).toEqual([{ id: 38, type: 3, value: true }]);
+    expect(buildNamedUpdate(cur, new Map([["lights", 1]]), defs)).toEqual([]);
+  });
+});

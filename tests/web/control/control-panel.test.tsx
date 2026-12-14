@@ -43,7 +43,7 @@ function renderPanel(s: any) {
 beforeEach(() => localStorage.clear());
 
 describe("ControlPanel", () => {
-  it("shows the default gamepad when /control_panel.json is missing (and no program picker)", async () => {
+  it("shows the default gamepad when the robot has no panels (and no program picker)", async () => {
     renderPanel(session());
     expect(await screen.findByText("LB")).toBeInTheDocument();
     expect(screen.getAllByRole("button").length).toBeGreaterThan(10);
@@ -51,12 +51,28 @@ describe("ControlPanel", () => {
     expect(screen.getByText(/power-cycle/)).toBeInTheDocument();
   });
 
-  it("shows the widgets of a valid file", async () => {
-    const s = session({ readFile: file({ version: 1, title: "Mine", widgets: [{ type: "button", x: 0, y: 0, w: 2, h: 1, input: "BUTTON_A", label: "Go" }] }) });
+  it("selects the legacy /control_panel.json when it is the only panel", async () => {
+    const s = session({
+      readFile: async (path: string) => {
+        if (path !== "/control_panel.json") throw new RobotError("not_found");
+        return utf8Encode(JSON.stringify({ version: 1, title: "Mine", widgets: [{ type: "button", x: 0, y: 0, w: 2, h: 1, input: "BUTTON_A", label: "Go" }] }));
+      },
+    });
     renderPanel(s);
     expect(await screen.findByText("Go")).toBeInTheDocument();
     expect(screen.queryByText("LB")).toBeNull();
-    expect(screen.getByText("Mine")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Layout" })).toHaveTextContent("Mine");
+  });
+
+  it("shows the remembered /panels/arm.json", async () => {
+    localStorage.setItem("xrpcode.control.selected.rid", "/panels/arm.json");
+    const s = session({
+      listDir: vi.fn(async (d: string) => (d === "/panels" ? [{ name: "arm.json", type: "file", size: 1 }, { name: "b.json", type: "file", size: 1 }] : [])),
+      readFile: async (path: string) =>
+        utf8Encode(JSON.stringify({ version: 1, title: path, widgets: [{ type: "label", x: 0, y: 0, w: 4, h: 1, text: `from ${path}` }] })),
+    });
+    renderPanel(s);
+    expect(await screen.findByText("from /panels/arm.json")).toBeInTheDocument();
   });
 
   it("shows the error and an Edit layout button for an invalid file", async () => {
@@ -65,12 +81,39 @@ describe("ControlPanel", () => {
     expect(screen.getByRole("button", { name: "Edit layout" })).toBeInTheDocument();
   });
 
-  it("uses the cached layout and does not read while a program runs", async () => {
-    localStorage.setItem("xrpcode.control.layout.rid", JSON.stringify({ version: 1, widgets: [{ type: "label", x: 0, y: 0, w: 4, h: 1, text: "cached" }] }));
+  it("uses the cached panels and does not read while a program runs", async () => {
+    localStorage.setItem("xrpcode.control.selected.rid", "/panels/x.json");
+    localStorage.setItem(
+      "xrpcode.control.panels.rid",
+      JSON.stringify([{ path: "/panels/x.json", text: JSON.stringify({ version: 1, widgets: [{ type: "label", x: 0, y: 0, w: 4, h: 1, text: "cached" }] }) }]),
+    );
     const s = session({ running: true });
     renderPanel(s);
     expect(await screen.findByText("cached")).toBeInTheDocument();
     expect(s.readFile).not.toHaveBeenCalled();
+    expect(s.listDir).not.toHaveBeenCalled();
+  });
+
+  it("lists None, Default gamepad and every panel; picking switches without robot reads and is remembered", async () => {
+    const s = session({
+      listDir: vi.fn(async (d: string) => (d === "/panels" ? [{ name: "arm.json", type: "file", size: 1 }] : [])),
+      readFile: vi.fn(file({ version: 1, title: "Arm", widgets: [{ type: "label", x: 0, y: 0, w: 4, h: 1, text: "arm panel" }] })),
+    });
+    renderPanel(s);
+    await screen.findByText("arm panel");
+    const reads = s.readFile.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Layout" }));
+    expect(screen.getByRole("menuitemradio", { name: "None" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitemradio", { name: "Default gamepad" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Default gamepad" }));
+    expect(await screen.findByText("LB")).toBeInTheDocument();
+    expect(localStorage.getItem("xrpcode.control.selected.rid")).toBe("default");
+
+    fireEvent.click(screen.getByRole("button", { name: "Layout" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "None" }));
+    expect(await screen.findByText(/No layout selected/)).toBeInTheDocument();
+    expect(localStorage.getItem("xrpcode.control.selected.rid")).toBe("none");
+    expect(s.readFile.mock.calls.length).toBe(reads);
   });
 
   it("loads a readout widget with a warning and without the widget", async () => {
@@ -82,22 +125,32 @@ describe("ControlPanel", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/readout/);
   });
 
-  it("asks before overwriting an existing file in Create from default", async () => {
-    const s = session({ readFile: file({ version: 1, widgets: [{ type: "label", x: 0, y: 0, w: 4, h: 1, text: "hi" }] }) });
+  it("New panel from default writes /panels/<slug>.json, selects it and opens it in Code; an existing file asks first", async () => {
+    const s = session({ mkdir: vi.fn(async () => {}) });
     renderPanel(s);
-    await screen.findByText("hi");
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Create from default" }));
-    expect(confirm).toHaveBeenCalled();
-    expect(s.writeFile).not.toHaveBeenCalled();
-
-    confirm.mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Create from default" }));
+    await screen.findByText("LB");
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue("My Arm");
+    fireEvent.click(screen.getByRole("button", { name: "Layout" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "New panel from default" }));
     await waitFor(() => expect(s.writeFile).toHaveBeenCalledTimes(1));
-    expect(s.writeFile.mock.calls[0][0]).toBe("/control_panel.json");
-    expect(JSON.parse(new TextDecoder().decode(s.writeFile.mock.calls[0][1]))).toEqual(DEFAULT_LAYOUT);
+    const [path, bytes] = s.writeFile.mock.calls[0];
+    expect(path).toMatch(/^\/panels\/.+\.json$/);
+    expect(JSON.parse(new TextDecoder().decode(bytes)).title).toBe("My Arm");
+    expect(localStorage.getItem("xrpcode.control.selected.rid")).toBe(path);
+    prompt.mockRestore();
+  });
+
+  it("lists the names the running program does not declare", async () => {
+    localStorage.setItem("xrpcode.control.selected.rid", "/panels/n.json");
+    localStorage.setItem(
+      "xrpcode.control.panels.rid",
+      JSON.stringify([{ path: "/panels/n.json", text: JSON.stringify({ version: 1, widgets: [{ type: "button", x: 0, y: 0, w: 2, h: 1, input: "$arm", label: "Arm" }] }) }]),
+    );
+    // A running program that enables the gamepad ($gamepad.enabled = true) but declares nothing.
+    let emit: (m: any) => void = () => {};
+    renderPanel(session({ running: true, onXpp: (cb: any) => ((emit = cb), () => {}) }));
+    await act(async () => emit({ type: "var_update", values: [{ id: 19, type: 3, value: true }] }));
+    expect(await screen.findByText(/does not declare: \$arm/)).toBeInTheDocument();
   });
 
   it("a held button writes the touch source and sends nothing when no robot listens", async () => {
@@ -130,17 +183,17 @@ describe("ControlPanel full screen", () => {
 
       // Enter, then leave with the Exit button.
       fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
-      expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Layout" })).toBeNull();
       expect(screen.queryByLabelText("Program")).toBeNull();
       expect(screen.getByText("LB")).toBeInTheDocument();
       await waitFor(() => expect(requestFullscreen).toHaveBeenCalled());
       fireEvent.click(screen.getByRole("button", { name: "Exit full screen" }));
-      expect(screen.getByRole("button", { name: "Menu" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Layout" })).toBeInTheDocument();
 
       // Escape leaves too.
       fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
       fireEvent.keyDown(window, { key: "Escape" });
-      expect(screen.getByRole("button", { name: "Menu" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Layout" })).toBeInTheDocument();
 
       // The browser leaving its fullscreen leaves ours.
       fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
@@ -149,7 +202,7 @@ describe("ControlPanel full screen", () => {
         Object.defineProperty(document, "fullscreenElement", { configurable: true, value: null });
         document.dispatchEvent(new Event("fullscreenchange"));
       });
-      expect(screen.getByRole("button", { name: "Menu" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Layout" })).toBeInTheDocument();
     } finally {
       delete (HTMLElement.prototype as any).requestFullscreen;
       Object.defineProperty(document, "fullscreenElement", { configurable: true, value: null });

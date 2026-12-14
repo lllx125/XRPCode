@@ -51,3 +51,14 @@ describe("keyboard", () => {
     expect(s.values()[inputIndex("X2")]).toBe(0.5);
   });
 });
+
+describe("named key bindings (issue #97)", () => {
+  it("a key bound to $lights drives the named value while held", () => {
+    const s = setup({ KeyL: "$lights" });
+    s.defineNamed("lights", 0);
+    key("keydown", "KeyL");
+    expect(s.namedValues().get("lights")).toBe(1);
+    key("keyup", "KeyL");
+    expect(s.namedValues().get("lights")).toBe(0);
+  });
+});

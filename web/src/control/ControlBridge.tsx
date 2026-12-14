@@ -1,9 +1,9 @@
 // Keyboard and physical-gamepad driving on every robot subpage (XRPWeb parity), plus the
 // sender that talks XPP to the robot. One InputState/ControlSender per session.
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openUpdatePrompt } from "@/robot-setup/UpdatePrompt";
 import type { CurrentRobot } from "@/site/RobotContext";
-import { attachGamepads } from "./gamepad-api";
+import { attachGamepads, type GamepadHandle, type GamepadMap } from "./gamepad-api";
 import { InputState } from "./input-state";
 import { attachKeyboard, buildKeyMap } from "./keyboard";
 import type { KeyBinding } from "./layout";
@@ -16,10 +16,24 @@ export interface ControlValue {
   gamepadName: string | null;
   /** The Control Panel passes its layout's `keys` here (and clears them on unmount). */
   setLayoutKeys(keys: Record<string, KeyBinding> | undefined): void;
+  /** The layout's physical `gamepad` map (issue #97); cleared on unmount. */
+  setLayoutGamepad(map: GamepadMap): void;
+  /** The named inputs (variable names without `$`) the shown layout uses; lets the sender ask the robot for missing definitions. */
+  setWantedNames(names: Set<string>): void;
+  /** Names of the writable custom variables the running program declared (re-renders on change). */
+  definedNames: Set<string>;
 }
 
 // Outside a provider (e.g. isolated component tests) a harmless inert value is used.
-const FALLBACK: ControlValue = { state: new InputState(), listening: false, gamepadName: null, setLayoutKeys() {} };
+const FALLBACK: ControlValue = {
+  state: new InputState(),
+  listening: false,
+  gamepadName: null,
+  setLayoutKeys() {},
+  setLayoutGamepad() {},
+  setWantedNames() {},
+  definedNames: new Set(),
+};
 const ControlContext = createContext<ControlValue>(FALLBACK);
 
 export function useControl(): ControlValue {
@@ -35,6 +49,13 @@ export function ControlBridge({ robot, children }: { robot: CurrentRobot; childr
   const [layoutKeys, setLayoutKeys] = useState<Record<string, KeyBinding> | undefined>();
   const [listening, setListening] = useState(false);
   const [gamepadName, setGamepadName] = useState<string | null>(null);
+  const [definedNames, setDefinedNames] = useState<Set<string>>(() => new Set());
+  // The layout's gamepad map and wanted names are remembered here so they reach a gamepad
+  // handle / sender created later (or re-created for a new session).
+  const gamepadRef = useRef<GamepadHandle | null>(null);
+  const senderRef = useRef<ControlSender | null>(null);
+  const mapRef = useRef<GamepadMap>(undefined);
+  const wantedRef = useRef<Set<string>>(new Set());
 
   // A fresh InputState for every session, so no key stays "held" across robots.
   // `session` is the intended key here although the factory does not read it.
@@ -43,12 +64,18 @@ export function ControlBridge({ robot, children }: { robot: CurrentRobot; childr
 
   // Sender and physical gamepads live as long as the session.
   useEffect(() => {
-    const detachPads = attachGamepads(state, setGamepadName);
+    const pads = attachGamepads(state, setGamepadName);
+    pads.setMap(mapRef.current);
+    gamepadRef.current = pads;
     let sender: ControlSender | null = null;
     const offs: Array<() => void> = [];
     if (session) {
       sender = new ControlSender(session, state);
+      senderRef.current = sender;
+      sender.setWantedNames(wantedRef.current);
       setListening(sender.listening);
+      setDefinedNames(sender.definedNames());
+      offs.push(sender.onDefs(() => setDefinedNames(sender!.definedNames())));
       offs.push(sender.onListening(setListening));
       offs.push(
         sender.onOldLibrary(() => {
@@ -62,17 +89,29 @@ export function ControlBridge({ robot, children }: { robot: CurrentRobot; childr
     return () => {
       offs.forEach((f) => f());
       sender?.dispose();
-      detachPads();
+      pads.detach();
+      gamepadRef.current = null;
+      senderRef.current = null;
       setListening(false);
+      setDefinedNames(new Set());
     };
   }, [session, state, robotId]);
 
   // Keyboard: re-attached when the layout's key overrides change.
   useEffect(() => attachKeyboard(state, buildKeyMap(layoutKeys)), [state, layoutKeys]);
 
+  const setLayoutGamepad = useCallback((map: GamepadMap) => {
+    mapRef.current = map;
+    gamepadRef.current?.setMap(map);
+  }, []);
+  const setWantedNames = useCallback((names: Set<string>) => {
+    wantedRef.current = names;
+    senderRef.current?.setWantedNames(names);
+  }, []);
+
   const value = useMemo<ControlValue>(
-    () => ({ state, listening, gamepadName, setLayoutKeys }),
-    [state, listening, gamepadName],
+    () => ({ state, listening, gamepadName, setLayoutKeys, setLayoutGamepad, setWantedNames, definedNames }),
+    [state, listening, gamepadName, setLayoutGamepad, setWantedNames, definedNames],
   );
   return <ControlContext.Provider value={value}>{children}</ControlContext.Provider>;
 }

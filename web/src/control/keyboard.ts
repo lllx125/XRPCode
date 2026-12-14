@@ -1,10 +1,11 @@
 // Keyboard source: maps `KeyboardEvent.code` to inputs (the official IDE mapping plus layout overrides).
 import type { InputState } from "./input-state";
-import { inputIndex, type InputName } from "./inputs";
+import { inputIndex, isNamedInput, namedVar, type InputName, type InputRef } from "./inputs";
 import type { KeyBinding } from "./layout";
 
 export interface KeyBind {
-  input: InputName;
+  /** A standard input or a `$named` input (issue #97). */
+  input: InputRef;
   value: number;
 }
 export type KeyMap = Record<string, KeyBind>;
@@ -48,11 +49,25 @@ function isTypingTarget(t: EventTarget | null): boolean {
 export function attachKeyboard(state: InputState, keys: KeyMap): () => void {
   const held: string[] = []; // pressed codes, oldest first
 
-  /** Recomputes the `keys` source for one input from the held keys. */
-  const apply = (input: InputName) => {
+  /**
+   * Recomputes the `keys` source for one input from the held keys. A named input with no key
+   * held is released, so it falls back to its rest value.
+   */
+  const apply = (input: InputRef) => {
     let value = 0;
-    for (const code of held) if (keys[code]?.input === input) value = keys[code].value;
-    state.set("keys", inputIndex(input), value);
+    let anyHeld = false;
+    for (const code of held) {
+      if (keys[code]?.input === input) {
+        value = keys[code].value;
+        anyHeld = true;
+      }
+    }
+    if (isNamedInput(input)) {
+      if (anyHeld) state.setNamed("keys", namedVar(input), value);
+      else state.clearNamed("keys", namedVar(input));
+    } else {
+      state.set("keys", inputIndex(input), value);
+    }
   };
 
   const onDown = (e: KeyboardEvent) => {

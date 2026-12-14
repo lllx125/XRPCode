@@ -105,7 +105,7 @@ function renderWidget(w: Widget, state: InputState, values: number[], disabled?:
     case "button":
       return <Button state={state} values={values} widget={w} disabled={disabled} />;
     case "slider":
-      return <Slider state={state} input={w.input} label={w.label} orientation={w.orientation} spring={w.spring} aspect={w.w / w.h} disabled={disabled} />;
+      return <Slider state={state} input={w.input} label={w.label} range={w.range} orientation={w.orientation} spring={w.spring} aspect={w.w / w.h} disabled={disabled} />;
     case "dpad":
       return <Dpad state={state} inputs={w.inputs} values={values} disabled={disabled} />;
     case "abxy":

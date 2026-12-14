@@ -9,6 +9,7 @@ These docs collect everything you need while working with the robot.
 | Section | What you will find |
 |---|---|
 | [XRP Official Docs](xrp-official-docs/index.md) | A copy of Open-STEM's XRP User's Guide (building, driving, motors, sensors, the gamepad) and the XRPLib API reference. Start here if you are new to the XRP. |
+| [Control panels](control-panels.md) | Design your own gamepad layouts for the Control page: widgets, named inputs (`$lights`), keys and gamepad maps. |
 | [XRPCode Official Issues](xrpcode-official-issues/index.md) | Known problems in the official XRP software (Bluetooth, Wi-Fi, firmware) and how XRPCode works around them. |
 
 ## Official XRP resources

@@ -1,9 +1,10 @@
-// The gamepad shown when the robot has no `/control_panel.json` (see specs/control-panel.md).
+// The built-in "Default gamepad" entry of the layout dropdown (see specs/control-panel.md).
+// Written in the same JSON format as user panels so "New panel from default" can copy it.
 import type { PanelLayout } from "./layout";
 
 export const DEFAULT_LAYOUT: PanelLayout = {
   version: 1,
-  title: "Gamepad",
+  title: "Default gamepad",
   grid: [12, 6],
   widgets: [
     { type: "button", x: 0, y: 0, w: 2, h: 1, input: "BUMPER_L", label: "LB" },
@@ -18,23 +19,3 @@ export const DEFAULT_LAYOUT: PanelLayout = {
     { type: "abxy", x: 6, y: 2, w: 2, h: 3 },
   ],
 };
-
-/** `localStorage` key of the "no panel file" preference. */
-export const DEFAULT_PREF_KEY = "xrpcode.control.default";
-export type DefaultPref = "gamepad" | "none";
-
-export function readDefaultPref(): DefaultPref {
-  try {
-    return localStorage.getItem(DEFAULT_PREF_KEY) === "none" ? "none" : "gamepad";
-  } catch {
-    return "gamepad";
-  }
-}
-
-export function writeDefaultPref(pref: DefaultPref): void {
-  try {
-    localStorage.setItem(DEFAULT_PREF_KEY, pref);
-  } catch {
-    /* storage unavailable */
-  }
-}

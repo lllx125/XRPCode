@@ -35,3 +35,27 @@ describe("InputState", () => {
     expect(s.values()[4]).toBe(1);
   });
 });
+
+describe("named inputs (issue #97)", () => {
+  it("merges sources by the value furthest from rest and falls back to rest", () => {
+    const s = new InputState();
+    s.defineNamed("arm", 0);
+    s.setNamed("touch", "arm", 0.3);
+    s.setNamed("keys", "arm", -0.8);
+    expect(s.namedValues().get("arm")).toBe(-0.8);
+    s.reset("keys");
+    expect(s.namedValues().get("arm")).toBe(0.3);
+    s.resetAll();
+    expect(s.namedValues().get("arm")).toBe(0);
+  });
+
+  it("uses a custom rest value", () => {
+    const s = new InputState();
+    s.defineNamed("pan", 90);
+    expect(s.namedValues().get("pan")).toBe(90);
+    s.setNamed("touch", "pan", 120);
+    expect(s.namedValues().get("pan")).toBe(120);
+    s.clearNamed("touch", "pan");
+    expect(s.namedValues().get("pan")).toBe(90);
+  });
+});

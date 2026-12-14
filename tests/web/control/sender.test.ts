@@ -157,3 +157,48 @@ describe("ControlSender", () => {
     sender.dispose();
   });
 });
+
+describe("ControlSender named inputs (issue #97)", () => {
+  const def = (id = 38, permissions = 2) =>
+    ({ type: "var_def", name: "lights", varType: 3, permissions, id }) as unknown as XppMessage;
+
+  it("sends a named value once a write-capable definition has arrived, and ignores read-only ones", async () => {
+    const s = mockSession(), state = new InputState();
+    const sender = new ControlSender(s, state);
+    s.setActive(true);
+    s.emit(def(39, 1)); // read-only: ignored
+    expect(sender.definedNames().size).toBe(0);
+    s.emit(def());
+    expect([...sender.definedNames()]).toEqual(["lights"]);
+    s.enable(true);
+    state.defineNamed("lights", 0);
+    state.setNamed("touch", "lights", 1);
+    await vi.advanceTimersByTimeAsync(60);
+    const sent = updates(s).flatMap((m: any) => m.values).filter((v: any) => v.id === 38);
+    expect(sent.at(-1)).toEqual({ id: 38, type: 3, value: true });
+    sender.dispose();
+  });
+
+  it("setWantedNames asks the program to announce missing definitions once", async () => {
+    const s = mockSession(), state = new InputState();
+    const sender = new ControlSender(s, state);
+    s.setActive(true);
+    s.enable(true);
+    sender.setWantedNames(new Set(["lights"]));
+    sender.setWantedNames(new Set(["lights"]));
+    expect(s.sent.filter((m: XppMessage) => m.type === "program_start")).toHaveLength(1);
+    s.emit(def());
+    await vi.advanceTimersByTimeAsync(60);
+    sender.dispose();
+  });
+
+  it("clears the definitions when the program ends", () => {
+    const s = mockSession(), state = new InputState();
+    const sender = new ControlSender(s, state);
+    s.setActive(true);
+    s.emit(def());
+    s.setActive(false);
+    expect(sender.definedNames().size).toBe(0);
+    sender.dispose();
+  });
+});

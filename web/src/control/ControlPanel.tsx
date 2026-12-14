@@ -1,65 +1,58 @@
-// The `/(slug)/control` subpage: loads `/control_panel.json` (or the default gamepad) and shows it.
-import { useCallback, useEffect, useRef, useState } from "react";
+// The `/(slug)/control` subpage: the layout dropdown over the robot's panels (`/panels/*.json`),
+// the built-in default gamepad, or nothing; shows the selected layout (see specs/control-panel.md).
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { Gamepad2, Keyboard, Maximize, Minimize, MoreVertical, PanelTop, X } from "lucide-react";
-import { RobotError, utf8Decode, utf8Encode } from "@xrpcode/core";
+import { Gamepad2, Keyboard, Maximize, Minimize, PanelTop, X } from "lucide-react";
 import { useTranslation } from "@/site/i18n";
 import { useImmersive } from "@/site/immersive";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { useControl } from "./ControlBridge";
-import { DEFAULT_LAYOUT, readDefaultPref, writeDefaultPref, type DefaultPref } from "./default-layout";
+import { DEFAULT_LAYOUT } from "./default-layout";
 import { enterControlMode, exitControlMode } from "./device";
+import { namedVar } from "./inputs";
 import { buildKeyMap, describeKeys } from "./keyboard";
-import { parseLayout, type PanelLayout } from "./layout";
+import { layoutNamedInputs, sliderRest, type PanelLayout } from "./layout";
+import { LayoutPicker } from "./LayoutPicker";
 import { PanelCanvas } from "./PanelCanvas";
+import {
+  cachedPanels, createPanel, getSelection, loadPanels, PanelExistsError, resolveSelection, setSelection,
+  type PanelEntry, type Selection,
+} from "./registry";
 
-const PANEL_PATH = "/control_panel.json";
-
+/** What the panel area shows for the current selection. */
 type View =
   | { kind: "loading" }
-  | { kind: "layout"; layout: PanelLayout; warnings: string[]; source: "file" | "default" }
-  | { kind: "empty"; source: "file" | "default" }
+  | { kind: "layout"; layout: PanelLayout; warnings: string[] }
+  | { kind: "empty"; message: string }
   | { kind: "error"; error: string };
 
-const cacheKey = (robotId: string | null) => "xrpcode.control.layout." + (robotId ?? "");
-
-function readCache(robotId: string | null): string | null {
-  try {
-    return localStorage.getItem(cacheKey(robotId));
-  } catch {
-    return null;
+/** Rest value of every named input of a layout: 0, or a custom-range slider's rest value. */
+function namedRests(layout: PanelLayout): Map<string, number> {
+  const rests = new Map<string, number>();
+  for (const n of layoutNamedInputs(layout)) rests.set(namedVar(n), 0);
+  for (const w of layout.widgets) {
+    if (w.type === "slider" && w.range && typeof w.input === "string" && w.input.startsWith("$")) {
+      rests.set(namedVar(w.input as `$${string}`), sliderRest(w.range));
+    }
   }
+  return rests;
 }
 
-/** The view for a robot without a panel file, honoring the user's default preference. */
-function defaultView(): View {
-  return readDefaultPref() === "none"
-    ? { kind: "empty", source: "default" }
-    : { kind: "layout", layout: DEFAULT_LAYOUT, warnings: [], source: "default" };
-}
-
-/** Turns file text into a view (an empty widget list shows nothing: the robot opted out). */
-function viewFromText(text: string): View {
-  const parsed = parseLayout(text);
-  if ("error" in parsed) return { kind: "error", error: parsed.error };
-  if (parsed.layout.widgets.length === 0) return { kind: "empty", source: "file" };
-  return { kind: "layout", layout: parsed.layout, warnings: parsed.warnings, source: "file" };
-}
-
-export function ControlPanel({ robot }: { robot: CurrentRobot }) {
+export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRobot; canEditFiles?: boolean }) {
   const { t } = useTranslation();
   const { session, robotId, slug } = robot;
   const control = useControl();
   const { immersive, showNavigation } = useImmersive();
   const navigate = useNavigate();
   const root = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<View>({ kind: "loading" });
+  // The robot's panels (null until the first load) and which entry is shown.
+  const [entries, setEntries] = useState<PanelEntry[] | null>(null);
+  const [selection, setSelectionState] = useState<Selection>("default");
   const [reloadTick, setReloadTick] = useState(0);
   const [values, setValues] = useState<number[]>(() => control.state.values());
-  const [menuOpen, setMenuOpen] = useState(false);
   const [legend, setLegend] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
-  const [pref, setPref] = useState<DefaultPref>(readDefaultPref);
+  const [namedNoteDismissed, setNamedNoteDismissed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   // Full screen (issues #78/#76): only the canvas and an Exit button; a CSS overlay plus the
   // browser Fullscreen API where available (iOS Safari only gets the overlay).
@@ -68,48 +61,64 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
   const tRef = useRef(t);
   tRef.current = t;
 
-  // Read the panel file once per mount / Reload layout (minimal robot rule).
+  // List and read the robot's panels once per mount / Reload panels (minimal robot rule).
+  // While a program runs, commands are refused: the cache of the last load is used instead.
   useEffect(() => {
     let cancelled = false;
-    setBannerDismissed(false);
+    const finish = (list: PanelEntry[]) => {
+      if (cancelled) return;
+      setEntries(list);
+      setSelectionState(resolveSelection(getSelection(robotId), list));
+    };
     (async () => {
-      if (!session) {
-        setView(defaultView());
-        return;
-      }
-      if (session.running) {
-        // Commands are refused while a program runs: use the layout of the last read.
-        const cached = readCache(robotId);
-        setView(cached !== null ? viewFromText(cached) : defaultView());
-        return;
-      }
+      if (!session || session.running) return finish(cachedPanels(robotId) ?? []);
       try {
-        const text = utf8Decode(await session.readFile(PANEL_PATH));
-        try {
-          localStorage.setItem(cacheKey(robotId), text);
-        } catch {
-          /* cache is optional */
-        }
-        if (!cancelled) setView(viewFromText(text));
+        finish(await loadPanels(session, robotId));
       } catch (e) {
         if (cancelled) return;
-        if (e instanceof RobotError && e.code === "not_found") setView(defaultView());
-        // Translated through a ref: a language change must not re-read the file (minimal robot rule).
-        else setView({ kind: "error", error: tRef.current("xrpcode.control.readFailed", "Could not read /control_panel.json: {{message}}", { message: (e as Error).message }) });
+        // Translated through a ref: a language change must not re-read the files (minimal robot rule).
+        setNotice(tRef.current("xrpcode.control.readFailed", "Could not read the panels: {{message}}", { message: (e as Error).message }));
+        finish(cachedPanels(robotId) ?? []);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [session, robotId, reloadTick, pref]);
+  }, [session, robotId, reloadTick]);
 
-  // Key overrides of the loaded layout; cleared on unmount.
-  const { setLayoutKeys, state } = control;
-  const layoutKeys = view.kind === "layout" ? view.layout.keys : undefined;
+  // What the selection shows.
+  const entry = entries?.find((e) => e.path === selection);
+  const view: View = useMemo(() => {
+    if (entries === null) return { kind: "loading" };
+    if (selection === "none") return { kind: "empty", message: tRef.current("xrpcode.control.noLayout", "No layout selected. Pick one from the Layout menu") };
+    if (selection === "default") return { kind: "layout", layout: DEFAULT_LAYOUT, warnings: [] };
+    if (!entry) return { kind: "loading" };
+    if (!entry.layout) return { kind: "error", error: entry.error ?? "" };
+    if (entry.layout.widgets.length === 0) return { kind: "empty", message: tRef.current("xrpcode.control.emptyPanel", "This panel has no widgets.") };
+    return { kind: "layout", layout: entry.layout, warnings: entry.warnings };
+  }, [entries, selection, entry]);
+  const layout = view.kind === "layout" ? view.layout : undefined;
+
   useEffect(() => {
-    setLayoutKeys(layoutKeys);
-    return () => setLayoutKeys(undefined);
-  }, [layoutKeys, setLayoutKeys]);
+    setBannerDismissed(false);
+    setNamedNoteDismissed(false);
+  }, [selection, entries]);
+
+  // Hand the shown layout's keys, gamepad map and named inputs to the bridge; cleared on
+  // unmount and whenever the selection changes.
+  const { setLayoutKeys, setLayoutGamepad, setWantedNames, state } = control;
+  useEffect(() => {
+    setLayoutKeys(layout?.keys);
+    setLayoutGamepad(layout?.gamepad);
+    const rests = layout ? namedRests(layout) : new Map<string, number>();
+    for (const [name, rest] of rests) state.defineNamed(name, rest);
+    setWantedNames(new Set(rests.keys()));
+    return () => {
+      setLayoutKeys(undefined);
+      setLayoutGamepad(undefined);
+      setWantedNames(new Set());
+    };
+  }, [layout, setLayoutKeys, setLayoutGamepad, setWantedNames, state]);
 
   // Mirror the merged input values (touch + keyboard + gamepad) for the pressed styles.
   useEffect(() => {
@@ -124,7 +133,6 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
   /** Enters full screen from a user tap (the Fullscreen API and the landscape lock need one). */
   const enterFullScreen = useCallback(() => {
     setFullScreen(true);
-    setMenuOpen(false);
     if (root.current) void enterControlMode(root.current);
   }, []);
 
@@ -161,29 +169,48 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
     if (fullScreenRef.current) void exitControlMode();
   }, []);
 
-  const edit = useCallback(() => navigate(`/${slug}/code?open=${encodeURIComponent(PANEL_PATH)}`), [navigate, slug]);
+  /** Picking an entry shows it at once (the panels are already loaded) and remembers it per robot. */
+  const select = (sel: Selection) => {
+    setSelection(robotId, sel);
+    setSelectionState(sel);
+  };
 
-  const createFromDefault = async () => {
-    setMenuOpen(false);
+  /** Opens a panel file in the Code page. */
+  const editPath = useCallback((path: string) => navigate(`/${slug}/code?open=${encodeURI(path)}`), [navigate, slug]);
+  const edit = () => {
+    if (entry) editPath(entry.path);
+  };
+
+  /** New panel from default: asks for a name, writes the file, selects it and opens it for editing. */
+  const newFromDefault = async () => {
     if (!session) return;
-    if (view.kind !== "loading" && "source" in view && view.source === "file" && !window.confirm(t("xrpcode.control.replaceConfirm", "Replace the existing /control_panel.json with the default panel?"))) return;
+    const name = window.prompt(t("xrpcode.control.newPanelName", "Name of the new panel"), t("xrpcode.control.newPanelDefaultName", "My panel"));
+    if (!name || !name.trim()) return;
     try {
-      await session.writeFile(PANEL_PATH, utf8Encode(JSON.stringify(DEFAULT_LAYOUT, null, 2) + "\n"));
-      edit();
+      let path: string;
+      try {
+        path = await createPanel(session, name.trim(), DEFAULT_LAYOUT);
+      } catch (e) {
+        if (!(e instanceof PanelExistsError)) throw e;
+        if (!window.confirm(t("xrpcode.control.replaceConfirm", "Replace {{path}}?", { path: e.path }))) return;
+        path = await createPanel(session, name.trim(), DEFAULT_LAYOUT, { overwrite: true });
+      }
+      select(path);
+      editPath(path);
     } catch (e) {
       setNotice(t("xrpcode.control.writeFailed", "Could not write the panel file: {{message}}", { message: (e as Error).message }));
     }
   };
 
-  const changePref = (p: DefaultPref) => {
-    writeDefaultPref(p);
-    setPref(p);
-    setMenuOpen(false);
-  };
-
   const connected = !!session;
   const busy = !!session?.running; // robot commands are refused while a program runs
-  const keyMap = buildKeyMap(layoutKeys);
+  const keyMap = buildKeyMap(layout?.keys);
+
+  // Named inputs the shown layout uses that the running program has not declared.
+  const missingNamed = useMemo(() => {
+    if (!layout || !control.listening) return [];
+    return [...layoutNamedInputs(layout)].filter((n) => !control.definedNames.has(namedVar(n)));
+  }, [layout, control.listening, control.definedNames]);
 
   return (
     <div
@@ -206,13 +233,22 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
       {!fullScreen && (<>
       {/* Immersive (landscape phone, no site bars): compact header with "Show navigation". */}
       <header className={"flex flex-wrap items-center gap-x-3 gap-y-1 px-3 border-b border-line bg-surface/80 backdrop-blur text-sm " + (immersive ? "py-1" : "py-2")}>
-        {immersive ? (
+        {immersive && (
           <button type="button" aria-label={t("xrpcode.control.showNavigation", "Show navigation")} title={t("xrpcode.control.showNavigation", "Show navigation")} className="icon-btn border border-line bg-surface" onClick={showNavigation}>
             <PanelTop size={16} />
           </button>
-        ) : (
-          <h1 className="font-semibold tracking-tight truncate">{view.kind === "layout" && view.layout.title ? view.layout.title : t("xrpcode.control.title", "Control")}</h1>
         )}
+        <LayoutPicker
+          entries={entries ?? []}
+          selection={selection}
+          onSelect={select}
+          onReload={() => setReloadTick((n) => n + 1)}
+          onEdit={edit}
+          onNewFromDefault={() => void newFromDefault()}
+          canEdit={connected && !busy}
+          busy={busy}
+          hideEdit={!canEditFiles}
+        />
         <span className={"chip " + (control.listening ? "chip-success" : "")}>
           <span aria-hidden className={"dot " + (control.listening ? "dot-success" : "")} />
           {control.listening ? t("xrpcode.control.listening", "Robot is listening") : t("xrpcode.control.notListening", "Start a gamepad program from the Code page or a laptop, or power-cycle the robot")}
@@ -230,19 +266,6 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
           <button type="button" aria-label={t("xrpcode.control.keyboard", "Keyboard")} aria-pressed={legend} className="icon-btn border border-line bg-surface" onClick={() => setLegend((v) => !v)}>
             <Keyboard size={16} />
           </button>
-          <button type="button" aria-label={t("xrpcode.control.menu", "Menu")} className="icon-btn border border-line bg-surface" onClick={() => setMenuOpen((v) => !v)}>
-            <MoreVertical size={16} />
-          </button>
-          {menuOpen && (
-            <div role="menu" className="card absolute right-0 top-full mt-1 z-10 w-60 overflow-hidden p-1 shadow-pop text-left">
-              <MenuItem disabled={!connected || busy} onClick={() => { setMenuOpen(false); setReloadTick((n) => n + 1); }}>{t("xrpcode.control.reloadLayout", "Reload layout")}</MenuItem>
-              <MenuItem onClick={() => { setMenuOpen(false); edit(); }}>{t("xrpcode.control.editLayout", "Edit layout")}</MenuItem>
-              <MenuItem disabled={!connected || busy} onClick={() => void createFromDefault()}>{t("xrpcode.control.createFromDefault", "Create from default")}</MenuItem>
-              <MenuItem onClick={() => changePref(pref === "gamepad" ? "none" : "gamepad")}>
-                {pref === "gamepad" ? t("xrpcode.control.defaultGamepad", "Default panel: gamepad (click for none)") : t("xrpcode.control.defaultNone", "Default panel: none (click for gamepad)")}
-              </MenuItem>
-            </div>
-          )}
         </div>
       </header>
 
@@ -258,31 +281,30 @@ export function ControlPanel({ robot }: { robot: CurrentRobot }) {
           <button type="button" aria-label={t("xrpcode.control.dismissWarnings", "Dismiss warnings")} onClick={() => setBannerDismissed(true)}><X size={14} /></button>
         </div>
       )}
+      {missingNamed.length > 0 && !namedNoteDismissed && (
+        <div role="status" className="banner banner-warning flex items-start gap-2">
+          <p className="flex-1">
+            {t("xrpcode.control.namedMissing", "The running program does not declare: {{names}}", { names: missingNamed.join(", ") })}
+          </p>
+          <button type="button" aria-label={t("xrpcode.control.dismissNote", "Dismiss note")} onClick={() => setNamedNoteDismissed(true)}><X size={14} /></button>
+        </div>
+      )}
 
       {!connected && <p className="px-3 py-1 text-sm text-muted">{t("xrpcode.control.connectToControl", "Connect to control the robot")}</p>}
       </>)}
 
       {view.kind === "layout" && <PanelCanvas layout={view.layout} state={state} values={values} disabled={!connected} onFullScreen={fullScreen ? undefined : enterFullScreen} />}
       {view.kind === "empty" && (
-        <div className="flex-1 flex flex-col items-center justify-center gap-2 text-muted">
-          <p>{t("xrpcode.control.noPanel", "This robot has no control panel.")}</p>
-          <button type="button" className="btn btn-secondary" disabled={!connected || busy} onClick={() => void createFromDefault()}>{t("xrpcode.control.createOne", "Create one")}</button>
+        <div className="flex-1 flex items-center justify-center p-4 text-center text-muted">
+          <p>{view.message}</p>
         </div>
       )}
       {view.kind === "error" && (
         <div className="flex-1 flex flex-col items-center justify-center gap-2 p-4 text-center">
           <p role="alert" className="text-danger">{view.error}</p>
-          <button type="button" className="btn btn-primary" onClick={edit}>{t("xrpcode.control.editLayout", "Edit layout")}</button>
+          {canEditFiles && <button type="button" className="btn btn-primary" onClick={edit}>{t("xrpcode.control.editLayout", "Edit layout")}</button>}
         </div>
       )}
     </div>
-  );
-}
-
-function MenuItem({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button type="button" role="menuitem" disabled={disabled} onClick={onClick} className="block w-full rounded-md text-left px-3 py-1.5 text-sm hover:bg-surface-2 disabled:opacity-40">
-      {children}
-    </button>
   );
 }
