@@ -462,6 +462,15 @@ describe("ConnectionTab", () => {
     inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
     expect((screen.getByRole("button", { name: "USB" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Wi-Fi" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+  });
+
+  it("shows Disconnect when connected and calls disconnect(robotId) (#139)", async () => {
+    const r = robot({ connection: { transport: "wifi", pinned: false, state: "connected" } });
+    conn = base({ robots: [r] });
+    inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    await waitFor(() => expect(conn.disconnect).toHaveBeenCalledWith("bd545c596a4d500a"));
   });
 });
 

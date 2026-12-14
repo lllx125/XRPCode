@@ -30,6 +30,7 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
     robots,
     sessionFor,
     connect,
+    disconnect,
     switchTransport,
     refresh,
     browser,
@@ -248,6 +249,15 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
                 onClick={() => void run(() => switchTransport(robotId, null))}
               >
                 {t("xrpcode.connection.automatic", "Automatic")}
+              </button>
+            )}
+            {(session || current !== null) && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void run(() => disconnect(robotId))}
+              >
+                {t("xrpcode.connection.disconnect", "Disconnect")}
               </button>
             )}
           </div>

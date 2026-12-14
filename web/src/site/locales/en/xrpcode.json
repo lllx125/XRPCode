@@ -220,6 +220,7 @@
       "connectRobot": "Connect to {{name}}",
       "searchUsb": "Search USB",
       "searchBluetooth": "Search Bluetooth",
+      "disconnect": "Disconnect",
       "busy": "Controlled by another device",
       "takeOver": "Take over",
       "robotAddress": "Robot name or address",
