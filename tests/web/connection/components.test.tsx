@@ -160,6 +160,7 @@ describe("ConnectionPanel", () => {
     usb.getByText("Plug in your XRP, then click Search USB.");
     within(screen.getByRole("region", { name: "Bluetooth" })).getByRole("button", { name: "Search Bluetooth" });
     const wifi = within(screen.getByRole("region", { name: "Wi-Fi" }));
+    wifi.getByText("Connect your XRP to Wi-Fi, then click Search by name.");
     fireEvent.click(wifi.getByRole("button", { name: "Search by name" }));
     const dialog = within(screen.getByRole("dialog", { name: "Search by name" }));
     const input = dialog.getByLabelText("Robot name or address") as HTMLInputElement;

@@ -142,14 +142,14 @@ export function ConnectionPanel() {
       ? {
           usb: t("xrpcode.connection.emptyUsbApp", "Plug in your XRP with a USB cable."),
           bluetooth: t("xrpcode.connection.emptyBluetoothApp", "Turn on your XRP nearby."),
-          wifi: t("xrpcode.connection.emptyWifi", "No robots on this network."),
+          wifi: t("xrpcode.connection.emptyWifiApp", "Turn on your XRP on the same Wi-Fi network."),
         }
       : {
           usb: t("xrpcode.connection.emptyUsb", "Plug in your XRP, then click Search USB."),
           bluetooth: !env.webBluetooth
             ? t("xrpcode.connection.bluetoothUnsupported", "Bluetooth isn't supported in this browser.")
             : t("xrpcode.connection.emptyBluetooth", "Turn on your XRP, then click Search Bluetooth."),
-          wifi: t("xrpcode.connection.emptyWifi", "No robots on this network."),
+          wifi: t("xrpcode.connection.emptyWifi", "Connect your XRP to Wi-Fi, then click Search by name."),
         };
 
   /** Robot ids already asked to pick a name (once per robot per browser). */
