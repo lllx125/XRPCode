@@ -17,7 +17,8 @@ import {
   fetchRobotStatus,
   normalizeName,
   shortIdFromBleName,
-    type RobotInfo,
+  shortIdFromId,
+  type RobotInfo,
   type RobotSession,
   type RobotSummary,
   type Transport,
@@ -189,6 +190,13 @@ export class BrowserConnectionManager {
       return [];
     }
   }
+  private writeKnown(list: KnownRobot[]): void {
+    try {
+      this.storage.setItem(KNOWN_ROBOTS_KEY, JSON.stringify(list.slice(0, 50)));
+    } catch {
+      /* storage full or blocked: remembering is a convenience */
+    }
+  }
   private remember(info: RobotInfo, kind: TransportKind, ip: string | null): void {
     const list = this.known().filter((k) => k.id !== info.id);
     list.unshift({
@@ -200,11 +208,7 @@ export class BrowserConnectionManager {
       lastIp: ip ?? info.wifi.ip,
       lastSeen: Date.now(),
     });
-    try {
-      this.storage.setItem(KNOWN_ROBOTS_KEY, JSON.stringify(list.slice(0, 50)));
-    } catch {
-      /* storage full or blocked: remembering is a convenience */
-    }
+    this.writeKnown(list);
   }
 
   // -- listing ---------------------------------------------------------------
@@ -480,12 +484,30 @@ export class BrowserConnectionManager {
 
   /** Removes a remembered robot. A robot with a live link stays listed while the link lasts. */
   forget(robotId: string): void {
-    const rest = this.known().filter((k) => k.id !== robotId);
+    this.writeKnown(this.known().filter((k) => k.id !== robotId));
+    this.emit({ type: "changed" });
+  }
+
+  /** Remembers a robot opened over Wi-Fi (`openRobotPageOverWifi`, #130). */
+  rememberWifiRobot(info: { id: string; name?: string; model?: string; lastIp: string | null }): void {
+    let shortId: string;
     try {
-      this.storage.setItem(KNOWN_ROBOTS_KEY, JSON.stringify(rest));
+      shortId = shortIdFromId(info.id);
     } catch {
-      /* storage blocked: nothing to forget */
+      return;
     }
+    const existing = this.rememberedRobot(info.id);
+    const list = this.known().filter((k) => k.id !== info.id);
+    list.unshift({
+      id: info.id,
+      shortId,
+      name: info.name ?? existing?.name ?? defaultName(shortId),
+      model: info.model ?? existing?.model ?? "XRP",
+      lastTransport: "wifi",
+      lastIp: info.lastIp ?? existing?.lastIp ?? null,
+      lastSeen: Date.now(),
+    });
+    this.writeKnown(list);
     this.emit({ type: "changed" });
   }
 

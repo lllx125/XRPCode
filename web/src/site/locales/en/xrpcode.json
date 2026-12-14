@@ -283,6 +283,7 @@
       "searchByName": "Search by name",
       "myRobots": "My robots",
       "myRobotsDescription": "Robots this browser has connected to before",
+      "emptyMyRobots": "Robots you connect to will appear here.",
       "openByAddress": "Open a robot by address",
       "openOverWifi": "Open over Wi-Fi",
       "forget": "Forget {{name}}",

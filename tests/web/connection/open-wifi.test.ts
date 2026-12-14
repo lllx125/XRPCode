@@ -60,7 +60,7 @@ describe("openRobotPageOverWifi", () => {
     expect(f.opened.focus).not.toHaveBeenCalled();
 
     f.post({ type: ROBOT_PAGE_LOADED, id: "robot1", name: "arkart" });
-    await expect(h.result).resolves.toEqual({ ok: true, url: "http://10.0.0.7/" });
+    await expect(h.result).resolves.toEqual({ ok: true, url: "http://10.0.0.7/", id: "robot1", name: "arkart" });
     expect(f.opened.focus).toHaveBeenCalledTimes(1);
   });
 
@@ -118,7 +118,7 @@ describe("openRobotPageOverWifi", () => {
     const checkHost = vi.fn(async (host: string) => (host === "arkart.local" ? { id: "robot1", name: "arkart" } : null));
     const h = openRobotPageOverWifi(target, { win: f.win, checkHost });
     expect(f.open).not.toHaveBeenCalled();
-    await expect(h.result).resolves.toEqual({ ok: true, url: "http://arkart.local/" });
+    await expect(h.result).resolves.toEqual({ ok: true, url: "http://arkart.local/", id: "robot1", name: "arkart" });
     expect(checkHost).toHaveBeenNthCalledWith(1, "10.0.0.7");
     expect(checkHost).toHaveBeenNthCalledWith(2, "arkart.local");
     expect(f.open).toHaveBeenCalledTimes(1);
@@ -129,6 +129,6 @@ describe("openRobotPageOverWifi", () => {
     const f = fakeWin();
     const h = openRobotPageOverWifi({ id: null, name: "arkart", lastIp: null }, { win: f.win });
     f.post({ type: ROBOT_PAGE_LOADED, id: "any-id", name: "arkart" });
-    await expect(h.result).resolves.toEqual({ ok: true, url: "http://arkart.local/" });
+    await expect(h.result).resolves.toEqual({ ok: true, url: "http://arkart.local/", id: "any-id", name: "arkart" });
   });
 });

@@ -406,6 +406,22 @@ describe("openRobotPage", () => {
     expect(mgr.recentRobotPages()[0]).toBe("10.0.0.5");
     expect(new Set(mgr.recentRobotPages()).size).toBe(10);
   });
+
+  it("remembers Wi-Fi-opened robots and lists them in My robots (#130)", async () => {
+    const mgr = new BrowserConnectionManager(env(), memoryStorage(), { navigate: vi.fn() });
+    const events: string[] = [];
+    mgr.subscribe((e) => events.push(e.type));
+    mgr.rememberWifiRobot({ id: "bd545c596a4d500a", name: "alice", model: "XRP", lastIp: "10.0.0.42" });
+    expect(events).toContain("changed");
+    expect(mgr.rememberedRobot("bd545c596a4d500a")).toMatchObject({
+      shortId: "d500a",
+      name: "alice",
+      lastTransport: "wifi",
+      lastIp: "10.0.0.42",
+    });
+    const list = await mgr.list();
+    expect(list.find((r) => r.id === "bd545c596a4d500a")).toMatchObject({ name: "alice", lastTransport: "wifi" });
+  });
 });
 
 describe("WebSerialTransport.open (#102)", () => {

@@ -23,7 +23,7 @@ vi.mock("../../../web/src/robot-setup/updates", async (orig) => ({
 }));
 
 import { PowerDialogs } from "../../../web/src/robot-setup/PowerDialogs";
-import { UpdatePrompt, resetUpdatePrompt } from "../../../web/src/robot-setup/UpdatePrompt";
+import { UpdatePrompt, openUpdatePrompt } from "../../../web/src/robot-setup/UpdatePrompt";
 import { FirmwareWizard } from "../../../web/src/robot-setup/FirmwareWizard";
 
 const session = (kind: "usb" | "bluetooth") => ({ transportKind: kind }) as unknown as RobotSession;
@@ -34,7 +34,6 @@ const check = (mp: boolean, lib: boolean) => ({
 });
 
 beforeEach(() => {
-  resetUpdatePrompt();
   checkUpdates.mockReset();
   appRequest.mockClear();
   connection.mode = "browser";
@@ -57,29 +56,27 @@ describe("PowerDialogs", () => {
 });
 
 describe("UpdatePrompt", () => {
-  it("opens once per robot per session when an update is needed", async () => {
+  it("does not run automatically on connect (#132)", async () => {
     checkUpdates.mockResolvedValue(check(false, true));
-    const s = session("usb");
-    const { unmount } = render(<UpdatePrompt session={s} robotId="r1" />);
-    expect(await screen.findByText("Update now")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Later"));
-    unmount();
-    render(<UpdatePrompt session={s} robotId="r1" />);
+    render(<UpdatePrompt session={session("usb")} robotId="r1" />);
     await new Promise((r) => setTimeout(r, 20));
+    expect(checkUpdates).not.toHaveBeenCalled();
     expect(screen.queryByText("Update now")).toBeNull();
-    expect(checkUpdates).toHaveBeenCalledTimes(1);
   });
 
-  it("stays closed when nothing is needed", async () => {
-    checkUpdates.mockResolvedValue(check(false, false));
+  it("opens on demand via openUpdatePrompt when an update is needed", async () => {
+    checkUpdates.mockResolvedValue(check(false, true));
     render(<UpdatePrompt session={session("usb")} robotId="r2" />);
-    await waitFor(() => expect(checkUpdates).toHaveBeenCalled());
+    openUpdatePrompt("r2", "xpp");
+    expect(await screen.findByText("Update now")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Later"));
     expect(screen.queryByText("Update now")).toBeNull();
   });
 
   it("shows the need-USB text for a MicroPython update over Bluetooth", async () => {
     checkUpdates.mockResolvedValue(check(true, false));
     render(<UpdatePrompt session={session("bluetooth")} robotId="r3" />);
+    openUpdatePrompt("r3");
     expect(await screen.findByText("updateAvailableNeedUsb")).toBeInTheDocument();
     expect(screen.getByText("Update now")).toBeDisabled();
   });

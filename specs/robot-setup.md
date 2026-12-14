@@ -54,7 +54,7 @@ Tests: `tests/web/robot-setup/*.test.ts(x)`, `tests/app/robot-setup/*.test.ts`.
 ### Components
 
 - `<RobotSetupCard session robotId>`: installed and latest XRPLib and MicroPython versions with **Update library** / **Update firmware** buttons, **Restart robot**, and **Firmware loader** (opens `<FirmwareLoaderDialog>` for any official board/project, e.g. WPILib or AgXRP firmware, as in XRPWeb).
-- `<UpdatePrompt>`: mounted by Site's robot shell; after every successful connect, `checkUpdates` runs once per robot per browser session; if anything is `needed`, a dialog (XRPWeb `updatedlg.tsx` texts) offers **Update now** / **Later**. MicroPython updates need USB ("updateAvailableNeedUsb" text otherwise). `openUpdatePrompt(robotId, reason?: "xpp")` (exported from `UpdatePrompt.tsx`, a module-level event the mounted prompt listens to) opens it on demand: the Control Panel's `ControlBridge` calls it with `"xpp"` when the robot's XRPLib has no XPP (< 2.2.1), which adds the line "This robot's XRPLib is too old for the Control Panel".
+- `<UpdatePrompt>`: mounted by Site's robot shell and the robot-page bundle; does **not** check updates automatically on connect (no software update notification pops up when opening a robot, #132). Only `openUpdatePrompt(robotId, reason?: "xpp")` (exported from `UpdatePrompt.tsx`, a module-level event the mounted prompt listens to) opens it on demand: the Control Panel's `ControlBridge` calls it with `"xpp"` when the robot's XRPLib has no XPP (< 2.2.1), which adds the line "This robot's XRPLib is too old for the Control Panel". If anything is `needed`, the dialog (XRPWeb `updatedlg.tsx` texts) offers **Update now** / **Later**; MicroPython updates need USB ("updateAvailableNeedUsb" text otherwise).
 - `<FirmwareWizard boardId uf2Url libraryEntries xrplibVersion>`: port of XRPWeb's wizard: (0) when connected, offer "Back up files first" (XRPWeb `firmware-backup-promptdlg`; calls Coding Panel's `backupToZip` with a `RobotFileSource`), (1) power off, (2) enter BOOTSEL (or `enterBootsel` when connected), (3) choose the robot drive with `showDirectoryPicker` and write `firmware.uf2`, (4) reconnect over USB, (5) `installLibrary`. **App mode**: step 3 calls `POST /api/setup/firmware {uf2Url}` instead (no picker). Browsers without `showDirectoryPicker` (Firefox, Safari, phones) show a download link and "copy the file onto the RP2350 drive" instructions.
 - `<FirmwareLoaderDialog>`: XRPWeb's board → project selector over `index.json` / `boards/<board>.json`, ending in `<FirmwareWizard>`.
 
@@ -75,7 +75,7 @@ Tests: `tests/web/robot-setup/*.test.ts(x)`, `tests/app/robot-setup/*.test.ts`.
 
 ### tests/web/robot-setup/dialogs.test.tsx
 
-- `UpdatePrompt` opens once per robot per session when an update is needed, and shows the "need USB" text for a MicroPython update over Bluetooth. `PowerDialogs` Cancel calls `onResult(false)`, Run anyway `onResult(true)`. The wizard in app mode calls `POST /api/setup/firmware` instead of the directory picker.
+- `UpdatePrompt` does not open automatically on connect (no popup when opening a robot), opens when `openUpdatePrompt` is called and an update is needed, and shows the "need USB" text for a MicroPython update over Bluetooth. `PowerDialogs` Cancel calls `onResult(false)`, Run anyway `onResult(true)`. The wizard in app mode calls `POST /api/setup/firmware` instead of the directory picker.
 
 ### tests/app/robot-setup/bootsel.test.ts
 

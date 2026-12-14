@@ -8,6 +8,7 @@ import {
   RobotError,
   TRANSPORT_PRIORITY,
   formatSlug,
+  normalizeName,
   summaryKey,
   type RobotSession,
   type RobotSummary,
@@ -28,7 +29,8 @@ import { RenameDialog, WifiRecommendDialog } from "./FirstConnectDialogs";
 import { dismissWifiSetup, isWifiSetupDismissed } from "./WifiSetupDialog";
 
 const IPV4 = /^(\d{1,3}\.){3}\d{1,3}$/;
-const slugName = (s: string) => s.trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+/** Forces Search-by-name input to lowercase and drops illegal characters (#133; `.` kept for IPv4). */
+const sanitizeSearchInput = (s: string) => s.toLowerCase().replace(/[^a-z0-9.-]/g, "");
 
 /** Transport panels, in display order. */
 const SECTIONS: TransportKind[] = ["usb", "bluetooth", "wifi"];
@@ -249,6 +251,17 @@ export function ConnectionPanel() {
         if (attemptCounter.current === n) setWifiTrying(url);
       },
     });
+    void handle.result.then((r) => {
+      if (!r.ok || !r.id) return;
+      let lastIp: string | null = null;
+      try {
+        const host = new URL(r.url).hostname;
+        if (IPV4.test(host)) lastIp = host;
+      } catch {
+        /* non-URL candidate */
+      }
+      browser?.rememberWifiRobot?.({ id: r.id, name: r.name, model: r.model, lastIp });
+    });
     setWifiAttempt({ n, target, handle });
   };
 
@@ -354,19 +367,21 @@ export function ConnectionPanel() {
             className="flex flex-col gap-3"
             onSubmit={(e) => {
               e.preventDefault();
-              const raw = address.trim();
+              const raw = sanitizeSearchInput(address);
               if (!raw) return;
-              setWifiSearchOpen(false);
               if (IPV4.test(raw)) {
+                setWifiSearchOpen(false);
                 startWifiOpen({ id: null, name: raw, lastIp: null });
                 return;
               }
-              const norm = slugName(raw);
-              const match = robots.find((r) => r.id && r.name && slugName(r.name) === norm);
+              const norm = normalizeName(raw.replace(/\.local$/i, ""));
+              if (!norm) return;
+              setWifiSearchOpen(false);
+              const match = robots.find((r) => r.id && r.name && normalizeName(r.name) === norm);
               const known = match?.id ? (browser?.rememberedRobot(match.id) ?? null) : null;
               startWifiOpen({
                 id: match?.id ?? null,
-                name: known?.name ?? match?.name ?? (norm || raw),
+                name: known?.name ?? match?.name ?? norm,
                 lastIp: known?.lastIp ?? null,
               });
             }}
@@ -379,7 +394,7 @@ export function ConnectionPanel() {
               className="input"
               aria-label={t("xrpcode.connection.robotAddress", "Robot name or address")}
               value={address}
-              onChange={(e) => setAddress(e.target.value)}
+              onChange={(e) => setAddress(sanitizeSearchInput(e.target.value))}
               placeholder="xrp-0c85e / 10.0.0.12"
               autoCapitalize="none"
               autoCorrect="off"
@@ -397,14 +412,16 @@ export function ConnectionPanel() {
         </Modal>
       )}
 
-      {offlineRobots.length > 0 && (
-        <Section
-          label={t("xrpcode.connection.myRobots", "My robots")}
-          icon={History}
-          description={t("xrpcode.connection.myRobotsDescription", "Robots this browser has connected to before")}
-          count={offlineRobots.length}
-        >
-          {/* One column: these cards carry action buttons and need the width. */}
+      <Section
+        label={t("xrpcode.connection.myRobots", "My robots")}
+        icon={History}
+        description={t("xrpcode.connection.myRobotsDescription", "Robots this browser has connected to before")}
+        count={offlineRobots.length}
+      >
+        {offlineRobots.length === 0 ? (
+          <EmptyHint>{t("xrpcode.connection.emptyMyRobots", "Robots you connect to will appear here.")}</EmptyHint>
+        ) : (
+          /* One column: these cards carry action buttons and need the width. */
           <div className="grid gap-3">
             {offlineRobots.map((s) => {
               // App mode: no actions (the app finds these robots again by itself).
@@ -435,8 +452,8 @@ export function ConnectionPanel() {
               );
             })}
           </div>
-        </Section>
-      )}
+        )}
+      </Section>
 
       {wifiAttempt && (
         <OpenWifiDialog

@@ -1,6 +1,5 @@
 // Update prompt (port of XRPWeb `updatedlg.tsx`; specs/robot-setup.md -> "UpdatePrompt").
-// Mounted once by Site's robot shell. After a robot connects it checks the XRPLib and
-// MicroPython versions (once per robot per browser session) and offers "Update now" / "Later".
+// Mounted once by Site's robot shell. Does not run automatically on connect (#132);
 // `openUpdatePrompt()` opens it on demand (the Control Panel uses it when XRPLib has no XPP).
 import { useContext, useEffect, useRef, useState } from "react";
 import type { RobotSession } from "@xrpcode/core";
@@ -16,39 +15,9 @@ import { Btn, ErrorBanner, Progress } from "./ui";
 type OpenRequest = { robotId: string; reason?: "xpp" };
 const opener = new EventTarget();
 
-/** Opens the update prompt for `robotId` now (even when it was already shown this session). */
+/** Opens the update prompt for `robotId` now. */
 export function openUpdatePrompt(robotId: string, reason?: "xpp"): void {
   opener.dispatchEvent(new CustomEvent<OpenRequest>("open", { detail: { robotId, reason } }));
-}
-
-// --- "once per robot per browser session" ------------------------------------
-const checked = new Set<string>();
-const STORAGE_PREFIX = "xrpcode.updatePrompt.";
-
-function alreadyChecked(robotId: string): boolean {
-  if (checked.has(robotId)) return true;
-  try {
-    return sessionStorage.getItem(STORAGE_PREFIX + robotId) !== null;
-  } catch {
-    return false; // storage blocked: the module-level set still covers this page load
-  }
-}
-function markChecked(robotId: string): void {
-  checked.add(robotId);
-  try {
-    sessionStorage.setItem(STORAGE_PREFIX + robotId, "1");
-  } catch {
-    /* ignore */
-  }
-}
-/** Test helper: forget which robots were checked. */
-export function resetUpdatePrompt(): void {
-  checked.clear();
-  try {
-    for (const k of Object.keys(sessionStorage)) if (k.startsWith(STORAGE_PREFIX)) sessionStorage.removeItem(k);
-  } catch {
-    /* ignore */
-  }
 }
 
 export interface UpdatePromptProps {
@@ -65,7 +34,6 @@ export function UpdatePrompt(props: UpdatePromptProps = {}) {
   const { reconnect } = useConnection();
   const session = props.session ?? ctx?.session ?? null;
   const robotId = props.robotId ?? ctx?.robotId ?? null;
-  const connected = session !== null && (ctx ? ctx.state === "connected" : true);
 
   const [view, setView] = useState<View>("closed");
   const [check, setCheck] = useState<UpdateCheck | null>(null);
@@ -90,13 +58,6 @@ export function UpdatePrompt(props: UpdatePromptProps = {}) {
       /* a failed check just means no prompt */
     }
   }
-
-  // After every successful connect: once per robot per browser session.
-  useEffect(() => {
-    if (!connected || !session || !robotId || alreadyChecked(robotId)) return;
-    markChecked(robotId);
-    void run(session, false);
-  }, [connected, session, robotId]);
 
   // `openUpdatePrompt(robotId, reason)`.
   useEffect(() => {

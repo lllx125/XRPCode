@@ -14,7 +14,7 @@
 export const ROBOT_PAGE_LOADED = "xrp-robot-page-loaded";
 
 export type WifiOpenResult =
-  | { ok: true; url: string }
+  | { ok: true; url: string; id?: string; name?: string; model?: string }
   | { ok: false; reason: "popup_blocked" | "closed" | "timeout" | "other_robot"; tried: string[]; otherName?: string };
 
 /** The robot to open over Wi-Fi (`id: null` when searching by name without a remembered id). */
@@ -32,7 +32,7 @@ export interface WifiOpenOptions {
   /** The window that opens the tab and receives the message (tests pass a fake). */
   win?: Window;
   /** Optional host probe (app path): checks status via `fetchRobotStatus` before opening the tab. */
-  checkHost?(host: string): Promise<{ id: string; name?: string } | null>;
+  checkHost?(host: string): Promise<{ id: string; name?: string; model?: string } | null>;
 }
 
 /** How often to check whether the user closed the robot's tab. */
@@ -100,7 +100,10 @@ export function openRobotPageOverWifi(
         }
         const opened = win.open(url, "_blank");
         if (!opened) return { ok: false, reason: "popup_blocked", tried: [...tried] };
-        return { ok: true, url };
+        const res: WifiOpenResult = { ok: true, url, id: status.id };
+        if (typeof status.name === "string") res.name = status.name;
+        if (typeof status.model === "string") res.model = status.model;
+        return res;
       }
       return { ok: false, reason: "timeout", tried: [...tried] };
     })();
@@ -147,7 +150,7 @@ export function openRobotPageOverWifi(
   function onMessage(e: MessageEvent) {
     // Only the tab we opened counts; any other window's messages are ignored.
     if (e.source !== opened) return;
-    const data = e.data as { type?: unknown; id?: unknown; name?: unknown } | null;
+    const data = e.data as { type?: unknown; id?: unknown; name?: unknown; model?: unknown } | null;
     if (!data || data.type !== ROBOT_PAGE_LOADED) return;
     const url = tried[tried.length - 1];
     if (target.id === null || data.id === target.id) {
@@ -156,7 +159,11 @@ export function openRobotPageOverWifi(
       } catch {
         /* ignore */
       }
-      finish({ ok: true, url });
+      const res: WifiOpenResult = { ok: true, url };
+      if (typeof data.id === "string") res.id = data.id;
+      if (typeof data.name === "string") res.name = data.name;
+      if (typeof data.model === "string") res.model = data.model;
+      finish(res);
     } else {
       finish({
         ok: false,

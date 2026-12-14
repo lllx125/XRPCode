@@ -93,6 +93,7 @@ const base = (o: Record<string, unknown> = {}) => ({
     openRobotPage: vi.fn(),
     recentRobotPages: () => [],
     forget: vi.fn(),
+    rememberWifiRobot: vi.fn(),
     rememberedRobot: vi.fn(() => ({ id: "bd545c596a4d500a", name: "alice", lastIp: "10.0.0.5" })),
   },
   recheckApp: vi.fn(async () => undefined),
@@ -127,7 +128,7 @@ describe("ConnectionPanel", () => {
     expect(usb.getByText(/XRP/)).toBeTruthy();
     expect(usb.getByText("d500a")).toBeTruthy();
     expect(screen.getByRole("region", { name: "Bluetooth" }).textContent).not.toContain("alice");
-    expect(screen.queryByRole("region", { name: "My robots" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "My robots" })).getByText("Robots you connect to will appear here.")).toBeTruthy();
   });
 
   it("connected card shows Identify with a tooltip describing the LED blink", () => {
@@ -161,14 +162,19 @@ describe("ConnectionPanel", () => {
     const wifi = within(screen.getByRole("region", { name: "Wi-Fi" }));
     fireEvent.click(wifi.getByRole("button", { name: "Search by name" }));
     const dialog = within(screen.getByRole("dialog", { name: "Search by name" }));
-    fireEvent.change(dialog.getByLabelText("Robot name or address"), { target: { value: "bob" } });
+    const input = dialog.getByLabelText("Robot name or address") as HTMLInputElement;
+    // Uppercase letters are lowercased and illegal characters deleted (#133).
+    fireEvent.change(input, { target: { value: "My_BOB! 12" } });
+    expect(input.value).toBe("mybob12");
+    fireEvent.change(input, { target: { value: "BOB" } });
+    expect(input.value).toBe("bob");
     fireEvent.click(dialog.getByRole("button", { name: "Open" }));
     expect(openRobotPageOverWifi).toHaveBeenCalledWith(
       { id: null, name: "bob", lastIp: null },
       expect.objectContaining({ onTry: expect.any(Function) }),
     );
-    // Nothing remembered: My robots is hidden.
-    expect(screen.queryByRole("region", { name: "My robots" })).toBeNull();
+    // Nothing remembered: My robots still appears with an empty hint (#130).
+    within(screen.getByRole("region", { name: "My robots" })).getByText("Robots you connect to will appear here.");
   });
 
   it("browser mode: an offline remembered robot is in My robots with Open over Wi-Fi and Forget", () => {
@@ -254,6 +260,33 @@ describe("ConnectionPanel", () => {
     expect(bt.getByRole("button", { name: "Search Bluetooth" })).toBeDisabled();
     within(screen.getByRole("region", { name: "Wi-Fi" })).getByRole("button", { name: "Search by name" });
     within(screen.getByRole("region", { name: "My robots" })).getByText("alice");
+  });
+
+  it("mobile browser mode: shows empty My robots section and remembers Wi-Fi-opened robots (#130)", async () => {
+    vi.mocked(openRobotPageOverWifi).mockReturnValueOnce({
+      result: Promise.resolve({ ok: true, url: "http://10.0.0.42/", id: "bd545c596a4d500a", name: "alice", model: "XRP" }),
+      cancel: vi.fn(),
+    });
+    conn = base({
+      env: env({ os: "ios", mobile: true, webSerial: false, webBluetooth: false, appSupported: false }),
+      robots: [],
+    });
+    inRouter(<ConnectionPanel />);
+    const mine = within(screen.getByRole("region", { name: "My robots" }));
+    expect(mine.getByText("Robots you connect to will appear here.")).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole("region", { name: "Wi-Fi" })).getByRole("button", { name: "Search by name" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Search by name" }));
+    fireEvent.change(dialog.getByLabelText("Robot name or address"), { target: { value: "ALICE" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Open" }));
+    await waitFor(() =>
+      expect(conn.browser.rememberWifiRobot).toHaveBeenCalledWith({
+        id: "bd545c596a4d500a",
+        name: "alice",
+        model: "XRP",
+        lastIp: "10.0.0.42",
+      }),
+    );
   });
 });
 
