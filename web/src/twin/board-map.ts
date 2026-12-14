@@ -2,6 +2,7 @@
 // by web/scripts/build-twin-assets.mjs. See specs/digital-twin.md -> board-map.ts.
 import type { BoardId } from "@/robot-setup/board";
 import { boardIdFor } from "@/robot-setup/board";
+import { siteAssetUrl } from "@/site/asset-url";
 import type { RobotInfo } from "@xrpcode/core";
 
 export type ConnectorKind =
@@ -34,7 +35,7 @@ let cached: Promise<BoardMap> | null = null;
 
 /** Fetches the map once; a failed fetch is not cached so a retry can succeed. */
 export function loadBoardMap(): Promise<BoardMap> {
-  cached ??= fetch("/models/xrp/board-map.json")
+  cached ??= fetch(siteAssetUrl("/models/xrp/board-map.json"))
     .then((r) => {
       if (!r.ok) throw new Error(`board-map.json: HTTP ${r.status}`);
       return r.json() as Promise<BoardMap>;

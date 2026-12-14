@@ -8,7 +8,6 @@ vi.mock("@/robot-setup/updates", () => ({ isVersionNewer: () => false }));
 
 import { ControlBridge } from "../../../web/src/control/ControlBridge";
 import { ControlPanel } from "../../../web/src/control/ControlPanel";
-import { DEFAULT_LAYOUT } from "../../../web/src/control/default-layout";
 
 function session(over: Record<string, unknown> = {}): any {
   return {
@@ -48,7 +47,8 @@ describe("ControlPanel", () => {
     expect(await screen.findByText("LB")).toBeInTheDocument();
     expect(screen.getAllByRole("button").length).toBeGreaterThan(10);
     expect(screen.queryByLabelText("Program")).toBeNull();
-    expect(screen.getByText(/power-cycle/)).toBeInTheDocument();
+    expect(screen.queryByText(/power-cycle/)).toBeNull();
+    expect(screen.queryByText("Robot is listening")).toBeNull();
   });
 
   it("selects the legacy /control_panel.json when it is the only panel", async () => {
@@ -125,13 +125,13 @@ describe("ControlPanel", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/readout/);
   });
 
-  it("New panel from default writes /panels/<slug>.json, selects it and opens it in Code; an existing file asks first", async () => {
+  it("Custom panel writes /panels/<slug>.json from default, selects it and opens it in Code; an existing file asks first", async () => {
     const s = session({ mkdir: vi.fn(async () => {}) });
     renderPanel(s);
     await screen.findByText("LB");
     const prompt = vi.spyOn(window, "prompt").mockReturnValue("My Arm");
     fireEvent.click(screen.getByRole("button", { name: "Layout" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "New panel from default" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Custom panel" }));
     await waitFor(() => expect(s.writeFile).toHaveBeenCalledTimes(1));
     const [path, bytes] = s.writeFile.mock.calls[0];
     expect(path).toMatch(/^\/panels\/.+\.json$/);

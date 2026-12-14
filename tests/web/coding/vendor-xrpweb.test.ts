@@ -6,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { assetOrigin, setAssetOrigin, xrpwebAssetUrl } from "@/coding/xrpweb-url";
+import { firmwareLoaderUrl } from "@/robot-setup/firmware-loader";
+import { siteAssetUrl } from "@/site/asset-url";
 
 const SCRIPT = path.resolve(__dirname, "../../../web/scripts/vendor-xrpweb.mjs");
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
@@ -111,12 +113,14 @@ describe("xrpwebAssetUrl", () => {
     expect(xrpwebAssetUrl("https://x/y")).toBe("https://x/y");
   });
 
-  it("uses the origin given with setAssetOrigin (robot page, issue #87)", () => {
+  it("uses the origin given with setAssetOrigin (robot page, issues #87, #109)", () => {
     const own = window.location.origin;
     try {
       setAssetOrigin("https://site.example");
       expect(assetOrigin()).toBe("https://site.example");
       expect(xrpwebAssetUrl("/plugins/a/b.js")).toBe("https://site.example/xrpweb/plugins/a/b.js");
+      expect(firmwareLoaderUrl("boards/XRPLib/index.json")).toBe("https://site.example/firmware-loader/boards/XRPLib/index.json");
+      expect(siteAssetUrl("/models/xrp/xrp.glb")).toBe("https://site.example/models/xrp/xrp.glb");
     } finally {
       setAssetOrigin(own);
     }

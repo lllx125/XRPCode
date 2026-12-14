@@ -16,7 +16,7 @@ export interface LayoutPickerProps {
   canEdit: boolean;
   /** A program is running: robot commands (Reload, writing files) are refused. */
   busy?: boolean;
-  /** Hides Edit layout and New panel from default (robot page without a Code tab). */
+  /** Hides Edit layout and Custom panel (robot page without a Code tab). */
   hideEdit?: boolean;
 }
 
@@ -109,7 +109,7 @@ export function LayoutPicker({ entries, selection, onSelect, onReload, onEdit, o
             <Item action disabled={!robotPanelSelected || !canEdit} title={editTitle} onClick={act(onEdit)}>{t("xrpcode.control.editLayout", "Edit layout")}</Item>
           )}
           {!hideEdit && (
-            <Item action disabled={!canEdit} title={canEdit ? undefined : whyNoEdit} onClick={act(onNewFromDefault)}>{t("xrpcode.control.newFromDefault", "New panel from default")}</Item>
+            <Item action disabled={!canEdit} title={canEdit ? undefined : whyNoEdit} onClick={act(onNewFromDefault)}>{t("xrpcode.control.customPanel", "Custom panel")}</Item>
           )}
           <Item action disabled={!!busy} title={busy ? whyNoEdit : undefined} onClick={act(onReload)}>{t("xrpcode.control.reloadPanels", "Reload panels")}</Item>
         </div>

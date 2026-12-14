@@ -23,6 +23,7 @@ export async function currentToolbox(): Promise<unknown> {
 export function loadXrpBlockly(): Promise<LoadedBlockly> {
   loading ??= (async () => {
     const { Blockly, pythonGenerator } = await import("@/vendor/xrpweb/blockly/blockly-global");
+    await import("blockly/blocks"); // stock blocks (logic, loops, math_number shadows, etc.; #125)
     await import("@/vendor/xrpweb/blockly/xrp_blockly_configs"); // registers the XRP blocks + generators
     const { registerFieldColour } = await import("@blockly/field-colour");
     registerFieldColour();

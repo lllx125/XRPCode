@@ -4,12 +4,13 @@ import { BookOpen, Download } from "lucide-react";
 import { Link } from "react-router";
 import { useConnection } from "@/connection/react";
 import { useTranslation } from "@/site/i18n";
+import { isPhone } from "@/site/routes";
 import { ThemeToggle } from "@/site/theme";
 import { CupLogoLink } from "@/site/CupLogo";
 
 export function SiteHeader() {
   const { t } = useTranslation();
-  const { mode } = useConnection();
+  const { mode, env } = useConnection();
 
   return (
     <header className="app-header">
@@ -24,8 +25,8 @@ export function SiteHeader() {
           </span>
         </Link>
         <div className="flex items-center gap-1">
-          {/* The app is already installed and running in app mode: no download link. */}
-          {mode !== "app" && (
+          {/* Only show the xrpVibe download link on supported desktops outside app mode (#123). */}
+          {mode !== "app" && env?.appSupported !== false && !isPhone() && (
             <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the xrpVibe app")}>
               <Download size={16} aria-hidden />
               <span className="hidden sm:inline">{t("xrpcode.download.link", "XRPVibe")}</span>

@@ -326,6 +326,7 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
               <NoteCards
                 notes={twin.notes}
                 ports={portEnds}
+                connectors={byId}
                 dark={resolved === "dark"}
                 readOnly={readOnly}
                 onSelect={(id) => {

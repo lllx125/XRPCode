@@ -176,7 +176,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 
 ### web/src/twin/board-map.ts
 
-- `loadBoardMap(): Promise<BoardMap>` (fetches `/models/xrp/board-map.json` once, cached).
+- `loadBoardMap(): Promise<BoardMap>` (fetches `siteAssetUrl("/models/xrp/board-map.json")` once, cached). All `/models/...` asset URLs (`RobotModel.tsx`, `Motors.tsx`, `AddMotorMenu.tsx`, `board-map.ts`) resolve through Site's `siteAssetUrl` so the Digital Twin works on the robot-served page too (issue #87).
 - `connectorsFor(map, boardId: BoardId | null): Connector[]`, with `boardId = boardIdFor(info)` (Robot setup's single board rule). No session info yet → `xrp-2350`. A board without an entry (`xrp-nano`, unknown) → `[]`, and the page shows "No connector map for this board yet" (notes and motors are then unavailable).
 
 ### web/src/twin/DigitalTwin.tsx
@@ -239,8 +239,8 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 
 Notes as floating cards in the scene (issue #101). Rendered inside the canvas, next to `Motors`.
 
-- `<NoteCards notes ports dark readOnly onSelect onMove>`: `notes: TwinFile["notes"]`, `ports: Map<string, WireEnd>` (world position and normal of every connector), `onSelect(connectorId)`, `onMove(connectorId, position: Vec3)`. One card per note whose connector is in `ports`.
-- Card: a drei `<Html center zIndexRange={[20, 0]}>` at the note's position (so it is a flat 2D element that always faces the camera and keeps its screen size) holding a rounded box (`rounded-xl border border-line bg-surface/90 px-2.5 py-1.5 text-xs shadow-pop backdrop-blur-md`, `w-max max-w-[14rem] whitespace-pre-wrap break-words`, so it is sized to fit its text), `cursor-grab` (`cursor-grabbing` while dragged), `select-none`. A note with a link shows a small link icon after the text (the link opens from the popover). The card's accessible name is `Note: <text>`.
+- `<NoteCards notes ports connectors dark readOnly onSelect onMove>`: `notes: TwinFile["notes"]`, `ports: Map<string, WireEnd>` (world position and normal of every connector), `connectors: Map<string, Connector>` (connector metadata `byId` for color and label), `onSelect(connectorId)`, `onMove(connectorId, position: Vec3)`. One card per note whose connector is in `ports`.
+- Card: a drei `<Html center zIndexRange={[20, 0]}>` at the note's position (so it is a flat 2D element that always faces the camera and keeps its screen size) holding a rounded box (`rounded-xl border-2 bg-surface/90 px-2.5 py-1.5 text-xs shadow-pop backdrop-blur-md`, `w-max max-w-[14rem] whitespace-pre-wrap break-words`, so it is sized to fit its text) outlined with the connected port's color (`kindColor(connector.kind)` from `Connectors.tsx`), with an upper-left tab-like badge showing the port's short name (`connector.pin ? `${connector.ref} #${connector.pin} · ${connector.label}` : connector.label`, issue #114), `cursor-grab` (`cursor-grabbing` while dragged), `select-none`. A note with a link shows a small link icon after the text (the link opens from the popover). The card's accessible name is `Note: <text>`.
 - Wire: a `GlowingWire` (same look as motor wires, `dark`) along `wireCurve(card, (port − card) normalized, port.position, port.direction)`.
 - Drag: pointer down on the card captures the pointer; each move casts a ray from the camera through the pointer (client coordinates relative to `gl.domElement`) and intersects the plane through the card's position facing the camera (normal = the camera's view direction), and the card and its wire follow (local state); on release `onMove` saves the new position. A press that moved less than 4 px is a click: `onSelect`. Read-only: no dragging, a click still selects.
 - `defaultNotePosition(port: WireEnd): Vec3`: `port.position + port.direction · 0.03 + (0, 0.04, 0)` (just above the port).
@@ -281,6 +281,7 @@ Notes as floating cards in the scene (issue #101). Rendered inside the canvas, n
 Uses only data Connection already holds: `robot.summary` and the cached `session.info()` (no extra commands).
 
 - Connection: state, current transport, and its `detail` (USB port name, Bluetooth device name, or IP); other transports that are available.
+- Wireless mode: `"Wi-Fi"` or `"Bluetooth"` (from `/lib/xrpcode/config.json` via `readConfig(session)` / `wirelessMode(cfg)` once when idle and `open`, or cached when running; issue #121).
 - Wi-Fi: configured (yes/no), SSID, connected, IP from `info().wifi`; if connected over Wi-Fi, RSSI from the last `/xrp/status` reply Connection received (`summary.transports.wifi.detail` is the IP; the panel calls `fetchRobotStatus(ip)` **once** when it opens, and on a **Refresh** click).
 - Robot: name, short id, model, firmware, XRPLib version, XRP local service version (with "update available" when it differs from `SERVICE_VERSION`), running.
 - Collapsible; on phones collapsed by default. Collapsed below 640 px it is a compact chip (`max-sm:w-auto`, `p-2`); open, or on wider screens, it is `w-64`.

@@ -17,9 +17,9 @@ export type WifiOpenResult =
   | { ok: true; url: string }
   | { ok: false; reason: "popup_blocked" | "closed" | "timeout" | "other_robot"; tried: string[]; otherName?: string };
 
-/** The remembered robot to open. */
+/** The robot to open over Wi-Fi (`id: null` when searching by name without a remembered id). */
 export interface WifiOpenTarget {
-  id: string;
+  id: string | null;
   name: string;
   lastIp: string | null;
 }
@@ -71,8 +71,10 @@ export function openRobotPageOverWifi(
 ): { result: Promise<WifiOpenResult>; cancel(): void } {
   const win = opts.win ?? window;
   const timeoutMs = opts.timeoutMs ?? 8000;
-  // Last known IP first (fast, works without mDNS), then the robot's local name.
-  const hosts = [target.lastIp, `${target.name}.local`].filter((h): h is string => h !== null);
+  const IPV4 = /^(\d{1,3}\.){3}\d{1,3}$/;
+  // Last known IP first (fast, works without mDNS), then the robot's local name (unless already an IP).
+  const fallbackHost = IPV4.test(target.name) ? target.name : `${target.name}.local`;
+  const hosts = [target.lastIp, fallbackHost].filter((h, idx, arr): h is string => h !== null && arr.indexOf(h) === idx);
   const candidates = hosts.map((h) => `http://${h}/`);
   const tried: string[] = [];
 
@@ -88,7 +90,7 @@ export function openRobotPageOverWifi(
         const status = await check(hosts[i]).catch(() => null);
         if (cancelled) return { ok: false, reason: "closed", tried: [...tried] };
         if (!status) continue;
-        if (status.id !== target.id) {
+        if (target.id !== null && status.id !== target.id) {
           return {
             ok: false,
             reason: "other_robot",
@@ -148,7 +150,7 @@ export function openRobotPageOverWifi(
     const data = e.data as { type?: unknown; id?: unknown; name?: unknown } | null;
     if (!data || data.type !== ROBOT_PAGE_LOADED) return;
     const url = tried[tried.length - 1];
-    if (data.id === target.id) {
+    if (target.id === null || data.id === target.id) {
       try {
         opened?.focus?.();
       } catch {

@@ -181,7 +181,7 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
     if (entry) editPath(entry.path);
   };
 
-  /** New panel from default: asks for a name, writes the file, selects it and opens it for editing. */
+  /** Custom panel: asks for a name, writes the file from the default layout, selects it and opens it for editing. */
   const newFromDefault = async () => {
     if (!session) return;
     const name = window.prompt(t("xrpcode.control.newPanelName", "Name of the new panel"), t("xrpcode.control.newPanelDefaultName", "My panel"));
@@ -249,10 +249,12 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
           busy={busy}
           hideEdit={!canEditFiles}
         />
-        <span className={"chip " + (control.listening ? "chip-success" : "")}>
-          <span aria-hidden className={"dot " + (control.listening ? "dot-success" : "")} />
-          {control.listening ? t("xrpcode.control.listening", "Robot is listening") : t("xrpcode.control.notListening", "Start a gamepad program from the Code page or a laptop, or power-cycle the robot")}
-        </span>
+        {control.listening && (
+          <span className="chip chip-success">
+            <span aria-hidden className="dot dot-success" />
+            {t("xrpcode.control.listening", "Robot is listening")}
+          </span>
+        )}
         {control.gamepadName && (
           <span className="chip chip-brand truncate" title={control.gamepadName}>
             <Gamepad2 size={14} /> {control.gamepadName}

@@ -65,7 +65,7 @@ function NotConnectedBanner({ slug }: { slug: string }) {
 export default function RobotShell() {
   const { slug = "" } = useParams();
   const { robots, robot, session, state } = useRobot(slug);
-  const { mode } = useConnection();
+  const { mode, env } = useConnection();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -123,7 +123,7 @@ export default function RobotShell() {
             <div className="flex h-dvh flex-col">
               {!immersive && (
                 <>
-                  <TopBar robot={current} appMode={mode === "app"} agentSidebar={agentSidebar} />
+                  <TopBar robot={current} appMode={mode === "app"} showDownload={mode !== "app" && env?.appSupported !== false && !phone} agentSidebar={agentSidebar} />
                   {!robot && !session && <NotConnectedBanner slug={slug} />}
                   <AppUpdateBanner />
                 </>

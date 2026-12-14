@@ -136,6 +136,8 @@ export interface RobotSummary {
   /** True while a USB port is queued or being probed to identify its robot. */
   checking?: boolean;
   lastSeen: number | null;
+  /** Transport used when the robot was last connected (#117). */
+  lastTransport?: TransportKind | null;
 }
 
 /**

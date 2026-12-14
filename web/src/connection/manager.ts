@@ -229,6 +229,7 @@ export class BrowserConnectionManager {
           connection: null,
           running: null,
           lastSeen: k?.lastSeen ?? null,
+          lastTransport: k?.lastTransport ?? null,
         };
         byKey.set(key, s);
       }
@@ -732,7 +733,8 @@ export class BrowserConnectionManager {
     } else {
       const name = normalizeName(text);
       if (!name) throw new RobotError("invalid_name", "Enter a robot name or an IP address");
-      host = name + ".local";
+      const known = this.known().find((k) => normalizeName(k.name) === name && k.lastIp);
+      host = known?.lastIp ?? `${name}.local`;
       stored = name;
     }
     const recent = [stored, ...this.recentRobotPages().filter((r) => r !== stored)].slice(0, MAX_RECENT_PAGES);

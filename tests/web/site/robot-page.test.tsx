@@ -12,8 +12,10 @@ vi.mock("@/vendor/xrpweb/locales/es/es.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/en/blockly.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/es/blockly.json", () => ({ default: {} }));
 vi.mock("@/coding/CodingPanel", async () => ({ default: (await import("./mock-modules")).codingPanel.CodingPanel }));
+vi.mock("@/twin/DigitalTwin", () => ({ DigitalTwin: () => <div>DIGITAL-TWIN</div> }));
+vi.mock("@/twin/ThumbnailProvider", () => ({ TwinThumbnailProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 const setAssetOrigin = vi.hoisted(() => vi.fn());
-vi.mock("@/coding/xrpweb-url", () => ({ setAssetOrigin }));
+vi.mock("@/site/asset-url", () => ({ setAssetOrigin, assetOrigin: () => "https://site.example", siteAssetUrl: (p: string) => p }));
 vi.mock("@/control/ControlPanel", async () => (await import("./mock-modules")).controlPanel);
 vi.mock("@/components/connection/ConnectionTab", async () => (await import("./mock-modules")).connectionTab);
 
@@ -56,17 +58,32 @@ describe("robot-page bundle", () => {
     expect(await screen.findByText("CONNECTION-TAB id1")).toBeInTheDocument();
   });
 
-  it("laptop: Code link first, #/code is the default and lazily renders the Coding Panel, no Twin/Agent", async () => {
+  it("laptop: all 5 SUBPAGES links in order, #/code default, #/twin and #/agent available (#87)", async () => {
     window.location.hash = "";
-    render(<RobotPageApp />);
+    const { unmount } = render(<RobotPageApp />);
     expect(await screen.findByText("CODING-PANEL")).toBeInTheDocument();
     expect(window.location.hash).toBe("#/code");
     const names = screen.getAllByRole("link").map((l) => l.textContent);
     expect(names.indexOf("Code")).toBeGreaterThanOrEqual(0);
     expect(names.indexOf("Code")).toBeLessThan(names.indexOf("Control"));
-    for (const name of ["Robot", "Agent"]) expect(screen.queryByRole("link", { name })).toBeNull();
+    expect(names.indexOf("Control")).toBeLessThan(names.indexOf("Robot"));
+    expect(names.indexOf("Robot")).toBeLessThan(names.indexOf("Agent"));
+    expect(names.indexOf("Agent")).toBeLessThan(names.indexOf("Connection"));
     expect(screen.getByRole("link", { name: /XRPCode/ })).toHaveAttribute("href", "https://xrpcode.cornellcuprobotics.com/");
     expect(setAssetOrigin).toHaveBeenCalledWith(new URL(import.meta.url).origin);
+    unmount();
+
+    window.location.hash = "#/twin";
+    const r2 = render(<RobotPageApp />);
+    expect(await screen.findByText("DIGITAL-TWIN")).toBeInTheDocument();
+    r2.unmount();
+
+    window.location.hash = "#/agent";
+    render(<RobotPageApp />);
+    expect(await screen.findByRole("link", { name: "Download the xrpVibe app" })).toHaveAttribute(
+      "href",
+      "https://xrpcode.cornellcuprobotics.com/download",
+    );
   });
 
   it("posts the loaded message to its opener exactly once", async () => {

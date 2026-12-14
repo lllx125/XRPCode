@@ -32,8 +32,8 @@ describe("vercel.json", () => {
     expect(matchVercelRule(config.rewrites, "/alice-0c85e/code")?.rule).toBe(last);
   });
 
-  it("serves /robot-page/**, /xrpweb/** and /firmware-loader/** with CORS headers", () => {
-    for (const p of ["/robot-page/v1/robot-page.js", "/xrpweb/x", "/firmware-loader/boards/XRPLib/index.json"]) {
+  it("serves /robot-page/**, /xrpweb/**, /firmware-loader/** and /models/** with CORS headers", () => {
+    for (const p of ["/robot-page/v1/robot-page.js", "/xrpweb/x", "/firmware-loader/boards/XRPLib/index.json", "/models/xrp/board-map.json"]) {
       const headers = matchVercelHeaders(config.headers, p).flatMap((r) => r.headers);
       expect(headers).toContainEqual({ key: "Access-Control-Allow-Origin", value: "*" });
     }

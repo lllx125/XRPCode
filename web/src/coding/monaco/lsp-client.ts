@@ -14,7 +14,7 @@ import { Uri } from 'vscode';
 import JSZip from 'jszip';
 
 import { firmwareLoaderUrl } from '@/robot-setup/firmware-loader';
-import { assetOrigin, xrpwebAssetUrl } from '../xrpweb-url';
+import { xrpwebAssetUrl } from '../xrpweb-url';
 // `?url&no-inline`: the worker is emitted as a file and imported as its URL. The robot-page build
 // is a Vite library build, which would otherwise inline the asset as a `data:` URL that no
 // worker shim can load.
@@ -47,12 +47,9 @@ function compareVersions(a: string, b: string): number {
  * release is used as a reasonable default. Returns null if the registry can't be
  * read or has no usable versions, in which case the XRPLib stubs are skipped.
  */
-/** A site-relative URL on the asset origin (the site, not the robot, on the robot page: issue #87). */
-const siteUrl = (relativeUrl: string): string => new URL(relativeUrl, assetOrigin() + '/').href;
-
 async function resolveLatestXrplibZipUrl(): Promise<string | null> {
     try {
-        const res = await fetch(siteUrl(firmwareLoaderUrl('boards/XRPLib/index.json')));
+        const res = await fetch(firmwareLoaderUrl('boards/XRPLib/index.json'));
         if (!res.ok) return null;
         const json = await res.json();
         const versions: { dir?: string; version?: string }[] = Array.isArray(json?.versions)
@@ -67,7 +64,7 @@ async function resolveLatestXrplibZipUrl(): Promise<string | null> {
                 latestDir = v.dir;
             }
         }
-        return latestDir ? siteUrl(firmwareLoaderUrl(`boards/XRPLib/${latestDir}/xrplib.zip`)) : null;
+        return latestDir ? firmwareLoaderUrl(`boards/XRPLib/${latestDir}/xrplib.zip`) : null;
     } catch (e) {
         console.error('resolveLatestXrplibZipUrl failed', e);
         return null;

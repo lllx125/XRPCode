@@ -74,13 +74,27 @@ export function RobotCard({
   const name =
     summary.name ?? (unidentified && summary.transports.usb ? t("xrpcode.connection.unknownUsb", "XRP on USB") : "XRP");
 
-  // "last connected 3 days ago" for an offline remembered robot.
-  const lastSeen =
+  // "last connected 3 days ago via Wi-Fi" for an offline remembered robot (#117).
+  const methodName =
+    summary.lastTransport === "usb"
+      ? t("xrpcode.transport.usb", "USB")
+      : summary.lastTransport === "bluetooth"
+        ? t("xrpcode.transport.bluetooth", "Bluetooth")
+        : summary.lastTransport === "wifi"
+          ? t("xrpcode.transport.wifi", "Wi-Fi")
+          : null;
+  const relTime =
     offline && summary.lastSeen !== null
-      ? t("xrpcode.connection.lastConnected", "last connected {{time}}", {
-          time: formatRelativeTime(summary.lastSeen, i18n.resolvedLanguage ?? i18n.language ?? "en"),
-        })
+      ? formatRelativeTime(summary.lastSeen, i18n.resolvedLanguage ?? i18n.language ?? "en")
       : null;
+  const lastSeen = relTime
+    ? methodName
+      ? t("xrpcode.connection.lastConnectedVia", "last connected {{time}} via {{method}}", {
+          time: relTime,
+          method: methodName,
+        })
+      : t("xrpcode.connection.lastConnected", "last connected {{time}}", { time: relTime })
+    : null;
 
   // State text and the color of the dot in front of it. The first match wins.
   // Offline remembered robots omit "offline" and show only "last connected ...".

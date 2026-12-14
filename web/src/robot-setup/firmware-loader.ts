@@ -17,24 +17,26 @@
 // Copied from Open-STEM/XRPWeb `src/utils/firmware-loader.ts` (GPL-3.0); only the asset base
 // URL differs (specs/robot-setup.md).
 
+import { siteAssetUrl } from "@/site/asset-url";
+
 /**
  * App asset base. XRPWeb used `/public/` in dev and `./` in production; XRPCode serves the
- * website from the domain root (Vite `base`), so URLs are absolute paths. (Changed from XRPWeb.)
+ * website from the domain root (or `assetOrigin()` when running on the robot-served page, #109).
  */
 const APP_BASE: string = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 
 /** Build a URL for a static asset relative to the app deployment root. */
 export function appAssetUrl(relativePath: string): string {
     const clean = relativePath.replace(/^\//, '');
-    return `${APP_BASE}${clean}`;
+    return siteAssetUrl(`${APP_BASE}${clean}`);
 }
 
-export const FIRMWARE_LOADER_BASE = appAssetUrl('firmware-loader/');
+export const FIRMWARE_LOADER_BASE = `${APP_BASE}firmware-loader/`;
 
-/** Build a URL for a file under the firmware-loader public directory. */
+/** Build a URL for a file under the firmware-loader public directory (evaluated lazily for `setAssetOrigin`, #109). */
 export function firmwareLoaderUrl(relativeToFirmwareRoot: string): string {
     const clean = relativeToFirmwareRoot.replace(/^\//, '');
-    return `${FIRMWARE_LOADER_BASE}${clean}`;
+    return appAssetUrl(`firmware-loader/${clean}`);
 }
 
 /**

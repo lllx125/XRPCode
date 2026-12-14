@@ -1,6 +1,7 @@
 // Motor picker: the two motor pictures; clicking one adds that motor to the scene.
 // See specs/digital-twin.md -> AddMotorMenu.tsx.
 import { useEffect, useRef } from "react";
+import { siteAssetUrl } from "@/site/asset-url";
 import type { MotorType } from "./twin-file";
 
 const CHOICES: { type: MotorType; name: string; picture: string }[] = [
@@ -43,7 +44,7 @@ export function AddMotorMenu({ onPick, onClose }: Props) {
             onClose();
           }}
         >
-          <img src={c.picture} alt="" width={128} height={96} className="h-24 w-32 object-contain" />
+          <img src={siteAssetUrl(c.picture)} alt="" width={128} height={96} className="h-24 w-32 object-contain" />
           {c.name}
         </button>
       ))}

@@ -124,4 +124,11 @@ describe("openRobotPageOverWifi", () => {
     expect(f.open).toHaveBeenCalledTimes(1);
     expect(f.open).toHaveBeenCalledWith("http://arkart.local/", "_blank");
   });
+
+  it("accepts any robot when target.id is null (Search by name, #116)", async () => {
+    const f = fakeWin();
+    const h = openRobotPageOverWifi({ id: null, name: "arkart", lastIp: null }, { win: f.win });
+    f.post({ type: ROBOT_PAGE_LOADED, id: "any-id", name: "arkart" });
+    await expect(h.result).resolves.toEqual({ ok: true, url: "http://arkart.local/" });
+  });
 });

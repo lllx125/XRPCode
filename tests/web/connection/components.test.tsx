@@ -109,7 +109,7 @@ afterEach(cleanup);
 
 /** A remembered robot that is not reachable right now. */
 const offlineRobot = () =>
-  robot({ model: "SparkFun XRP Controller with RP2350", transports: { bluetooth: { available: false, detail: "" } }, lastSeen: Date.now() - 3 * 86400_000 });
+  robot({ model: "SparkFun XRP Controller with RP2350", transports: { bluetooth: { available: false, detail: "" } }, lastSeen: Date.now() - 3 * 86400_000, lastTransport: "wifi" });
 
 describe("ConnectionPanel", () => {
   it("shows a USB + Bluetooth robot only in the USB section", () => {
@@ -151,14 +151,22 @@ describe("ConnectionPanel", () => {
     expect(tip?.textContent).toMatch(/LED/);
   });
 
-  it("browser mode: Search buttons in the headers, empty hints, no Wi-Fi section", () => {
+  it("browser mode: Search buttons in the headers, empty hints, Wi-Fi section with Search by name", () => {
     conn = base();
     inRouter(<ConnectionPanel />);
     const usb = within(screen.getByRole("region", { name: "USB" }));
     usb.getByRole("button", { name: "Search USB" });
     usb.getByText("Plug in your XRP, then click Search USB.");
     within(screen.getByRole("region", { name: "Bluetooth" })).getByRole("button", { name: "Search Bluetooth" });
-    expect(screen.queryByRole("region", { name: "Wi-Fi" })).toBeNull();
+    const wifi = within(screen.getByRole("region", { name: "Wi-Fi" }));
+    fireEvent.click(wifi.getByRole("button", { name: "Search by name" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Search by name" }));
+    fireEvent.change(dialog.getByLabelText("Robot name or address"), { target: { value: "bob" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Open" }));
+    expect(openRobotPageOverWifi).toHaveBeenCalledWith(
+      { id: null, name: "bob", lastIp: null },
+      expect.objectContaining({ onTry: expect.any(Function) }),
+    );
     // Nothing remembered: My robots is hidden.
     expect(screen.queryByRole("region", { name: "My robots" })).toBeNull();
   });
@@ -172,7 +180,7 @@ describe("ConnectionPanel", () => {
     expect(mine.queryByText(/RP2350/)).toBeNull();
     expect(mine.queryByText("d500a")).toBeNull();
     expect(mine.queryByText(/\boffline\b/)).toBeNull();
-    expect(mine.getByText("last connected 3 days ago")).toBeTruthy();
+    expect(mine.getByText("last connected 3 days ago via Wi-Fi")).toBeTruthy();
     fireEvent.click(mine.getByRole("button", { name: "Forget alice" }));
     expect(conn.browser.forget).toHaveBeenCalledWith("bd545c596a4d500a");
 
@@ -234,21 +242,18 @@ describe("ConnectionPanel", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("in use by another tab or program"));
   });
 
-  it("iPhone browser mode: no Search buttons, the 'Open a robot by address' fallback instead", () => {
-    conn = base({ env: env({ os: "ios", mobile: true, webSerial: false, webBluetooth: false, appSupported: false }) });
+  it("mobile browser mode: desktop layout without USB (Bluetooth, Wi-Fi with Search by name, My robots)", () => {
+    conn = base({
+      env: env({ os: "ios", mobile: true, webSerial: false, webBluetooth: false, appSupported: false }),
+      robots: [offlineRobot()],
+    });
     inRouter(<ConnectionPanel />);
-    expect(screen.queryByText("Search USB")).toBeNull();
-    expect(screen.queryByText("Search Bluetooth")).toBeNull();
-    const form = within(screen.getByRole("region", { name: "Open a robot by address" }));
-    fireEvent.change(form.getByLabelText("Robot name or address"), { target: { value: "xrp-0c85e" } });
-    fireEvent.click(form.getByRole("button", { name: "Open" }));
-    expect(conn.browser.openRobotPage).toHaveBeenCalledWith("xrp-0c85e");
-  });
-
-  it("the address fallback is not shown when the browser has Web Serial or Web Bluetooth", () => {
-    conn = base();
-    inRouter(<ConnectionPanel />);
+    expect(screen.queryByRole("region", { name: "USB" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Open a robot by address" })).toBeNull();
+    const bt = within(screen.getByRole("region", { name: "Bluetooth" }));
+    expect(bt.getByRole("button", { name: "Search Bluetooth" })).toBeDisabled();
+    within(screen.getByRole("region", { name: "Wi-Fi" })).getByRole("button", { name: "Search by name" });
+    within(screen.getByRole("region", { name: "My robots" })).getByText("alice");
   });
 });
 
@@ -555,16 +560,19 @@ describe("WirelessModeCard", () => {
     expect(radio("Bluetooth").getAttribute("aria-checked")).toBe("true");
   });
 
-  it("Bluetooth over a Wi-Fi link warns, then disables Wi-Fi and restarts", async () => {
+  it("Bluetooth over a Wi-Fi link warns, closes modal, disables Wi-Fi and restarts without reading config on dead link (#118)", async () => {
     vi.mocked(readConfig).mockResolvedValueOnce(wifiCfg() as never);
     card({ link: "wifi" });
     await screen.findByText(/Bluetooth: off/);
+    const initialReads = vi.mocked(readConfig).mock.calls.length;
     fireEvent.click(radio("Bluetooth"));
     expect(screen.getByRole("dialog", { name: "Turn off Wi-Fi?" })).toBeTruthy();
     expect(screen.getByText(/This connection will drop/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Turn off Wi-Fi" }));
     await waitFor(() => expect(restart).toHaveBeenCalled());
     expect(setWifiEnabled).toHaveBeenCalledWith(session, false);
+    expect(screen.queryByRole("dialog", { name: "Turn off Wi-Fi?" })).toBeNull();
+    expect(vi.mocked(readConfig).mock.calls.length).toBe(initialReads);
   });
 
   it("Wi-Fi with a saved disabled network enables it and restarts", async () => {

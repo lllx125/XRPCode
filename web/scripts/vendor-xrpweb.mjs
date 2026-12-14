@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import {
   cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,6 +60,7 @@ const outDir = path.join(webDir, "src/vendor/xrpweb");
 const sourceFile = path.join(outDir, "SOURCE");
 
 if (isCurrent()) {
+  ensureBlocklyMedia();
   console.log(`vendor-xrpweb: up to date (${commit.slice(0, 7)})`);
   process.exit(0);
 }
@@ -70,8 +72,22 @@ try {
   const r = spawnSync("tar", ["-xzf", tarball, "-C", tmp, "--strip-components=1"], { stdio: "inherit" });
   if (r.status !== 0) fail(`tar failed extracting ${tarball}`);
   vendor(tmp);
+  ensureBlocklyMedia();
 } finally {
   rmSync(tmp, { recursive: true, force: true });
+}
+
+/** Copies Blockly's sprite/sound assets into `public/xrpweb/blockly-media/` (#125). */
+function ensureBlocklyMedia() {
+  const dest = path.join(webDir, "public/xrpweb/blockly-media");
+  if (existsSync(path.join(dest, "sprites.png"))) return;
+  try {
+    const req = createRequire(import.meta.url);
+    const media = path.join(path.dirname(req.resolve("blockly")), "media");
+    if (existsSync(media)) cpSync(media, dest, { recursive: true });
+  } catch {
+    /* blockly package unavailable in isolated script tests */
+  }
 }
 
 function fail(message) {

@@ -1,5 +1,5 @@
 // The built-in "Default gamepad" entry of the layout dropdown (see specs/control-panel.md).
-// Written in the same JSON format as user panels so "New panel from default" can copy it.
+// Written in the same JSON format as user panels so "Custom panel" can copy it.
 import type { PanelLayout } from "./layout";
 
 export const DEFAULT_LAYOUT: PanelLayout = {

@@ -5,6 +5,8 @@ import * as THREE from "three";
 import { Html } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
 import { Link2 } from "lucide-react";
+import type { Connector } from "./board-map";
+import { kindColor } from "./Connectors";
 import { GlowingWire, wireCurve, type WireEnd } from "./Motors";
 import type { TwinFile, TwinNote, Vec3 } from "./twin-file";
 
@@ -22,13 +24,15 @@ interface NoteCardsProps {
   notes: TwinFile["notes"];
   /** World position and normal of every connector (only notes on known connectors are shown). */
   ports: Map<string, WireEnd>;
+  /** Connector metadata (for port color and short name tab, #114). */
+  connectors?: Map<string, Connector>;
   dark: boolean;
   readOnly: boolean;
   onSelect(connectorId: string): void;
   onMove(connectorId: string, position: Vec3): void;
 }
 
-export function NoteCards({ notes, ports, dark, readOnly, onSelect, onMove }: NoteCardsProps) {
+export function NoteCards({ notes, ports, connectors, dark, readOnly, onSelect, onMove }: NoteCardsProps) {
   return (
     <>
       {Object.entries(notes).map(([id, note]) => {
@@ -39,6 +43,7 @@ export function NoteCards({ notes, ports, dark, readOnly, onSelect, onMove }: No
             key={id}
             note={note}
             port={port}
+            connector={connectors?.get(id)}
             dark={dark}
             readOnly={readOnly}
             onSelect={() => onSelect(id)}
@@ -53,13 +58,19 @@ export function NoteCards({ notes, ports, dark, readOnly, onSelect, onMove }: No
 interface NoteCardProps {
   note: TwinNote;
   port: WireEnd;
+  connector?: Connector;
   dark: boolean;
   readOnly: boolean;
   onSelect(): void;
   onMove(position: Vec3): void;
 }
 
-function NoteCard({ note, port, dark, readOnly, onSelect, onMove }: NoteCardProps) {
+export function shortPortLabel(c: Connector | undefined): string | null {
+  if (!c) return null;
+  return c.pin ? `${c.ref} #${c.pin} · ${c.label}` : c.label;
+}
+
+function NoteCard({ note, port, connector, dark, readOnly, onSelect, onMove }: NoteCardProps) {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
   const saved = note.position ?? defaultNotePosition(port);
@@ -116,6 +127,9 @@ function NoteCard({ note, port, dark, readOnly, onSelect, onMove }: NoteCardProp
     setLive(null);
   }
 
+  const color = connector ? kindColor(connector.kind) : undefined;
+  const portLabel = shortPortLabel(connector);
+
   return (
     <>
       <GlowingWire curve={curve} dark={dark} />
@@ -127,7 +141,7 @@ function NoteCard({ note, port, dark, readOnly, onSelect, onMove }: NoteCardProp
           tabIndex={0}
           aria-label={`Note: ${note.text}`}
           className={
-            "w-max max-w-[14rem] select-none whitespace-pre-wrap break-words rounded-xl border border-line bg-surface/90 px-2.5 py-1.5 text-xs text-fg shadow-pop backdrop-blur-md " +
+            "flex flex-col items-start select-none " +
             (readOnly ? "cursor-pointer" : live ? "cursor-grabbing" : "cursor-grab")
           }
           onPointerDown={onPointerDown}
@@ -140,8 +154,24 @@ function NoteCard({ note, port, dark, readOnly, onSelect, onMove }: NoteCardProp
             }
           }}
         >
-          {note.text}
-          {note.link && <Link2 size={12} className="ml-1 inline align-[-2px] text-muted" aria-hidden />}
+          {portLabel && (
+            <span
+              className="max-w-[13rem] truncate rounded-t-md border-2 border-b-0 px-2 py-0.5 text-[10px] font-semibold leading-tight text-neutral-950"
+              style={color ? { backgroundColor: color, borderColor: color } : undefined}
+            >
+              {portLabel}
+            </span>
+          )}
+          <div
+            style={color ? { borderColor: color } : undefined}
+            className={
+              "w-max max-w-[14rem] whitespace-pre-wrap break-words rounded-xl border-2 bg-surface/90 px-2.5 py-1.5 text-xs text-fg shadow-pop backdrop-blur-md " +
+              (portLabel ? "rounded-tl-none" : "border-line")
+            }
+          >
+            {note.text}
+            {note.link && <Link2 size={12} className="ml-1 inline align-[-2px] text-muted" aria-hidden />}
+          </div>
         </div>
       </Html>
     </>

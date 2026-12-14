@@ -3,14 +3,17 @@ import { AgentChat } from "@/agent/AgentChat";
 import { useConnection } from "@/connection/react";
 import { useTranslation } from "@/site/i18n";
 import { isPhone } from "@/site/routes";
-import { useCurrentRobot } from "@/site/RobotContext";
+import { useCurrentRobot, type CurrentRobot } from "@/site/RobotContext";
 
 /**
- * The agent runs only in the xrpVibe app. In the browser, phones get a "use a laptop"
- * message (phones only drive and run programs); laptops go to the Download page.
+ * Shared Agent route component (used by both the main site and the Wi-Fi robot page).
+ * The agent runs only in the xrpVibe app: phones see a "use a laptop" message,
+ * robot-page laptops see a link to download xrpVibe on the main site, and main-site
+ * browser laptops redirect to `/download`.
  */
-export default function Agent() {
-  const robot = useCurrentRobot();
+export function AgentView({ robot: propRobot, downloadHref }: { robot?: CurrentRobot; downloadHref?: string }) {
+  const ctxRobot = useCurrentRobot();
+  const robot = propRobot ?? ctxRobot;
   const { mode, env } = useConnection();
   const { t } = useTranslation();
   if (mode === "app") return <AgentChat robot={robot} />;
@@ -28,5 +31,26 @@ export default function Agent() {
       </div>
     );
   }
+  if (mode === "robotPage" || downloadHref) {
+    return (
+      <div className="mx-auto max-w-xl p-6">
+        <div className="card flex flex-col items-start gap-4 p-6">
+          <p className="text-lg text-fg">
+            {t(
+              "xrpcode.robot.agentNeedsApp",
+              "The coding agent runs locally in the xrpVibe desktop app. Download xrpVibe and open this robot from XRPCode to use the agent.",
+            )}
+          </p>
+          <a href={downloadHref ?? "https://xrpcode.cornellcuprobotics.com/download"} className="btn btn-primary">
+            {t("xrpcode.download.title", "Download the xrpVibe app")}
+          </a>
+        </div>
+      </div>
+    );
+  }
   return <Navigate to="/download" replace />;
+}
+
+export default function Agent() {
+  return <AgentView />;
 }

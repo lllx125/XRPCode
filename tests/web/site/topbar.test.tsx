@@ -60,6 +60,13 @@ describe("TopBar", () => {
     expect(screen.queryByRole("link", { name: /XRPVibe/ })).toBeNull();
   });
 
+  it("hides the Download link on mobile phones (#123)", async () => {
+    mockWidth(true);
+    renderBar(robot(false));
+    await screen.findByRole("link", { name: "Robot" });
+    expect(screen.queryByRole("link", { name: /XRPVibe/ })).toBeNull();
+  });
+
   it("highlights the current subpage link", async () => {
     renderBar(robot(false));
     const twin = await screen.findByRole("link", { name: "Robot" });

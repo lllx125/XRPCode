@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import { useGLTF, TransformControls, Html } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
+import { siteAssetUrl } from "@/site/asset-url";
 import { Glow, kindColor } from "./Connectors";
 import type { TwinMotor, MotorType, Vec3 } from "./twin-file";
 
@@ -96,7 +97,7 @@ interface MotorProps {
 
 function MotorModel(props: MotorProps) {
   const { motor, selected, gizmoMode, wiring, dark, port, portLabel, onSelect, onContextMenu, onStartWire, onPlaced, onConnector } = props;
-  const gltf = useGLTF(MOTOR_MODEL_URLS[motor.type]);
+  const gltf = useGLTF(siteAssetUrl(MOTOR_MODEL_URLS[motor.type]));
   const scene = useMemo(() => gltf.scene.clone(true), [gltf.scene]);
   const group = useMemo(() => new THREE.Group(), []);
   // TransformControls gets a ref object, not the group itself: drei attaches a bare object only if

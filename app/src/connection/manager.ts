@@ -602,6 +602,7 @@ export class ConnectionManager implements SessionHost {
         connection: null,
         running: null,
         lastSeen: k?.lastSeen ?? null,
+        lastTransport: k?.lastTransport ?? null,
       };
       byKey.set(id, s);
       return s;

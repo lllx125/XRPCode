@@ -109,7 +109,7 @@ The file format of every panel file (`/panels/<name>.json` and the legacy `/cont
 
 ### web/src/control/default-layout.ts
 
-- `DEFAULT_LAYOUT: PanelLayout` (`title: "Default gamepad"`), the built-in **Default gamepad** entry of the layout dropdown, expressed in the same JSON format as user panels so **New panel from default** can copy it. Grid `[12, 6]`, widgets as `(x, y, w, h)`:
+- `DEFAULT_LAYOUT: PanelLayout` (`title: "Default gamepad"`), the built-in **Default gamepad** entry of the layout dropdown, expressed in the same JSON format as user panels so **Custom panel** can copy it. Grid `[12, 6]`, widgets as `(x, y, w, h)`:
   - `button BUMPER_L (0,0,2,1)`, `button TRIGGER_L (2,0,2,1)`, `button TRIGGER_R (8,0,2,1)`, `button BUMPER_R (10,0,2,1)` (labels LB, LT, RT, RB).
   - `joystick [X1, Y1] (0,1,4,5)`, `joystick [X2, Y2] (8,1,4,5)`.
   - `button BACK (4,1,2,1)`, `button START (6,1,2,1)`.
@@ -137,7 +137,7 @@ The robot's panel list (issue #97). No registry file: the folder is the registry
 
 - `<LayoutPicker entries selection onSelect(sel) onReload() onEdit() onNewFromDefault() canEdit hideEdit busy>` (`hideEdit` hides the two editing items; set when `canEditFiles` is false): replaces the old ⋮ menu (issue #97).
   - A dropdown button (`aria-label="Layout"`) showing the selected entry's title (`None`, `Default gamepad`, or the panel title) with a chevron. Its menu lists **None**, **Default gamepad**, a separator, then every panel entry (title; an entry with an `error` shows a warning icon), the selected one checked. Picking one calls `onSelect`.
-  - Below a separator in the same menu: **Edit layout** (enabled only when a robot panel is selected and `canEdit`), **New panel from default** (`canEdit`), **Reload panels**.
+  - Below a separator in the same menu: **Edit layout** (enabled only when a robot panel is selected and `canEdit`), **Custom panel** (`canEdit`, issue #112), **Reload panels**.
   - `canEdit` is `false` without a session, while a program runs (commands are refused), and on the robot page when it has no Code tab (phones); disabled items show why in their `title`.
   - Keyboard accessible (`role="menu"`, arrow keys, `Escape` closes).
 
@@ -176,7 +176,7 @@ The robot's panel list (issue #97). No registry file: the folder is the registry
   - **Safety**: on `visibilitychange` to hidden, window `blur`, `pagehide`, or `dispose()`: `state.resetAll()` and send one all-neutral update immediately (if listening), including every defined named input at its rest value, so a robot never keeps driving after the user leaves the panel.
   - **Old library**: if a program runs (`session.running`) for 3 s without PROGRAM_START while the robot's `info().xrplib` is missing or below `2.2.1` (`isVersionNewer("2.2.1", xrplib)`), calls `onOldLibrary` listeners once per run (`onOldLibrary(cb): () => void`). The sender has no UI.
   - `dispose()`.
-- The panel shows the listening state: "Robot is listening" (green) while active; otherwise "Run a program that uses the gamepad".
+- The panel shows the listening state chip `"Robot is listening"` (green) only while active; when not listening, no not-listening chip is rendered (issue #111).
 
 ### web/src/control/ControlBridge.tsx
 
@@ -188,11 +188,11 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
 
 ### web/src/control/ControlPanel.tsx
 
-- `<ControlPanel robot: CurrentRobot canEditFiles?: boolean>` (`canEditFiles` default `true`; the robot-page bundle passes `false` when it has no Code tab, i.e. on phones: then **Edit layout** and **New panel from default** are hidden).
+- `<ControlPanel robot: CurrentRobot canEditFiles?: boolean>` (`canEditFiles` default `true`; the robot-page bundle passes `false` when it has no Code tab, i.e. on phones: then **Edit layout** and **Custom panel** are hidden).
 - On mount (and **Reload panels**): if `robot.session` exists and not running, `loadPanels(session)` (registry); if a program is running (commands are refused while running), `cachedPanels(robotId)` (else an empty list). The shown layout is `resolveSelection(getSelection(robotId), entries)`: `"none"` → empty panel with "No layout selected. Pick one from the Layout menu"; `"default"` → `DEFAULT_LAYOUT`; a path → that entry's layout, or its error with an **Edit layout** button.
 - Picking an entry in `<LayoutPicker>` shows it immediately (no robot read: the entries are already loaded) and stores it with `setSelection`.
-- Renders: header (`<LayoutPicker>` in place of the title, listening state — when not listening, `"Start a gamepad program from the Code page or a laptop, or power-cycle the robot"`, gamepad name, **Full screen** button, keyboard legend toggle), `<PanelCanvas>`.
-  - **New panel from default**: asks for a name (prompt dialog, default `"My panel"`), `createPanel(session, name, DEFAULT_LAYOUT)` (on `PanelExistsError` asks "Replace /panels/<x>.json?"), selects the new path, then opens it like Edit layout.
+- Renders: header (`<LayoutPicker>` in place of the title, `"Robot is listening"` chip only when `listening` is true, gamepad name, **Full screen** button, keyboard legend toggle), `<PanelCanvas>`.
+  - **Custom panel** (issue #112, replaces "New panel from default"): asks for a name (prompt dialog, default `"My panel"`), `createPanel(session, name, DEFAULT_LAYOUT)` (on `PanelExistsError` asks "Replace /panels/<x>.json?"), selects the new path, then opens it like Edit layout.
   - **Edit layout**: navigates to `/(slug)/code?open=<selected path>`.
 - **Named inputs status** (issue #97): when the shown layout uses named inputs and the robot is listening, inputs not in `useControl().definedNames` are listed in a small dismissible note: "The running program does not declare: $lights, $arm" (their widgets still move but nothing is sent). Hidden in full screen.
 - Uses `useControl()` (no own sender): widgets write to its `InputState` `touch` source (named inputs through `setNamed`; `defineNamed` is called for every named input of the shown layout with its rest value); the shown layout's `keys` and `gamepad` map are passed with `setLayoutKeys` / `setLayoutGamepad`, and `layoutNamedInputs` with `setWantedNames`; all three are cleared on unmount and when the selection changes.
@@ -238,7 +238,7 @@ while True:
 ```
 
 - `define_variable` sends VAR_DEF (id ≥ 38) to the client; the panel matches it by name. `VAR_TYPE_INT` also works (values rounded). `get_variable` returns the type's zero until the panel sends a value.
-- The docs page `docs/control-panels.md` (written by hand, listed in `docs/index.md`; Doc module rules) explains: picking a layout, the `/panels/` folder, the file format with every widget and field (this spec's `layout.ts` section, in user words), named inputs with the Python snippet above, `keys` and `gamepad` maps, and **New panel from default**. Agents read it through the docs tools.
+- The docs page `docs/control-panels.md` (written by hand, listed in `docs/index.md`; Doc module rules) explains: picking a layout, the `/panels/` folder, the file format with every widget and field (this spec's `layout.ts` section, in user words), named inputs with the Python snippet above, `keys` and `gamepad` maps, and **Custom panel**. Agents read it through the docs tools.
 
 ### web/src/control/device.ts
 
@@ -293,7 +293,7 @@ while True:
 
 - No panels → default gamepad; the legacy `/control_panel.json` only → it is selected; a stored selection `/panels/arm.json` → its widgets; an invalid selected file → error with Edit layout. While running, the cached panels are used and no `listDir`/`readFile` happens.
 - The Layout dropdown lists None, Default gamepad and every panel; picking one switches without robot reads and is remembered per robot (`xrpcode.control.selected.<id>`); None shows the empty message.
-- **New panel from default** asks for a name, writes `/panels/<slug>.json` with the default widgets, selects it and navigates to `code?open=/panels/<slug>.json`; an existing file asks before replacing.
+- **Custom panel** asks for a name, writes `/panels/<slug>.json` with the default widgets, selects it and navigates to `code?open=/panels/<slug>.json`; an existing file asks before replacing.
 - With a named-input layout while listening and no def for `$arm`, the "does not declare: $arm" note is shown.
 - A layout with a `readout` widget loads with a warning and without that widget.
 - Full screen: clicking **Full screen** hides the header (no `Layout` dropdown), shows **Exit full screen**, and calls `requestFullscreen` on the panel root (mocked); clicking **Exit full screen** or pressing `Escape` restores the header; a `fullscreenchange` event with `document.fullscreenElement` back to `null` also restores it.

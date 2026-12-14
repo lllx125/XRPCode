@@ -2,7 +2,6 @@
 // (specs/coding-panel.md -> Tests). Needs `pnpm --filter ./web vendor` to have run.
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import "blockly/blocks"; // stock blocks (loops, logic, math), registered like the editor does
 import { describe, expect, it } from "vitest";
 import { currentToolbox, blocklyToPython, loadXrpBlockly } from "@/coding/blockly/setup";
 import { parseBlocks } from "@/coding/blocks-format";

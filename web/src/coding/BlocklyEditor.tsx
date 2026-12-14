@@ -8,6 +8,7 @@ import { useTheme } from "@/site/theme";
 import { parseBlocks } from "./blocks-format";
 import { blocklyToPython, createThemes, currentToolbox, loadXrpBlockly, type LoadedBlockly } from "./blockly/setup";
 import { onToolboxChanged } from "./blockly/plugins";
+import { xrpwebAssetUrl } from "./xrpweb-url";
 
 export interface BlocklyEditorProps {
   /** Absolute path; also the key under which the viewport is remembered. */
@@ -76,10 +77,11 @@ export function BlocklyEditor({ path, text, onChange, fontSize, robotKey = "" }:
     const themes = (themesRef.current ??= createThemes(Blockly));
     const ws = Blockly.inject(host.current, {
       toolbox: loaded.toolbox as never,
+      media: xrpwebAssetUrl("blockly-media/"),
       move: { scrollbars: { horizontal: true, vertical: true }, drag: true, wheel: true },
       zoom: { controls: true, wheel: false, startScale: fontSize / BASE_FONT_SIZE, maxScale: 4, minScale: 0.1, scaleSpeed: 1.2, pinch: false },
       trashcan: true,
-      grid: { spacing: 20, length: 3, colour: "#ccc", snap: true },
+      grid: { spacing: 20, length: 1, colour: resolved === "dark" ? "#3a3a3a" : "#ccc", snap: true },
       theme: resolved === "dark" ? themes.dark : themes.modern,
     }) as WorkspaceSvg;
     wsRef.current = ws;

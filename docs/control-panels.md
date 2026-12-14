@@ -9,7 +9,7 @@ Open the **Layout** menu in the Control page header:
 - **None**: an empty panel.
 - **Default gamepad**: the built-in gamepad (sticks, A/B/X/Y, D-pad, bumpers).
 - **Every panel on the robot**: one entry per file in `/panels/` (and the older `/control_panel.json`). A file with a mistake is listed with a warning sign; pick it to see the error and press **Edit layout**.
-- **Edit layout** opens the selected file in the Code page. **New panel from default** asks for a name, creates `/panels/<name>.json` from the default gamepad and opens it. **Reload panels** reads the robot again.
+- **Edit layout** opens the selected file in the Code page. **Custom panel** asks for a name, creates `/panels/<name>.json` from the default gamepad and opens it. **Reload panels** reads the robot again.
 
 The choice is remembered per robot. While a program is running the robot cannot be read, so the last loaded list is used.
 

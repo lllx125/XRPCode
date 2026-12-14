@@ -164,11 +164,15 @@ describe("MotorContextMenu", () => {
 });
 
 describe("StatusPanel", () => {
-  it("shows SSID and IP from info() and fetches /xrp/status once", async () => {
-    render(<StatusPanel robot={robot()} />);
+  it("shows SSID, IP, Wireless mode from info()/config and fetches /xrp/status once", async () => {
+    const r = robot();
+    (r.session as any).readFile = async () => new TextEncoder().encode(JSON.stringify({ version: 1, wifi: { ssid: "RedRover", password: "pw", enabled: true }, bluetooth_when_wifi: false }));
+    render(<StatusPanel robot={r} />);
     expect(await screen.findByText("RedRover")).toBeInTheDocument();
     expect(screen.getAllByText("10.0.0.5").length).toBeGreaterThan(0);
     expect(await screen.findByText("-61 dBm")).toBeInTheDocument();
+    const modeRow = await screen.findByText("Wireless mode");
+    expect(modeRow.parentElement).toHaveTextContent("Wi-Fi");
     expect(screen.getByText(/update available/)).toBeInTheDocument();
     expect(fetchRobotStatus).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));

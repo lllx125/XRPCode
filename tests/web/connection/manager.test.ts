@@ -384,6 +384,18 @@ describe("openRobotPage", () => {
     expect(mgr.recentRobotPages()).toEqual(["alice-bot", "10.49.242.25"]);
   });
 
+  it("uses remembered lastIp when opening by robot name (#124)", () => {
+    const navigate = vi.fn();
+    const storage = memoryStorage();
+    storage.setItem(
+      "xrpcode.knownRobots",
+      JSON.stringify([{ id: "id1", shortId: "1234", name: "Alice Bot", model: "XRP", lastTransport: "wifi", lastIp: "10.0.0.42", lastSeen: 1 }]),
+    );
+    const mgr = new BrowserConnectionManager(env(), storage, { navigate });
+    mgr.openRobotPage("Alice Bot");
+    expect(navigate).toHaveBeenLastCalledWith("http://10.0.0.42/");
+  });
+
   it("caps the recent list at 10, newest first", () => {
     const mgr = new BrowserConnectionManager(env(), memoryStorage(), { navigate: vi.fn() });
     for (let i = 1; i <= 12; i++) mgr.openRobotPage(`10.0.0.${i}`);

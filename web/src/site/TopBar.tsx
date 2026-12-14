@@ -39,7 +39,7 @@ export function TopBar({
   appMode = false,
   subpageIds,
   basePath,
-  showDownload = !appMode,
+  showDownload,
   homeHref,
   agentSidebar,
 }: {
@@ -49,7 +49,7 @@ export function TopBar({
   subpageIds?: SubpageId[];
   /** URL prefix of the links (default `/<slug>`; the robot page uses hash routes with "" ). */
   basePath?: string;
-  /** Show the Download link (default: outside app mode; the robot page passes false). */
+  /** Show the Download link (default: outside app mode and not on phones; the robot page passes false). */
   showDownload?: boolean;
   /** Absolute home URL when hosted off-origin (e.g. the robot-served Wi-Fi page). */
   homeHref?: string;
@@ -60,6 +60,7 @@ export function TopBar({
   const control = useControl();
   // Phones (portrait or landscape) get the bottom tab bar (issue #68).
   const narrow = useMediaQuery(PHONE_QUERY);
+  const canShowDownload = showDownload ?? (!appMode && !narrow);
 
   const summary = robot.summary;
   const running = !!(robot.session?.running || summary?.running);
@@ -157,7 +158,7 @@ export function TopBar({
               <Sparkles size={18} />
             </button>
           )}
-          {showDownload && (
+          {canShowDownload && (
             <Link to="/download" className="nav-link" title={t("xrpcode.download.title", "Download the xrpVibe app")}>
               <Download size={16} aria-hidden />
               {!narrow && <span>{t("xrpcode.download.link", "XRPVibe")}</span>}

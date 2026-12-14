@@ -92,12 +92,13 @@ export function WirelessModeCard({
       }
       await setWifiEnabled(session, target === "wifi");
       setConfirming(null);
-      // Over a Wi-Fi link the robot will not come back on this link, so do not try to reconnect.
+      // Over a Wi-Fi link the robot will not come back on this link, so do not try to reconnect
+      // or readConfig() on the dropped session (#118).
       const dropsLink = target === "bluetooth" && transportKind === "wifi";
       await restart(session, async () => {
         if (!dropsLink) await reconnect(robotId);
       });
-      await load();
+      if (!dropsLink) await load();
     } catch (e) {
       // The selection stays on the real mode (it comes from the config, not from the click).
       setConfirming(null);

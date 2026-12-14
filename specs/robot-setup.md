@@ -8,7 +8,7 @@ Official parity: XRPWeb's update prompt, library update, firmware install wizard
 
 - `web/scripts/fetch-xrp-firmware.mjs` (build step: stages the latest official `Open-STEM/XRP_Firmware` release)
 - `web/scripts/gen-firmware-manifests.mjs` (copied from XRPWeb `scripts/gen-firmware-manifests.mjs`)
-- `web/src/robot-setup/firmware-loader.ts` (copied from XRPWeb `src/utils/firmware-loader.ts`, adapted to our asset base URL; exports XRPWeb's `firmwareLoaderUrl(pathRelativeToFirmwareRoot)` and `resolveInstall`)
+- `web/src/robot-setup/firmware-loader.ts` (copied from XRPWeb `src/utils/firmware-loader.ts`, adapted to our asset base URL; exports XRPWeb's `firmwareLoaderUrl(pathRelativeToFirmwareRoot)` and `resolveInstall`; resolves `/firmware-loader/` URLs through Site's `siteAssetUrl` / `assetOrigin()` so it works on the robot-served page too, issue #109)
 - `web/src/robot-setup/board.ts` (`boardIdFor`)
 - `web/src/robot-setup/updates.ts` (version check, library install, restart, BOOTSEL)
 - `web/src/robot-setup/power.ts` (battery / power-switch check)

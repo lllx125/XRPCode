@@ -5,6 +5,7 @@ import { useGLTF, TransformControls } from "@react-three/drei";
 import { snapRotation } from "./Motors";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "meshoptimizer";
+import { siteAssetUrl } from "@/site/asset-url";
 import { modelStore } from "./model-store";
 import type { Chassis, TwinModel, Vec3 } from "./twin-file";
 
@@ -106,7 +107,7 @@ interface Props {
 }
 
 export function RobotModel({ chassis, model, custom, boardSelected, gizmoMode = "translate", onSelectBoard, onBoardChange, onBoard }: Props) {
-  const gltf = useGLTF(STANDARD_MODEL_URL);
+  const gltf = useGLTF(siteAssetUrl(STANDARD_MODEL_URL));
   // The custom robot is shown only when chosen and loaded; otherwise the standard model
   // (also while a custom model is loading or stored on another computer).
   const useCustom = chassis === "custom" && !!model && custom.status === "ready";
@@ -187,5 +188,3 @@ export function RobotModel({ chassis, model, custom, boardSelected, gizmoMode = 
   }
   return <primitive object={standard} />;
 }
-
-useGLTF.preload(STANDARD_MODEL_URL);

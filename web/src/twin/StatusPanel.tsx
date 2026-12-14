@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { fetchRobotStatus, type RobotInfo, type RobotStatus } from "@xrpcode/core";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { SERVICE_VERSION } from "@/xrp-local/install";
+import { readConfig, wirelessMode } from "@/xrp-local/robot-config";
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return (
@@ -18,17 +19,33 @@ export function StatusPanel({ robot }: { robot: CurrentRobot }) {
   const { summary, session } = robot;
   const [info, setInfo] = useState<RobotInfo | null>(null);
   const [status, setStatus] = useState<RobotStatus | null>(null);
+  const [mode, setMode] = useState<"wifi" | "bluetooth" | null>(null);
   // Phones start collapsed (the canvas needs the room).
   const [open, setOpen] = useState(() => !(typeof window.matchMedia === "function" && window.matchMedia("(max-width: 640px)").matches));
+  const running = summary?.running ?? session?.running ?? false;
 
   useEffect(() => {
     let live = true;
+    setInfo(null);
+    setMode(null);
     // `info()` is cached by the session after its first call: no robot traffic here.
     session?.info().then((i) => live && setInfo(i), () => {});
     return () => {
       live = false;
     };
   }, [session]);
+
+  useEffect(() => {
+    let live = true;
+    if (!open || !session || running) return;
+    readConfig(session).then(
+      (cfg) => live && setMode(wirelessMode(cfg)),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [open, session, running]);
 
   const connection = summary?.connection ?? null;
   const wifiIp = summary?.transports.wifi?.detail ?? null;
@@ -61,6 +78,7 @@ export function StatusPanel({ robot }: { robot: CurrentRobot }) {
             <Row k="Port" v={summary.transports[connection.transport]!.detail} />
           )}
           {others.length > 0 && <Row k="Also available" v={others.join(", ")} />}
+          <Row k="Wireless mode" v={mode === "wifi" ? "Wi-Fi" : mode === "bluetooth" ? "Bluetooth" : "-"} />
           <Row k="Wi-Fi" v={info ? (info.wifi.configured ? "configured" : "not configured") : "unknown"} />
           {info?.wifi.ssid && <Row k="SSID" v={info.wifi.ssid} />}
           {info && <Row k="Wi-Fi connected" v={info.wifi.connected ? "yes" : "no"} />}
