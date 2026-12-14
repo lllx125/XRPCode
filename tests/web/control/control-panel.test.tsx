@@ -94,7 +94,7 @@ describe("ControlPanel", () => {
     expect(s.listDir).not.toHaveBeenCalled();
   });
 
-  it("lists None, Default gamepad and every panel; picking switches without robot reads and is remembered", async () => {
+  it("lists Default gamepad and every panel without None or Reload panels (#136); picking switches without robot reads", async () => {
     const s = session({
       listDir: vi.fn(async (d: string) => (d === "/panels" ? [{ name: "arm.json", type: "file", size: 1 }] : [])),
       readFile: vi.fn(file({ version: 1, title: "Arm", widgets: [{ type: "label", x: 0, y: 0, w: 4, h: 1, text: "arm panel" }] })),
@@ -103,17 +103,30 @@ describe("ControlPanel", () => {
     await screen.findByText("arm panel");
     const reads = s.readFile.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Layout" }));
-    expect(screen.getByRole("menuitemradio", { name: "None" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitemradio", { name: "None" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Reload panels" })).toBeNull();
     expect(screen.getByRole("menuitemradio", { name: "Default gamepad" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Default gamepad" }));
     expect(await screen.findByText("LB")).toBeInTheDocument();
     expect(localStorage.getItem("xrpcode.control.selected.rid")).toBe("default");
-
-    fireEvent.click(screen.getByRole("button", { name: "Layout" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "None" }));
-    expect(await screen.findByText(/No layout selected/)).toBeInTheDocument();
-    expect(localStorage.getItem("xrpcode.control.selected.rid")).toBe("none");
     expect(s.readFile.mock.calls.length).toBe(reads);
+  });
+
+  it("hides the Keyboard button on mobile phones (#136)", async () => {
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: q.includes("max-width: 639px"),
+      media: q,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    try {
+      renderPanel(session());
+      await screen.findByText("LB");
+      expect(screen.queryByRole("button", { name: "Keyboard" })).toBeNull();
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
   });
 
   it("loads a readout widget with a warning and without the widget", async () => {

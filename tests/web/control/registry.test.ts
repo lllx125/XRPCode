@@ -40,7 +40,8 @@ describe("registry", () => {
 
   it("resolves the selection", () => {
     const e = [{ path: "/control_panel.json", title: "t", layout: null, warnings: [] }];
-    expect(resolveSelection("none", e)).toBe("none");
+    expect(resolveSelection("none", e)).toBe("/control_panel.json");
+    expect(resolveSelection("none", [])).toBe("default");
     expect(resolveSelection("/panels/gone.json", e)).toBe("/control_panel.json");
     expect(resolveSelection(null, [])).toBe("default");
   });

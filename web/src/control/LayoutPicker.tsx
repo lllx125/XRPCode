@@ -1,5 +1,5 @@
-// The layout dropdown of the Control Panel header (issue #97): None, Default gamepad, the robot's
-// panels, and the editing actions. Replaces the old ⋮ menu. See specs/control-panel.md.
+// The layout dropdown of the Control Panel header (issue #97, #136): Default gamepad, the robot's
+// panels, and the editing actions. See specs/control-panel.md.
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, TriangleAlert } from "lucide-react";
 import { useTranslation } from "@/site/i18n";
@@ -9,18 +9,17 @@ export interface LayoutPickerProps {
   entries: PanelEntry[];
   selection: Selection;
   onSelect(sel: Selection): void;
-  onReload(): void;
   onEdit(): void;
   onNewFromDefault(): void;
   /** False without a session, while a program runs, or where files cannot be edited (phones). */
   canEdit: boolean;
-  /** A program is running: robot commands (Reload, writing files) are refused. */
+  /** A program is running: robot commands (writing files) are refused. */
   busy?: boolean;
   /** Hides Edit layout and Custom panel (robot page without a Code tab). */
   hideEdit?: boolean;
 }
 
-export function LayoutPicker({ entries, selection, onSelect, onReload, onEdit, onNewFromDefault, canEdit, busy, hideEdit }: LayoutPickerProps) {
+export function LayoutPicker({ entries, selection, onSelect, onEdit, onNewFromDefault, canEdit, busy, hideEdit }: LayoutPickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -28,8 +27,7 @@ export function LayoutPicker({ entries, selection, onSelect, onReload, onEdit, o
 
   const selectedEntry = entries.find((e) => e.path === selection);
   const label =
-    selection === "none" ? t("xrpcode.control.layoutNone", "None")
-    : selection === "default" ? t("xrpcode.control.layoutDefault", "Default gamepad")
+    selection === "default" ? t("xrpcode.control.layoutDefault", "Default gamepad")
     : selectedEntry?.title ?? selection;
 
   // Close on a click outside the dropdown.
@@ -95,7 +93,6 @@ export function LayoutPicker({ entries, selection, onSelect, onReload, onEdit, o
       </button>
       {open && (
         <div ref={menu} role="menu" className="card absolute left-0 top-full mt-1 z-20 w-64 max-h-80 overflow-auto p-1 shadow-pop text-left">
-          <Item checked={selection === "none"} onClick={() => pick("none")}>{t("xrpcode.control.layoutNone", "None")}</Item>
           <Item checked={selection === "default"} onClick={() => pick("default")}>{t("xrpcode.control.layoutDefault", "Default gamepad")}</Item>
           {entries.length > 0 && <div role="separator" className="my-1 border-t border-line" />}
           {entries.map((e) => (
@@ -104,14 +101,13 @@ export function LayoutPicker({ entries, selection, onSelect, onReload, onEdit, o
               {e.error && <TriangleAlert size={14} className="text-danger shrink-0" aria-label={t("xrpcode.control.hasError", "has an error")} />}
             </Item>
           ))}
-          <div role="separator" className="my-1 border-t border-line" />
           {!hideEdit && (
-            <Item action disabled={!robotPanelSelected || !canEdit} title={editTitle} onClick={act(onEdit)}>{t("xrpcode.control.editLayout", "Edit layout")}</Item>
+            <>
+              <div role="separator" className="my-1 border-t border-line" />
+              <Item action disabled={!robotPanelSelected || !canEdit} title={editTitle} onClick={act(onEdit)}>{t("xrpcode.control.editLayout", "Edit layout")}</Item>
+              <Item action disabled={!canEdit} title={canEdit ? undefined : whyNoEdit} onClick={act(onNewFromDefault)}>{t("xrpcode.control.customPanel", "Custom panel")}</Item>
+            </>
           )}
-          {!hideEdit && (
-            <Item action disabled={!canEdit} title={canEdit ? undefined : whyNoEdit} onClick={act(onNewFromDefault)}>{t("xrpcode.control.customPanel", "Custom panel")}</Item>
-          )}
-          <Item action disabled={!!busy} title={busy ? whyNoEdit : undefined} onClick={act(onReload)}>{t("xrpcode.control.reloadPanels", "Reload panels")}</Item>
         </div>
       )}
     </div>

@@ -123,21 +123,21 @@ The file format of every panel file (`/panels/<name>.json` and the legacy `/cont
 The robot's panel list (issue #97). No registry file: the folder is the registry.
 
 - `type PanelEntry = {path: string; title: string; layout: PanelLayout | null; error?: string; warnings: string[]}`: `title` is the layout's `title`, else the file name without `.json` (legacy file: `"control_panel"`); an unparsable file is still listed (`layout: null`, `error` from `parseLayout`) so the user can pick it and see the error with **Edit layout**.
-- `type Selection = "none" | "default" | string` (a panel path).
+- `type Selection = "default" | string` (a panel path).
 - `PANELS_DIR = "/panels"`, `LEGACY_PANEL = "/control_panel.json"`.
 - `loadPanels(session: RobotSession, robotId?: string): Promise<PanelEntry[]>` (with `robotId`, also writes the cache): `session.listDir("/panels")` (missing folder → none), keeps files ending in `.json` (not folders), reads each with `readFile` and parses it; then tries `readFile("/control_panel.json")` (missing → skipped) and appends it. Sorted by title (case-insensitive, then path). Never writes to the robot.
-  - Reads only what is listed: one `listDir` + one read per file, once per page open / **Reload** (minimal robot rule).
+  - Reads only what is listed: one `listDir` + one read per file once per page open (minimal robot rule).
 - Cache: `localStorage["xrpcode.control.panels." + robotId]` = JSON `[{path, text}]` (raw file texts, re-parsed on load) written after every successful `loadPanels`; `cachedPanels(robotId): PanelEntry[] | null`. Replaces the old single-layout cache `xrpcode.control.layout.<robotId>` (read once as a one-entry cache for `/control_panel.json` if the new key is missing, then removed).
 - Selection: `getSelection(robotId): Selection | null` / `setSelection(robotId, sel)` in `localStorage["xrpcode.control.selected." + robotId]`.
-- `resolveSelection(stored: Selection | null, entries: PanelEntry[]): Selection`: a stored panel path that is no longer listed → fallback; no stored value → fallback. Fallback: the legacy `/control_panel.json` if listed (old robots keep showing their panel), else `"none"` if the old preference `localStorage["xrpcode.control.default"] === "none"`, else `"default"`. `"none"` and `"default"` are always valid.
+- `resolveSelection(stored: Selection | null, entries: PanelEntry[]): Selection`: a stored panel path that is no longer listed, `"none"` (legacy preference removed in #136), or no stored value → fallback. Fallback: the legacy `/control_panel.json` if listed (old robots keep showing their panel), else `"default"`. `"default"` is always valid.
 - `panelPathFor(name: string): string`: `"/panels/" + slug + ".json"` where `slug` is `name` lowercased, spaces → `-`, other characters outside `[a-z0-9_-]` removed, at most 40 characters; empty → `"panel"`.
 - `createPanel(session, name, layout): Promise<string>`: `session.mkdir("/panels")` (ignore "exists"), writes `layout` with the given `title: name` as 2-space JSON to `panelPathFor(name)`; if that path already exists, asks the caller (throws `PanelExistsError(path)`; the UI asks "Replace?" and calls again with `{overwrite: true}`). Returns the path.
 
 ### web/src/control/LayoutPicker.tsx
 
-- `<LayoutPicker entries selection onSelect(sel) onReload() onEdit() onNewFromDefault() canEdit hideEdit busy>` (`hideEdit` hides the two editing items; set when `canEditFiles` is false): replaces the old ⋮ menu (issue #97).
-  - A dropdown button (`aria-label="Layout"`) showing the selected entry's title (`None`, `Default gamepad`, or the panel title) with a chevron. Its menu lists **None**, **Default gamepad**, a separator, then every panel entry (title; an entry with an `error` shows a warning icon), the selected one checked. Picking one calls `onSelect`.
-  - Below a separator in the same menu: **Edit layout** (enabled only when a robot panel is selected and `canEdit`), **Custom panel** (`canEdit`, issue #112), **Reload panels**.
+- `<LayoutPicker entries selection onSelect(sel) onEdit() onNewFromDefault() canEdit hideEdit>` (`hideEdit` hides the two editing items and the bottom separator; set when `canEditFiles` is false): replaces the old ⋮ menu (issue #97).
+  - A dropdown button (`aria-label="Layout"`) showing the selected entry's title (`Default gamepad`, or the panel title) with a chevron. Its menu lists **Default gamepad**, a separator (when robot panels exist), then every panel entry (title; an entry with an `error` shows a warning icon), the selected one checked. Picking one calls `onSelect`. (No **None** option and no **Reload panels** action, #136.)
+  - When `!hideEdit`, below a separator in the same menu: **Edit layout** (enabled only when a robot panel is selected and `canEdit`), **Custom panel** (`canEdit`, issue #112).
   - `canEdit` is `false` without a session, while a program runs (commands are refused), and on the robot page when it has no Code tab (phones); disabled items show why in their `title`.
   - Keyboard accessible (`role="menu"`, arrow keys, `Escape` closes).
 
@@ -189,9 +189,9 @@ Official parity: in XRPWeb, a running gamepad program can be driven with the key
 ### web/src/control/ControlPanel.tsx
 
 - `<ControlPanel robot: CurrentRobot canEditFiles?: boolean>` (`canEditFiles` default `true`; the robot-page bundle passes `false` when it has no Code tab, i.e. on phones: then **Edit layout** and **Custom panel** are hidden).
-- On mount (and **Reload panels**): if `robot.session` exists and not running, `loadPanels(session)` (registry); if a program is running (commands are refused while running), `cachedPanels(robotId)` (else an empty list). The shown layout is `resolveSelection(getSelection(robotId), entries)`: `"none"` → empty panel with "No layout selected. Pick one from the Layout menu"; `"default"` → `DEFAULT_LAYOUT`; a path → that entry's layout, or its error with an **Edit layout** button.
+- On mount: if `robot.session` exists and not running, `loadPanels(session)` (registry); if a program is running (commands are refused while running), `cachedPanels(robotId)` (else an empty list). The shown layout is `resolveSelection(getSelection(robotId), entries)`: `"default"` → `DEFAULT_LAYOUT`; a path → that entry's layout, or its error with an **Edit layout** button.
 - Picking an entry in `<LayoutPicker>` shows it immediately (no robot read: the entries are already loaded) and stores it with `setSelection`.
-- Renders: header (`<LayoutPicker>` in place of the title, `"Robot is listening"` chip only when `listening` is true, gamepad name, **Full screen** button, keyboard legend toggle), `<PanelCanvas>`.
+- Renders: header (`<LayoutPicker>` in place of the title, `"Robot is listening"` chip only when `listening` is true, gamepad name, **Full screen** button when `canFullScreen()`, keyboard legend toggle on non-phone screens only — hidden on `PHONE_QUERY` phones, #136), `<PanelCanvas>`.
   - **Custom panel** (issue #112, replaces "New panel from default"): asks for a name (prompt dialog, default `"My panel"`), `createPanel(session, name, DEFAULT_LAYOUT)` (on `PanelExistsError` asks "Replace /panels/<x>.json?"), selects the new path, then opens it like Edit layout.
   - **Edit layout**: navigates to `/(slug)/code?open=<selected path>`.
 - **Named inputs status** (issue #97): when the shown layout uses named inputs and the robot is listening, inputs not in `useControl().definedNames` are listed in a small dismissible note: "The running program does not declare: $lights, $arm" (their widgets still move but nothing is sent). Hidden in full screen.
@@ -272,7 +272,7 @@ while True:
 
 - `loadPanels`: two files in `/panels` plus a folder and a `.txt` file, plus the legacy file → three entries sorted by title, an invalid file listed with `error`; missing `/panels` → only legacy; nothing → `[]`; exactly one `listDir` and one `readFile` per file.
 - Cache round-trip; migration from `xrpcode.control.layout.<id>`.
-- `resolveSelection`: stored path missing → legacy if listed, else `"none"` with the old preference, else `"default"`.
+- `resolveSelection`: stored path missing → legacy if listed, else `"default"`; stored `"none"` → legacy if listed else `"default"` (#136).
 - `panelPathFor("My Arm Panel!")` → `/panels/my-arm-panel.json`; `createPanel` makes the folder, writes `title`, throws `PanelExistsError` for an existing path unless `overwrite`.
 
 ### tests/web/control/gamepad-api.test.ts
@@ -293,7 +293,7 @@ while True:
 ### tests/web/control/control-panel.test.tsx
 
 - No panels → default gamepad; the legacy `/control_panel.json` only → it is selected; a stored selection `/panels/arm.json` → its widgets; an invalid selected file → error with Edit layout. While running, the cached panels are used and no `listDir`/`readFile` happens.
-- The Layout dropdown lists None, Default gamepad and every panel; picking one switches without robot reads and is remembered per robot (`xrpcode.control.selected.<id>`); None shows the empty message.
+- The Layout dropdown lists Default gamepad and every panel (no **None** and no **Reload panels**, #136); picking one switches without robot reads and is remembered per robot (`xrpcode.control.selected.<id>`). On a phone (`PHONE_QUERY`), the upper-right **Keyboard** button is hidden (#136).
 - **Custom panel** asks for a name, writes `/panels/<slug>.json` with the default widgets, selects it and navigates to `code?open=/panels/<slug>.json`; an existing file asks before replacing.
 - With a named-input layout while listening and no def for `$arm`, the "does not declare: $arm" note is shown.
 - A layout with a `readout` widget loads with a warning and without that widget.

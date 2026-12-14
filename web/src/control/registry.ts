@@ -18,8 +18,8 @@ export interface PanelEntry {
   warnings: string[];
 }
 
-/** `"none"` (empty panel), `"default"` (built-in gamepad) or the path of a panel file. */
-export type Selection = "none" | "default" | string;
+/** `"default"` (built-in gamepad) or the path of a panel file. */
+export type Selection = "default" | string;
 
 /** Old preference "no panel file -> show nothing"; now only a migration hint. */
 const OLD_DEFAULT_PREF_KEY = "xrpcode.control.default";
@@ -126,19 +126,13 @@ export function setSelection(robotId: string | null, sel: Selection): void {
 }
 
 /**
- * The selection to show. A stored panel that is no longer listed (or nothing stored) falls back
- * to the legacy file if listed (old robots keep their panel), else to "none" when the old
- * preference said so, else to "default". "none" and "default" are always valid.
+ * The selection to show. A stored panel that is no longer listed (or nothing stored / old `"none"`)
+ * falls back to the legacy file if listed (old robots keep their panel), else to `"default"`.
  */
 export function resolveSelection(stored: Selection | null, entries: PanelEntry[]): Selection {
-  if (stored === "none" || stored === "default") return stored;
-  if (stored !== null && entries.some((e) => e.path === stored)) return stored;
+  if (stored === "default") return stored;
+  if (stored !== null && stored !== "none" && entries.some((e) => e.path === stored)) return stored;
   if (entries.some((e) => e.path === LEGACY_PANEL)) return LEGACY_PANEL;
-  try {
-    if (localStorage.getItem(OLD_DEFAULT_PREF_KEY) === "none") return "none";
-  } catch {
-    /* ignore */
-  }
   return "default";
 }
 

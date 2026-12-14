@@ -5,6 +5,8 @@ import { useNavigate } from "react-router";
 import { Gamepad2, Keyboard, Maximize, Minimize, PanelTop, X } from "lucide-react";
 import { useTranslation } from "@/site/i18n";
 import { useImmersive } from "@/site/immersive";
+import { useMediaQuery } from "@/site/media";
+import { PHONE_QUERY } from "@/site/routes";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { useControl } from "./ControlBridge";
 import { DEFAULT_LAYOUT } from "./default-layout";
@@ -48,7 +50,6 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
   // The robot's panels (null until the first load) and which entry is shown.
   const [entries, setEntries] = useState<PanelEntry[] | null>(null);
   const [selection, setSelectionState] = useState<Selection>("default");
-  const [reloadTick, setReloadTick] = useState(0);
   const [values, setValues] = useState<number[]>(() => control.state.values());
   const [legend, setLegend] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
@@ -61,7 +62,7 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
   const tRef = useRef(t);
   tRef.current = t;
 
-  // List and read the robot's panels once per mount / Reload panels (minimal robot rule).
+  // List and read the robot's panels once per mount (minimal robot rule).
   // While a program runs, commands are refused: the cache of the last load is used instead.
   useEffect(() => {
     let cancelled = false;
@@ -84,13 +85,12 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
     return () => {
       cancelled = true;
     };
-  }, [session, robotId, reloadTick]);
+  }, [session, robotId]);
 
   // What the selection shows.
   const entry = entries?.find((e) => e.path === selection);
   const view: View = useMemo(() => {
     if (entries === null) return { kind: "loading" };
-    if (selection === "none") return { kind: "empty", message: tRef.current("xrpcode.control.noLayout", "No layout selected. Pick one from the Layout menu") };
     if (selection === "default") return { kind: "layout", layout: DEFAULT_LAYOUT, warnings: [] };
     if (!entry) return { kind: "loading" };
     if (!entry.layout) return { kind: "error", error: entry.error ?? "" };
@@ -204,6 +204,7 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
 
   const connected = !!session;
   const busy = !!session?.running; // robot commands are refused while a program runs
+  const phone = useMediaQuery(PHONE_QUERY);
   const allowFullScreen = canFullScreen();
   const keyMap = buildKeyMap(layout?.keys);
 
@@ -243,7 +244,6 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
           entries={entries ?? []}
           selection={selection}
           onSelect={select}
-          onReload={() => setReloadTick((n) => n + 1)}
           onEdit={edit}
           onNewFromDefault={() => void newFromDefault()}
           canEdit={connected && !busy}
@@ -268,13 +268,15 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
               <span className="hidden sm:inline">{t("xrpcode.control.fullScreen", "Full screen")}</span>
             </button>
           )}
-          <button type="button" aria-label={t("xrpcode.control.keyboard", "Keyboard")} aria-pressed={legend} className="icon-btn border border-line bg-surface" onClick={() => setLegend((v) => !v)}>
-            <Keyboard size={16} />
-          </button>
+          {!phone && (
+            <button type="button" aria-label={t("xrpcode.control.keyboard", "Keyboard")} aria-pressed={legend} className="icon-btn border border-line bg-surface" onClick={() => setLegend((v) => !v)}>
+              <Keyboard size={16} />
+            </button>
+          )}
         </div>
       </header>
 
-      {legend && (
+      {!phone && legend && (
         <div className="px-3 py-1.5 text-xs text-muted border-b border-line flex flex-wrap gap-x-3 gap-y-1" aria-label={t("xrpcode.control.keyboardLegend", "Keyboard legend")}>
           {describeKeys(keyMap).map((s) => <span key={s} className="kbd">{s}</span>)}
         </div>
