@@ -1,6 +1,5 @@
 import { reactRouter } from "@react-router/dev/vite";
 import tailwindcss from "@tailwindcss/vite";
-import importMetaUrlPlugin from "@codingame/esbuild-import-meta-url-plugin";
 import fumadocsMdx from "fumadocs-mdx/vite";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -8,24 +7,20 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import * as MdxConfig from "./source.config";
 import { vercelDev } from "./vite-plugins/vercel-dev";
+import { monacoViteSettings } from "./vite.monaco";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { version } = JSON.parse(readFileSync(path.join(here, "package.json"), "utf8"));
 
-// Settings merged from XRPWeb's vite.config.ts (Open-STEM/XRPWeb, GPL-3.0) that the
-// reused Monaco / Pyright / Blockly code needs. Not copied: the Google proxy,
-// rollup-plugin-visualizer, the flexlayout/gridstack static copy, devPublicPrefixPlugin.
+// Monaco / Pyright settings live in vite.monaco.ts (shared with the robot-page build).
+const monaco = monacoViteSettings();
+
 export default defineConfig(({ isSsrBuild }) => ({
   plugins: [fumadocsMdx(MdxConfig), tailwindcss(), reactRouter(), vercelDev()],
   resolve: { alias: { "@": path.join(here, "src") } },
-  worker: { format: "es" },
-  optimizeDeps: {
-    include: ["vscode-textmate", "vscode-oniguruma"],
-    esbuildOptions: { plugins: [importMetaUrlPlugin] },
-  },
-  esbuild: { supported: { "top-level-await": true } },
+  ...monaco,
   define: {
-    global: "globalThis",
+    ...monaco.define,
     "import.meta.env.VITE_SITE_VERSION": JSON.stringify(version),
   },
   build: {

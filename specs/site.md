@@ -38,6 +38,7 @@ Decision (2026-11-20, issue #25): **Vite instead of Next.js**, like XRPWeb, so X
 - `web/src/vendor/xrpweb/locales/{en,es}/{en,es}.json`, `blockly.json` (vendored by Coding Panel's `vendor-xrpweb.mjs`, unchanged)
 - `web/src/robot-page/main.tsx` (entry of the robot-page bundle)
 - `web/vite.robot-page.config.ts` (second Vite build: the robot-page bundle)
+- `web/vite.monaco.ts` (`monacoViteSettings()`: Monaco/@codingame Vite settings shared by both builds, issue #87)
 
 Tests: `tests/web/site/*.test.ts(x)`.
 
@@ -92,7 +93,7 @@ Tests: `tests/web/site/*.test.ts(x)`.
 - `vercel.json` holds every hosting rule; each module specifies its own entries and this file collects them:
   - `redirects`: App shell's `/download/windows` and `/download/macos` (see `specs/app-shell.md`).
   - `rewrites` (Vercel applies them only when no static file matches): Doc's raw-markdown rule (`specs/doc.md`), then the SPA fallback `{ "source": "/(.*)", "destination": "/__spa-fallback.html" }` last.
-  - `headers`: `/robot-page/(.*)` and `/xrpweb/(.*)` (Coding Panel) → `Access-Control-Allow-Origin: *`, `Cache-Control: public, max-age=300`; Doc's markdown headers; `/assets/(.*)` → `Cache-Control: public, max-age=31536000, immutable` (Vite's hashed files).
+  - `headers`: `/robot-page/(.*)` and `/xrpweb/(.*)` (Coding Panel) → `Access-Control-Allow-Origin: *`, `Cache-Control: public, max-age=300`; `/firmware-loader/(.*)` → `Access-Control-Allow-Origin: *` only (issue #87: the robot page's Coding Panel loads the XRPLib stubs from there cross-origin; its existing cache headers are unchanged); Doc's markdown headers; `/assets/(.*)` → `Cache-Control: public, max-age=31536000, immutable` (Vite's hashed files).
 - `vercelDev()`: a Vite plugin (`configureServer` and `configurePreviewServer`) that reads `vercel.json` and applies `redirects`, `rewrites` (except the SPA fallback, which Vite already does) and `headers` with `path-to-regexp`, so `pnpm dev` and `pnpm preview` behave like Vercel. Exports `matchVercelRule(rules, path)` for tests.
 
 ### web/src/site/routes.ts
@@ -228,13 +229,18 @@ All site UI (app pages, dialogs and the robot-page bundle) styles itself with th
 
 ### Robot-page bundle
 
-The robot serves a bootstrap page that loads this bundle from `https://xrpcode.cornellcuprobotics.com/robot-page/v1/robot-page.js` (see XRP local, `page.py`). Phones use it over Wi-Fi without the app.
+The robot serves a bootstrap page that loads this bundle from `https://xrpcode.cornellcuprobotics.com/robot-page/v1/robot-page.js` (see XRP local, `page.py`). Phones use it over Wi-Fi without the app, and so do laptops without the app (issue #87).
 
-- `web/src/robot-page/main.tsx`: mounts into `#root` a reduced shell: `<I18nextProvider><ThemeProvider><ConnectionProvider>` (Connection detects `window.__XRP_ROBOT__` and runs in `robotPage` mode), connects to the robot automatically (`useConnection().connect` for the single robot), mounts `<UpdatePrompt>`, then a `createHashRouter` (React Router library mode) with the routes `#/control` (default) and `#/connection`, rendering the same `<TopBar>` (with `homeHref="https://xrpcode.cornellcuprobotics.com/"`, so clicking the top-bar logo on the robot page returns to the main site home), `<ControlBridge>` and subpage components.
+Decision (2026-12-12, issue #87): on laptops and tablets the robot page also has the **Code** tab, so a laptop without the app can code over Wi-Fi. The main site cannot do this itself (an `https` page cannot open the robot's `ws://` / `http://` endpoints: mixed content), so browser-only Wi-Fi coding runs inside the robot-served `http` page. Phones keep Control + Connection only.
+
+- `web/src/robot-page/main.tsx`: mounts into `#root` a reduced shell: `<I18nextProvider><ThemeProvider><ConnectionProvider>` (Connection detects `window.__XRP_ROBOT__` and runs in `robotPage` mode), connects to the robot automatically (`useConnection().connect` for the single robot), mounts `<UpdatePrompt>`, then a `createHashRouter` (React Router library mode) with the routes `#/control` and `#/connection`, plus `#/code` when `hasCodeTab` (below); the default route is `#/code` when `hasCodeTab`, else `#/control`; rendering the same `<TopBar>` (with `homeHref="https://xrpcode.cornellcuprobotics.com/"`, so clicking the top-bar logo on the robot page returns to the main site home), `<ControlBridge>` and subpage components.
   - Once the robot is listed (its `/xrp/status` answered), posts `{type: "xrp-robot-page-loaded", id, name}` to `window.opener` (if any) once, target origin `"*"` (the message only carries the robot's public id and name). The site's "Open over Wi-Fi" uses it to know that the page loaded (Connection, `open-wifi.ts`).
-- Included subpages: **Control** (default) and **Connection** only. Code is not included: people are not expected to code on a phone (decision 2026-11-20, issue #23); phones drive the program already running (run-on-boot, #19). Twin and Agent are not included (Agent needs the app; Twin's 3D libraries are large).
+- `hasCodeTab` = `!env.mobile && !isPhone()` (Connection's `Environment`, Site's `isPhone()`), computed once at startup.
+- Included subpages: **Code** (only when `hasCodeTab`, first in the top bar), **Control** and **Connection**. Phones get no Code tab: people are not expected to code on a phone (decision 2026-11-20, issue #23); phones drive the program already running (run-on-boot, #19). Twin and Agent are not included (Agent needs the app; Twin's 3D libraries are large). The `<TopBar>` lists exactly the included subpages.
+- **Code tab** (issue #87): `#/code` renders the Coding Panel (`<CodingPanel robot>`) loaded lazily with `React.lazy(() => import("@/coding/CodingPanel"))` inside `<Suspense>` (fallback: a centered spinner "Loading the editor…"), so phones and the Control tab never download Monaco, Pyright or Blockly. It runs in the Coding Panel's **browser mode** (files read and written on the robot through the Wi-Fi session; drafts in the robot page's IndexedDB; no linked project folder, which needs the app). Control's **Edit layout** (`#/code?open=<path>`) works there; `<ControlPanel canEditFiles={hasCodeTab}>`.
+- **Asset origin**: before rendering, `main.tsx` calls Coding Panel's `setAssetOrigin(new URL(import.meta.url).origin)` (the origin the bundle was loaded from, normally `https://xrpcode.cornellcuprobotics.com`; a preview deployment's own origin when testing), so XRPWeb assets (`/xrpweb/*`) and workers load from the site, not from the robot.
 - i18n and the theme toggle are included (same components).
-- `web/vite.robot-page.config.ts`: Vite library build (`build.lib = { entry: "src/robot-page/main.tsx", formats: ["es"], fileName: () => "robot-page.js" }`, `cssFileName: "robot-page"`), `minify: true`, target `es2020`, everything bundled into one file (`inlineDynamicImports`), output `web/public/robot-page/v1/` (`robot-page.js`, `robot-page.css`), run before `react-router build` so the files are copied into `build/client`. The `v1` path segment changes only when `robotPageVersion` changes in XRP local, so robots with an older service keep loading a compatible bundle.
+- `web/vite.robot-page.config.ts`: Vite library build (`build.lib = { entry: "src/robot-page/main.tsx", formats: ["es"], fileName: () => "robot-page.js" }`, `cssFileName: "robot-page"`), `minify: true`, target `es2020`, code-split (issue #87; no `inlineDynamicImports`): the entry `robot-page.js` holds the shell, Control and Connection; the lazily imported Coding Panel, Monaco, Pyright and Blockly go to chunk files under `chunks/` (`chunkFileNames: "chunks/[name]-[hash].js"`, `assetFileNames: "assets/[name]-[hash][extname]"`), loaded relative to `robot-page.js` (cross-origin, allowed by the CORS header below). It reuses the main `vite.config.ts`'s Monaco-related settings (`worker.format: "es"`, the `@codingame/esbuild-import-meta-url-plugin` setup) through a shared helper exported from `web/vite.monaco.ts` (`monacoViteSettings()`), so workers, `.wasm` and CSS assets bundle as in the site. CSS of the entry stays in `robot-page.css`; CSS imported by lazy chunks is emitted with those chunks (`cssCodeSplit: true`) and injected when they load. Output `web/public/robot-page/v1/` (`robot-page.js`, `robot-page.css`), run before `react-router build` so the files are copied into `build/client`. The `v1` path segment changes only when `robotPageVersion` changes in XRP local, so robots with an older service keep loading a compatible bundle.
 - `/robot-page/**` is served with `Access-Control-Allow-Origin: *` and `Cache-Control: public, max-age=300` (`vercel.json` headers, above).
 
 ## Tests
@@ -252,7 +258,7 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 
 ### tests/web/site/vercel-config.test.ts
 
-- `vercel.json` is valid; with `matchVercelRule`: `/download/windows` redirects (302) to App shell's URL; Doc's raw-markdown rewrite maps `/docs/a/b.md` → Doc's target; the SPA fallback is the last rewrite; `/robot-page/v1/robot-page.js` and `/xrpweb/x` get the CORS header.
+- `vercel.json` is valid; with `matchVercelRule`: `/download/windows` redirects (302) to App shell's URL; Doc's raw-markdown rewrite maps `/docs/a/b.md` → Doc's target; the SPA fallback is the last rewrite; `/robot-page/v1/robot-page.js`, `/xrpweb/x` and `/firmware-loader/boards/XRPLib/index.json` get the CORS header.
 
 ### tests/web/site/robot-layout.test.tsx (React Testing Library, mocked `useRobot`, `createRoutesStub`)
 
@@ -275,7 +281,7 @@ The robot serves a bootstrap page that loads this bundle from `https://xrpcode.c
 
 ### tests/web/site/robot-page.test.tsx
 
-- With `window.__XRP_ROBOT__` set and a mocked `ConnectionProvider`: the bundle's shell renders Control first, `#/connection` shows the Connection tab, Code/Twin/Agent links are absent, and the XRPCode top-bar logo links to `https://xrpcode.cornellcuprobotics.com/`. With a fake `window.opener`, it posts `{type: "xrp-robot-page-loaded", id, name}` exactly once after the robot is listed.
+- With `window.__XRP_ROBOT__` set and a mocked `ConnectionProvider` on a phone (`env.mobile` or `PHONE_QUERY` matching): the bundle's shell renders Control first, `#/connection` shows the Connection tab, Code/Twin/Agent links are absent. On a laptop (neither): the Code link is present and first, the default route is `#/code` and renders the lazily loaded Coding Panel (mocked module), Twin/Agent are absent, and `setAssetOrigin` was called with the bundle's origin. In both cases the XRPCode top-bar logo links to `https://xrpcode.cornellcuprobotics.com/`. With a fake `window.opener`, it posts `{type: "xrp-robot-page-loaded", id, name}` exactly once after the robot is listed.
 
 ### tests/web/site/modal.test.tsx
 

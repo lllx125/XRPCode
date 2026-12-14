@@ -11,6 +11,9 @@ vi.mock("@/vendor/xrpweb/locales/en/en.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/es/es.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/en/blockly.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/es/blockly.json", () => ({ default: {} }));
+vi.mock("@/coding/CodingPanel", async () => ({ default: (await import("./mock-modules")).codingPanel.CodingPanel }));
+const setAssetOrigin = vi.hoisted(() => vi.fn());
+vi.mock("@/coding/xrpweb-url", () => ({ setAssetOrigin }));
 vi.mock("@/control/ControlPanel", async () => (await import("./mock-modules")).controlPanel);
 vi.mock("@/components/connection/ConnectionTab", async () => (await import("./mock-modules")).connectionTab);
 
@@ -24,11 +27,18 @@ beforeEach(() => {
   useConnection.mockReturnValue({ mode: "robotPage", robots: [robot], connect: vi.fn(async () => ({})) } as any);
   useRobot.mockReturnValue({ robots: [robot], robot, session: null, state: "connected" });
   useControl.mockReturnValue({ listening: false, gamepadName: null });
-  window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as any;
+  setPhone(false);
+  setAssetOrigin.mockClear();
 });
 
+/** Mocks `matchMedia`: the phone query matches iff `phone`. */
+function setPhone(phone: boolean) {
+  window.matchMedia = (() => ({ matches: phone, addEventListener() {}, removeEventListener() {} })) as any;
+}
+
 describe("robot-page bundle", () => {
-  it("shows Control first, the Connection tab at #/connection, and no Code/Twin/Agent links", async () => {
+  it("phone: shows Control first, the Connection tab at #/connection, and no Code/Twin/Agent links", async () => {
+    setPhone(true);
     window.location.hash = "";
     const { unmount } = render(<RobotPageApp />);
     expect(await screen.findByText("CONTROL-PANEL")).toBeInTheDocument();
@@ -46,12 +56,25 @@ describe("robot-page bundle", () => {
     expect(await screen.findByText("CONNECTION-TAB id1")).toBeInTheDocument();
   });
 
+  it("laptop: Code link first, #/code is the default and lazily renders the Coding Panel, no Twin/Agent", async () => {
+    window.location.hash = "";
+    render(<RobotPageApp />);
+    expect(await screen.findByText("CODING-PANEL")).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/code");
+    const names = screen.getAllByRole("link").map((l) => l.textContent);
+    expect(names.indexOf("Code")).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf("Code")).toBeLessThan(names.indexOf("Control"));
+    for (const name of ["Robot", "Agent"]) expect(screen.queryByRole("link", { name })).toBeNull();
+    expect(screen.getByRole("link", { name: /XRPCode/ })).toHaveAttribute("href", "https://xrpcode.cornellcuprobotics.com/");
+    expect(setAssetOrigin).toHaveBeenCalledWith(new URL(import.meta.url).origin);
+  });
+
   it("posts the loaded message to its opener exactly once", async () => {
     const postMessage = vi.fn();
     Object.defineProperty(window, "opener", { value: { postMessage }, configurable: true });
     window.location.hash = "";
     const { rerender } = render(<RobotPageApp />);
-    expect(await screen.findByText("CONTROL-PANEL")).toBeInTheDocument();
+    expect(await screen.findByText("CODING-PANEL")).toBeInTheDocument();
     rerender(<RobotPageApp />);
     expect(postMessage).toHaveBeenCalledTimes(1);
     expect(postMessage).toHaveBeenCalledWith({ type: "xrp-robot-page-loaded", id: "id1", name: "alice" }, "*");

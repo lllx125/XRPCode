@@ -21,12 +21,23 @@ export default defineConfig({
     viewport: { width: 1280, height: 800 },
   },
   projects: [{ name: "chromium", use: { browserName: "chromium" } }],
-  webServer: {
-    // Build the site (vendored files are fetched/reused by the web package's own scripts), then serve it.
-    command: `pnpm --filter ./web build && node tests/e2e/serve-static.mjs ${PORT}`,
-    cwd: root,
-    url: `http://localhost:${PORT}`,
-    reuseExistingServer: true,
-    timeout: 600_000,
-  },
+  webServer: [
+    {
+      // Build the site (vendored files are fetched/reused by the web package's own scripts), then serve it.
+      command: `pnpm --filter ./web build && node tests/e2e/serve-static.mjs ${PORT}`,
+      cwd: root,
+      url: `http://localhost:${PORT}`,
+      reuseExistingServer: true,
+      timeout: 600_000,
+    },
+    {
+      // The fake robot origin of robot-page-code.spec.ts (issue #87): the bootstrap page, /xrp/status
+      // and the /xrp/console WebSocket, backed by FakeRobot. Needs no build.
+      command: "node tests/e2e/serve-fake-robot.mjs 4174",
+      cwd: root,
+      url: "http://127.0.0.1:4174/xrp/status",
+      reuseExistingServer: true,
+      timeout: 60_000,
+    },
+  ],
 });

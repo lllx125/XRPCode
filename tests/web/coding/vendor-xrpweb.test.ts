@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { xrpwebAssetUrl } from "@/coding/xrpweb-url";
+import { assetOrigin, setAssetOrigin, xrpwebAssetUrl } from "@/coding/xrpweb-url";
 
 const SCRIPT = path.resolve(__dirname, "../../../web/scripts/vendor-xrpweb.mjs");
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
@@ -109,5 +109,16 @@ describe("xrpwebAssetUrl", () => {
 
   it("leaves absolute URLs unchanged", () => {
     expect(xrpwebAssetUrl("https://x/y")).toBe("https://x/y");
+  });
+
+  it("uses the origin given with setAssetOrigin (robot page, issue #87)", () => {
+    const own = window.location.origin;
+    try {
+      setAssetOrigin("https://site.example");
+      expect(assetOrigin()).toBe("https://site.example");
+      expect(xrpwebAssetUrl("/plugins/a/b.js")).toBe("https://site.example/xrpweb/plugins/a/b.js");
+    } finally {
+      setAssetOrigin(own);
+    }
   });
 });

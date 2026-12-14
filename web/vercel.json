@@ -48,6 +48,15 @@
       ]
     },
     {
+      "source": "/firmware-loader/(.*)",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    },
+    {
       "source": "/xrpweb/(.*)",
       "headers": [
         {

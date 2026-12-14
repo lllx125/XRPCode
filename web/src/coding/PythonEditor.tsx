@@ -1,7 +1,8 @@
 // Monaco editor for text files (specs/coding-panel.md -> "PythonEditor.tsx"); port of the
 // editor part of XRPWeb `MonacoEditor.tsx` (Google Drive logic removed).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTheme } from "@/site/theme";
+import { pythonChecksUnavailable, subscribePythonChecks } from "./monaco/lsp-status";
 import { ensureMonacoInitialized, monaco } from "./monaco/setup";
 
 export interface PythonEditorProps {
@@ -23,6 +24,8 @@ export function PythonEditor({ path, text, onChange, language = "python", fontSi
   const { resolved } = useTheme();
   const [ready, setReady] = useState(false);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  // Set when the Pyright worker could not start (issue #87): editing works, checks do not.
+  const checksUnavailable = useSyncExternalStore(subscribePythonChecks, pythonChecksUnavailable);
   // Latest callbacks for the long-lived editor actions.
   const cbs = useRef({ onChange, onSave, onRun });
   cbs.current = { onChange, onSave, onRun };
@@ -92,7 +95,16 @@ export function PythonEditor({ path, text, onChange, language = "python", fontSi
     monaco.editor?.setTheme(resolved === "dark" ? "vs-dark" : "vs");
   }, [resolved, ready]);
 
-  return <div ref={host} className="h-full w-full" data-testid="python-editor" />;
+  return (
+    <div className="relative h-full w-full">
+      <div ref={host} className="h-full w-full" data-testid="python-editor" />
+      {checksUnavailable && language === "python" && (
+        <div className="pointer-events-none absolute bottom-1 right-3 rounded border border-line bg-surface px-2 py-0.5 text-xs text-muted" role="status">
+          Python checks unavailable
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default PythonEditor;

@@ -11,7 +11,8 @@ Decisions (2026-11-20, issues #12 and #20):
   - Sync state lives in the app's data folder, not in the repo, so the repo stays clean.
   - No Git on the robot (minimal robot rule) and no robot ↔ GitHub link: Git stays on the laptop. Deleting on the robot only happens through an explicit "Delete on robot". A 3-way text merge is not in v1 (conflicts: keep mine / use robot, with a diff).
 - **Browser mode** (no app): the editor edits robot files directly; unsaved edits are kept as drafts in IndexedDB.
-- **No coding on phones** (decision 2026-11-20, issue #23): the panel targets computers and tablets. It is not part of the phones' robot-page bundle; phones drive the program already running (run-on-boot, #19).
+- **No coding on phones** (decision 2026-11-20, issue #23): the panel targets computers and tablets. Phones drive the program already running (run-on-boot, #19).
+- **Robot-page mode** (decision 2026-12-12, issue #87): on laptops and tablets the robot-served page (Site, "Robot-page bundle") includes the panel as its `#/code` tab, loaded lazily, in **browser mode** over the Wi-Fi session. The page's origin is the robot (`http://<robot>`), so every site asset and worker is loaded from the site origin given with `setAssetOrigin` (below): assets with CORS, workers through `crossOriginWorker`. Nothing else differs from browser mode.
 - **Reuse XRPWeb** (`Open-STEM/XRPWeb`, GPL-3.0): the Monaco editor with the in-browser Pyright language server and its stub bundles, the Blockly 12 blocks / Python generators / toolbox / locales, the block plugin system, the drivers catalog. Files that work unchanged are vendored unchanged (only import paths are rewritten); files tied to XRPWeb's managers (`AppMgr`, `EditorMgr`, `CommandToXRPMgr`) are ported: their logic is kept, the glue is ours.
 - **No Google Drive** (user decision): XRPWeb's Drive storage and Drive backup are replaced by ZIP backup/restore to the computer.
 - **Official parity** (XRPWeb File / View menus and file tree): New File (Python or Blockly), Upload Files, Export to PC, Save, Save As, Copy, New Folder, Rename, Delete, storage bar, View Python, Convert to Python, font size +/−, drivers, 3rd-party block plugins, power check before Run, save all before Run, run-on-boot (`/main.py` updated on Run, issue #19). AI Buddy is replaced by the Agent module.
@@ -52,7 +53,8 @@ Website (`web/src/coding/`):
 - `web/src/coding/dialogs/LinkFolderDialog.tsx` (choose or create the robot's project folder)
 - `web/src/coding/dialogs/SyncDialog.tsx` (per-file sync view with diffs)
 - `web/src/coding/run.ts` (`runFile`: power check, save all, upload, run)
-- `web/src/coding/xrpweb-url.ts` (`xrpwebAssetUrl`)
+- `web/src/coding/xrpweb-url.ts` (`xrpwebAssetUrl`, `setAssetOrigin`, `assetOrigin`)
+- `web/src/coding/monaco/cross-origin-worker.ts` (`crossOriginWorker`, issue #87)
 - `web/scripts/vendor-xrpweb.mjs`
 
 Shared (`core/src/workspace/`, part of `@xrpcode/core`):
@@ -101,7 +103,10 @@ Tests: `tests/core/workspace/*.test.ts`, `tests/web/coding/*.test.ts(x)`, `tests
   - `'@/utils/i18n'` → `'@/site/i18n'`.
   - Nothing else is changed. Each vendored file gets a first line `// Vendored from Open-STEM/XRPWeb <commit> <original path> (GPL-3.0). Do not edit; see web/scripts/vendor-xrpweb.mjs.`
 - Writes `web/src/vendor/xrpweb/SOURCE` (repo, commit, file list).
-- `xrpwebAssetUrl(path: string): string`: XRPWeb's public asset URLs are origin-relative (`/plugins/x/blocks.js`, `drivers/qwiic_i2c/package.json`). An `http(s)://` URL is returned unchanged; otherwise the leading `/` is removed and the path is resolved against `SITE_ORIGIN + "/xrpweb/"` (`SITE_ORIGIN` = `window.location.origin`). `vercel.json` serves `/xrpweb/**` with `Access-Control-Allow-Origin: *` (header entry specified here, file owned by Site).
+- `xrpwebAssetUrl(path: string): string`: XRPWeb's public asset URLs are origin-relative (`/plugins/x/blocks.js`, `drivers/qwiic_i2c/package.json`). An `http(s)://` URL is returned unchanged; otherwise the leading `/` is removed and the path is resolved against `assetOrigin() + "/xrpweb/"`.
+- `setAssetOrigin(origin: string)` / `assetOrigin(): string` (issue #87): the origin site assets are loaded from; default `window.location.origin`; the robot-page bundle sets it to its own script's origin.
+- `crossOriginWorker(url: URL | string, opts?: WorkerOptions): Worker` (`monaco/cross-origin-worker.ts`, issue #87): when `url`'s origin equals `location.origin`, `new Worker(url, opts)`. Otherwise (robot page: the worker script is on the site, the page on the robot; browsers refuse cross-origin worker scripts) creates a same-origin `blob:` worker whose only content loads the real script: for `type: "module"`, `import "<absolute url>";`; for classic workers, `importScripts("<absolute url>");`, and returns that worker (the module import needs the CORS header the site sends on `/robot-page/**` and `/xrpweb/**`). The blob URL is revoked after the worker is created. Every worker the Coding Panel creates (Monaco editor workers in `monaco/setup.ts`'s `MonacoEnvironment.getWorker`, the Pyright worker in `lsp-client.ts`) goes through it.
+  - A worker that still fails to start (the `error` event before it answers) must not break editing: Monaco without its worker keeps working on the main thread, and a failed Pyright worker only disables Python diagnostics/completion (the editor shows a small "Python checks unavailable" note in the status area). `vercel.json` serves `/xrpweb/**` with `Access-Control-Allow-Origin: *` (header entry specified here, file owned by Site).
 
 ### web/src/coding/blocks-format.ts
 
@@ -370,7 +375,21 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 ### tests/web/coding/vendor-xrpweb.test.ts
 
 - Runs `vendor-xrpweb.mjs` against a fixture tarball (a minimal XRPWeb tree) with `--offline` and a pre-filled cache: the listed files are written, the alias imports are rewritten, each file starts with the vendored header, `SOURCE` lists them; a fixture missing an expected import pattern makes the script fail.
-- `xrpwebAssetUrl`: `/plugins/a/b.js`, `plugins/a/b.js` → `<origin>/xrpweb/plugins/a/b.js`; `https://x/y` unchanged.
+- `xrpwebAssetUrl`: `/plugins/a/b.js`, `plugins/a/b.js` → `<origin>/xrpweb/plugins/a/b.js`; `https://x/y` unchanged; after `setAssetOrigin("https://site.example")` → `https://site.example/xrpweb/plugins/a/b.js`.
+
+### tests/web/coding/cross-origin-worker.test.ts (mocked `Worker`, `URL.createObjectURL`)
+
+- Same origin → `Worker` called with the URL itself; other origin with `type: "module"` → a `blob:` URL whose text is `import "<url>";`, classic → `importScripts("<url>");`; the blob URL is revoked.
+
+### tests/e2e/robot-page-code.spec.ts (Playwright, issue #87; no robot)
+
+- Serves the built site (`web/build/client`, which contains `robot-page/v1/`) on `http://localhost:4173` with `serve-static.mjs`, which now also sends `Access-Control-Allow-Origin: *` for `/robot-page/*` and `/xrpweb/*` (as `vercel.json` does), and a **fake robot origin** `http://127.0.0.1:4174` (a second small server in the same script, `serve-fake-robot.mjs`) serving XRP local's bootstrap page (from `page.py`'s template with the bundle URL pointed at `http://localhost:4173/robot-page/v1/robot-page.js`), `GET /xrp/status`, and `WS /xrp/console` backed by Connection's `FakeRobot` (`kind: "wifi"`).
+- Laptop viewport (1280 × 800; the diagnostic-marker check is a separate `test.fixme` until Bug #110 is fixed): opening `http://127.0.0.1:4174/` shows the Code tab; `#/code` lists the fake robot's files, opening `/main.py` shows Monaco with its text, editing and saving writes the file on the fake robot, and Run shows the program output in the console. The Pyright worker starts (a deliberate type error gets a diagnostic marker within 30 s). No request for a `/xrpweb/` or `/robot-page/` asset goes to the robot origin.
+- Phone viewport (390 × 844, `isMobile`): no Code tab, and no request for a Monaco/Blockly chunk is made.
+
+### Manual / hardware checks (issue #87)
+
+- On a real robot over Wi-Fi from a laptop without the app: open the robot page, edit and save a 10 kB file, run it; note the save time in the issue (Wi-Fi WebSocket transfer speed).
 
 ### tests/web/coding/blockly-setup.test.ts (jsdom, real vendored files)
 

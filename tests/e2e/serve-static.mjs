@@ -24,6 +24,9 @@ http
     if (existsSync(file) && statSync(file).isDirectory()) file = path.join(file, "index.html");
     // Unknown paths fall back to the SPA shell.
     if (!existsSync(file)) file = path.join(dir, "__spa-fallback.html");
+    // Same CORS header as web/vercel.json: the robot page (another origin) loads the bundle
+    // chunks, workers, wasm and XRPWeb assets from here (issue #87).
+    if (url.startsWith("/robot-page/") || url.startsWith("/xrpweb/") || url.startsWith("/firmware-loader/")) res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Content-Type", TYPES[path.extname(file)] ?? "application/octet-stream");
     createReadStream(file).pipe(res);
   })

@@ -14,7 +14,13 @@ import { Uri } from 'vscode';
 import JSZip from 'jszip';
 
 import { firmwareLoaderUrl } from '@/robot-setup/firmware-loader';
-import { xrpwebAssetUrl } from '../xrpweb-url';
+import { assetOrigin, xrpwebAssetUrl } from '../xrpweb-url';
+// `?url&no-inline`: the worker is emitted as a file and imported as its URL. The robot-page build
+// is a Vite library build, which would otherwise inline the asset as a `data:` URL that no
+// worker shim can load.
+import pythonWorkerUrl from '@typefox/pyright-browser/dist/pyright.worker.js?url&no-inline';
+import { crossOriginWorker } from './cross-origin-worker';
+import { markPythonChecksUnavailable } from './lsp-status';
 
 const languageId = 'python';
 let files: { [id: string]: string } = {};
@@ -41,9 +47,12 @@ function compareVersions(a: string, b: string): number {
  * release is used as a reasonable default. Returns null if the registry can't be
  * read or has no usable versions, in which case the XRPLib stubs are skipped.
  */
+/** A site-relative URL on the asset origin (the site, not the robot, on the robot page: issue #87). */
+const siteUrl = (relativeUrl: string): string => new URL(relativeUrl, assetOrigin() + '/').href;
+
 async function resolveLatestXrplibZipUrl(): Promise<string | null> {
     try {
-        const res = await fetch(firmwareLoaderUrl('boards/XRPLib/index.json'));
+        const res = await fetch(siteUrl(firmwareLoaderUrl('boards/XRPLib/index.json')));
         if (!res.ok) return null;
         const json = await res.json();
         const versions: { dir?: string; version?: string }[] = Array.isArray(json?.versions)
@@ -58,7 +67,7 @@ async function resolveLatestXrplibZipUrl(): Promise<string | null> {
                 latestDir = v.dir;
             }
         }
-        return latestDir ? firmwareLoaderUrl(`boards/XRPLib/${latestDir}/xrplib.zip`) : null;
+        return latestDir ? siteUrl(firmwareLoaderUrl(`boards/XRPLib/${latestDir}/xrplib.zip`)) : null;
     } catch (e) {
         console.error('resolveLatestXrplibZipUrl failed', e);
         return null;
@@ -127,12 +136,15 @@ const initializedAndStartLanguageClient = async () => {
 
     await whenReady();
 
-    const pythonWorkerUrl = new URL(
-        '@typefox/pyright-browser/dist/pyright.worker.js',
-        import.meta.url,
-    );
+    // `pythonWorkerUrl` is an asset URL (never a `data:` URL: see `?url&no-inline` above).
     console.info(`lsp-client.ts, pythonWorkerUrl: ${pythonWorkerUrl}`);
-    const worker = new Worker(pythonWorkerUrl, { type: 'module' });
+    // On the robot page the script is on the site, not on the page's origin (issue #87).
+    const worker = crossOriginWorker(pythonWorkerUrl, { type: 'module' });
+    // A worker that cannot start only disables Python checks; editing keeps working.
+    worker.addEventListener('error', (e) => {
+        console.warn('Pyright worker failed', e);
+        markPythonChecksUnavailable();
+    });
     worker.postMessage({
         type: 'browser/boot',
         mode: 'foreground',

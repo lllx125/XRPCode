@@ -3,6 +3,11 @@
 // `ensureMonacoInitialized` from `components/MonacoEditor.tsx`, unchanged apart from imports.
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { startLanguageClient } from './lsp-client';
+import { crossOriginWorker } from './cross-origin-worker';
+// `?worker&url`: Vite bundles the worker script and gives its URL (it must not be created with
+// `new Worker(new URL(...))` here, because `crossOriginWorker` needs the URL as a value).
+import editorWorkerUrl from 'monaco-editor/esm/vs/editor/editor.worker.js?worker&url';
+import textMateWorkerUrl from '@codingame/monaco-vscode-textmate-service-override/worker?worker&url';
 import '@codingame/monaco-vscode-python-default-extension';
 import '@codingame/monaco-vscode-theme-defaults-default-extension';
 import { initialize } from 'vscode/services';
@@ -22,15 +27,8 @@ const languageId = 'python';
 
 export type WorkerLoader = () => Worker;
 const workerLoaders: Partial<Record<string, WorkerLoader>> = {
-    TextEditorWorker: () =>
-        new Worker(new URL('monaco-editor/esm/vs/editor/editor.worker.js', import.meta.url), {
-            type: 'module',
-        }),
-    TextMateWorker: () =>
-        new Worker(
-            new URL('@codingame/monaco-vscode-textmate-service-override/worker', import.meta.url),
-            { type: 'module' },
-        ),
+    TextEditorWorker: () => crossOriginWorker(editorWorkerUrl, { type: 'module' }),
+    TextMateWorker: () => crossOriginWorker(textMateWorkerUrl, { type: 'module' }),
 };
 
 window.MonacoEnvironment = {
