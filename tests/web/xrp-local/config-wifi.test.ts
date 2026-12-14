@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 60000 });
 import { ReplRobotSession, RobotError } from "@xrpcode/core";
 import { SERVICE_FILES, SERVICE_VERSION } from "../../../web/src/xrp-local/install";
-import { DEFAULT_CONFIG, readConfig, setName } from "../../../web/src/xrp-local/robot-config";
+import { DEFAULT_CONFIG, readConfig, setName, setWifiEnabled, wirelessMode } from "../../../web/src/xrp-local/robot-config";
 import {
   SNIPPET_SCAN_WIFI,
   WifiFailedError,
@@ -48,6 +48,42 @@ describe("readConfig / setName", () => {
     const { fake, session } = await setup();
     await expect(setName(session, "Bad Name")).rejects.toMatchObject({ code: "invalid_name" });
     expect(fake.readText(CONFIG)).toBeNull();
+  });
+});
+
+describe("wirelessMode / setWifiEnabled (issue #89)", () => {
+  const installed = () => Object.fromEntries(SERVICE_FILES.map((f) => [f.path, f.content]));
+
+  it("wirelessMode is wifi only for a saved, enabled network", () => {
+    const base = { ...DEFAULT_CONFIG };
+    expect(wirelessMode(base)).toBe("bluetooth");
+    expect(wirelessMode({ ...base, wifi: { ssid: "Lab", password: "" } })).toBe("wifi");
+    expect(wirelessMode({ ...base, wifi: { ssid: "Lab", password: "", enabled: false } })).toBe("bluetooth");
+    expect(wirelessMode({ ...base, wifi: { ssid: "", password: "" } })).toBe("bluetooth");
+  });
+
+  it("sets enabled and keeps ssid, password and unknown keys", async () => {
+    const cfg = { version: 1, extra: 7, wifi: { ssid: "Lab", password: "pw" } };
+    const { fake, session } = await setup({ files: { ...installed(), [CONFIG]: JSON.stringify(cfg) } });
+    await setWifiEnabled(session, false);
+    expect(JSON.parse(fake.readText(CONFIG)!)).toMatchObject({ extra: 7, wifi: { ssid: "Lab", password: "pw", enabled: false } });
+    await setWifiEnabled(session, true);
+    expect(JSON.parse(fake.readText(CONFIG)!).wifi.enabled).toBe(true);
+  });
+
+  it("throws wifi_not_configured without a network and writes nothing", async () => {
+    const { fake, session } = await setup({ files: installed() });
+    await expect(setWifiEnabled(session, true)).rejects.toMatchObject({ code: "wifi_not_configured" });
+    expect(fake.readText(CONFIG)).toBeNull();
+  });
+
+  it("updates an outdated service first", async () => {
+    const cfg = { version: 1, wifi: { ssid: "Lab", password: "" } };
+    const files = { ...installed(), "/lib/xrpcode/VERSION": "0.0.0\n", [CONFIG]: JSON.stringify(cfg) };
+    const { fake, session } = await setup({ files });
+    await setWifiEnabled(session, false);
+    expect(fake.readText("/lib/xrpcode/VERSION")?.trim()).toBe(SERVICE_VERSION);
+    expect(JSON.parse(fake.readText(CONFIG)!).wifi.enabled).toBe(false);
   });
 });
 
@@ -109,6 +145,14 @@ describe("setupWifi", () => {
       wifi: { ssid: "Lab", password: "pw" },
       bluetooth_when_wifi: false,
     });
+  });
+
+  it("without a name keeps the config's name (issue #89)", async () => {
+    const before = JSON.stringify({ version: 1, name: "keep" });
+    const { fake, session } = await setup({ files: { ...installed(), [CONFIG]: before } });
+    answerWifiTest(fake, { ok: true, ip: "10.0.0.3" });
+    await setupWifi(session, { ssid: "Lab", password: "pw" });
+    expect(JSON.parse(fake.readText(CONFIG)!)).toMatchObject({ name: "keep", wifi: { ssid: "Lab", password: "pw" } });
   });
 
   it("rejects an invalid name before touching the robot", async () => {

@@ -53,6 +53,8 @@ Website (`web/src/connection/`):
 - `web/src/components/connection/OpenWifiDialog.tsx` (progress / result popup of "Open over Wi-Fi")
 - `web/src/components/connection/ConnectionTab.tsx` (Connection subpage content)
 - `web/src/components/connection/WifiSetupDialog.tsx` (Wi-Fi setup popup)
+- `web/src/components/connection/WirelessModeCard.tsx` (`<WirelessModeCard>`: Wi-Fi vs Bluetooth mode on the Connection subpage, issue #89)
+- `web/src/components/connection/FirstConnectDialogs.tsx` (`<RenameDialog>`, `<WifiRecommendDialog>`: first-connection prompts, issue #89)
 - `web/src/components/connection/ConnectPrompt.tsx` (shown on a robot page that is not connected)
 - `web/src/components/connection/AppUpdateBanner.tsx` (prompts to update the local app, issue #49)
 
@@ -77,7 +79,7 @@ Tests:
 ## Imports
 
 - The **robot Wi-Fi service protocol** (section below) is defined here and implemented by XRP local. The config file format (`/lib/xrpcode/config.json`) is defined by XRP local.
-- `setupWifi(session, opts)`, `scanWifi(session)`, `setName(session, name)` from XRP local (`web/src/xrp-local/`), used by `WifiSetupDialog` and `ConnectionTab`.
+- `setupWifi(session, opts)`, `scanWifi(session)`, `setName(session, name)`, `readConfig(session)`, `wirelessMode(cfg)`, `setWifiEnabled(session, enabled)` from XRP local (`web/src/xrp-local/`), used by `WifiSetupDialog`, `ConnectionTab`, `WirelessModeCard` and `FirstConnectDialogs`.
 - `restart(session, reconnect)` and `<RobotSetupCard>` from Robot setup (`web/src/robot-setup/`), used by `WifiSetupDialog` and `ConnectionTab`.
 - `readJsonFile`, `writeJsonFile`, `HttpError` and the error handler from App shell (`app/src/json-file.ts`, `app/src/errors.ts`). The App shell registers `connectionRoutes(manager)` and provides `GET /api/health` (see "Local app contract").
 
@@ -478,7 +480,11 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
   - Calls `connect(summary)` (app mode lets the app choose the best transport; browser mode uses the card's section).
   - Then `navigate(robotHref(formatSlug(name, shortId)))` (React Router; `robotHref` from `web/src/site/routes.ts`).
   - If the connection is refused with `RobotBusyError`, shows "Controlled by another device" with **Take over**, which retries with `takeover: true` (Wi-Fi only). If `connect` or `Search USB` rejects with `RobotError("port_busy")`, shows the localized friendly message `"This USB port is in use by another tab or program. Close it, or unplug and replug the robot, then try again."`.
-- After connecting, if `info().svc` is null or `info().wifi.configured` is false, and Wi-Fi setup was not dismissed for this robot id (`localStorage["xrpcode.wifiSetupDismissed"]` set), opens `<WifiSetupDialog>`.
+- **First-connection prompts** (issue #89, decision 2026-12-13), shown after `connect` resolves and **before** navigating (the panel navigates when the last prompt closes), in this order:
+  1. **Rename**: if `info().name` is still the default name (`defaultName(info().shortId)`) and the robot id is not in `localStorage["xrpcode.namePrompted"]` (JSON array of ids), opens `<RenameDialog>`. Closing it in any way adds the id to that list (asked once per robot per browser).
+  2. **Wi-Fi recommendation**: if the link is not Wi-Fi, `info().service` is null or `info().wifi.configured` is false, and Wi-Fi setup was not dismissed for this robot id (`isWifiSetupDismissed`), opens `<WifiRecommendDialog>` (it replaces opening `<WifiSetupDialog>` directly). **Connect with Wi-Fi** navigates to `robotHref(slug) + "/connection?setup=wifi"` (the Connection subpage opens the Wi-Fi setup there); **Not now** calls `dismissWifiSetup(id)` and navigates as usual.
+  - The slug used for navigation is computed after the rename (from `info()` after `refreshInfo`).
+  - Robot-page mode shows neither prompt (the robot is already on Wi-Fi there).
 
 ### web/src/components/connection/RobotCard.tsx
 
@@ -497,9 +503,27 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
     - `timeout`: "Tried: <urls>." followed by "Likely causes:" and a list: the robot is off or not on Wi-Fi; this computer and the robot are on different networks; the robot's address changed (connect it once by USB or Bluetooth to update it); the network blocks local names (`.local`), common on campus Wi-Fi; Wi-Fi setup was never done on this robot.
   - Buttons: **Try again** (failure only) and **Close** (calls `handle.cancel()` then `onClose`).
 
+### web/src/components/connection/FirstConnectDialogs.tsx
+
+- `<RenameDialog session onDone(renamed: boolean)>` (`Modal`): title "Name your robot", text "Give this robot a name so you can find it later. You can change it on the Connection page.", a name `<form>` prefilled with `info().name` and validated with `isValidName` (same warning text as `ConnectionTab`), **Save** (Enter submits; `setName(session, name)`, which already refreshes info; errors shown inline) and **Skip**. Both call `onDone`.
+- `<WifiRecommendDialog name onConnectWifi() onNotNow()>` (`Modal`): title "Connection with Wi-Fi is recommended", text "Over Wi-Fi, <name> can be reached without a cable, and from phones on the same network. While the robot is on Wi-Fi, its Bluetooth is turned off.", buttons **Not now** (`btn-secondary`) and **Connect with Wi-Fi** (`btn-primary`, autofocus).
+
+### web/src/components/connection/WirelessModeCard.tsx
+
+- `<WirelessModeCard robotId session transportKind running onSetupWifi()>` (issue #89, decisions 2026-12-12 and 2026-12-13): the robot's **wireless mode**, Wi-Fi or Bluetooth. The radio cannot do both well (B3), so with Wi-Fi on, Bluetooth is off (unless the advanced `bluetooth_when_wifi` is set; not offered in the UI).
+  - On mount and after each change (and when `running` becomes false), reads `readConfig(session)` (skipped while `running`: commands are refused; then the card shows the last value read, or "Unknown while a program runs"). `mode = wirelessMode(cfg)`.
+  - Shows a segmented control with two options, **Bluetooth** and **Wi-Fi** (`role="radiogroup"`, `aria-label="Wireless mode"`), the current mode selected, plus a state line: Wi-Fi mode: "Wi-Fi: <ssid>. Bluetooth: off while on Wi-Fi" (or "Bluetooth: on" when `bluetooth_when_wifi`); Bluetooth mode: "Bluetooth: on" plus, when a network is saved but disabled, "Wi-Fi off (saved network: <ssid>)".
+  - When the current link is USB, the card says "Connected over USB" in its header; on other links it names that link.
+  - The control is disabled while `running` or without a session (title: "Stop the program first").
+  - **Switch to Bluetooth** (from Wi-Fi): a confirm dialog "Turn off Wi-Fi?" with "The robot will turn Wi-Fi off and restart, so Bluetooth starts again. The saved network (<ssid>) is kept, so you can turn Wi-Fi back on without the password." If the current link is Wi-Fi, also (warning style) "This connection will drop. Reconnect with Search Bluetooth on the home page." Buttons **Cancel** / **Turn off Wi-Fi**. Confirm → `setWifiEnabled(session, false)`, then Robot setup's `restart(session, () => reconnect(robotId))`.
+  - **Switch to Wi-Fi** (from Bluetooth): a confirm dialog "Turn on Wi-Fi?" with "While the robot is on Wi-Fi, its Bluetooth is turned off." If the current link is Bluetooth, also "This Bluetooth connection will drop when the robot restarts." Buttons **Cancel** / **Continue**. Continue → if `cfg.wifi` (a saved network) exists: `setWifiEnabled(session, true)` then `restart(...)`; otherwise calls `onSetupWifi()` (the tab opens `<WifiSetupDialog>`).
+  - When a network is saved, a small **Change network** link opens `onSetupWifi()`.
+  - Errors (e.g. `RobotBusyError`) are shown inline in the card; the selected option reverts.
+
 ### web/src/components/connection/ConnectionTab.tsx
 
-- `<ConnectionTab robotId>`: the content of Site's Connection subpage.
+- `<ConnectionTab robotId>`: the content of Site's Connection subpage. Cards from top to bottom (issue #89, 2026-12-13): **Robot name** (Rename), **Connection** (current transport and method buttons) and `<WirelessModeCard>` side by side from 768 px (stacked below), then Robot setup's `<RobotSetupCard>`.
+  - Query `?setup=wifi` (from the first-connection prompt): opens `<WifiSetupDialog>` once on mount, then removes the parameter (`setSearchParams` with `{replace: true}`).
   - Shows the current transport, plus one button each for USB, Wi-Fi and Bluetooth.
   - Clicking a method connects (or reconnects) over it right away (bug #59):
   - **App mode**: a button is enabled when that transport is `available` in the robot's summary. Clicking it calls `switchTransport(robotId, kind)`, which pins that transport (and reconnects over it). The **Automatic** button calls `switchTransport(robotId, null)`.
@@ -511,15 +535,15 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
     - Wi-Fi: "Wi-Fi is not set up" when no IP is known (neither `info().wifi.ip` nor the summary's Wi-Fi detail), else (app mode) "Not reachable over Wi-Fi right now".
     - Bluetooth: app mode "Not in Bluetooth range"; browser "Bluetooth isn't supported in this browser".
   - A pin lasts until the robot disconnects; after a reconnect, the automatic order applies again.
-  - Also: **Rename** (a `<form>`: pressing Enter in the name field or clicking Rename submits; XRP local's `setName(session, name)`, then `session.refreshInfo()`; the robot list then has the new name and Site redirects to `/<new-name>-<shortId>/connection`; when `isValidName(name)` is false, disables Rename and shows `"1-24 characters: a-z, 0-9 and -, starting and ending with a letter or digit."` below the name box, matching `WifiSetupDialog`), **Set up Wi-Fi** (opens `<WifiSetupDialog>`), and Robot setup's `<RobotSetupCard>` (versions, updates, restart, firmware loader).
+  - **Robot name** card (top): **Rename** (a `<form>`: pressing Enter in the name field or clicking Rename submits; XRP local's `setName(session, name)`, then `session.refreshInfo()`; the robot list then has the new name and Site redirects to `/<new-name>-<shortId>/connection`; when `isValidName(name)` is false, disables Rename and shows `"1-24 characters: a-z, 0-9 and -, starting and ending with a letter or digit."` below the name box, matching `RenameDialog`). The separate **Set up Wi-Fi** button is removed: Wi-Fi setup opens from `<WirelessModeCard>` (Switch to Wi-Fi without a saved network, or **Change network**). Robot setup's `<RobotSetupCard>` (versions, updates, restart, firmware loader) stays last.
 
 ### web/src/components/connection/WifiSetupDialog.tsx
 
 - `<WifiSetupDialog session onClose>`:
   1. Calls XRP local's `scanWifi(session)` and lists networks with signal strength; also allows typing an SSID.
-  2. Takes the password (empty for open networks; the input has `autocomplete="new-password"` so the browser does not fill in a saved password; it is cleared when the user picks a network the scan reported as open) and the robot name (prefilled with the current or default name, validated with `isValidName`).
-  3. Shows the note: "2.4 GHz networks with a password or open networks only. eduroam and networks with a login page are not supported."
-  4. **Save** calls XRP local's `setupWifi(session, {ssid, password, name})`, then shows the IP and asks to restart the robot (Robot setup's `restart(session, () => reconnect(robotId))`).
+  2. Takes the password (empty for open networks; the input has `autocomplete="new-password"` so the browser does not fill in a saved password; it is cleared when the user picks a network the scan reported as open). There is **no name field** (issue #89: renaming lives in the Connection tab's top card and the first-connection prompt).
+  3. Shows the note: "2.4 GHz networks with a password or open networks only. eduroam and networks with a login page are not supported." and, above **Save**, a warning (warning style, `role="note"`): "While the robot is on Wi-Fi, its Bluetooth is turned off. You can turn Wi-Fi off again from the Connection tab."
+  4. **Save** calls XRP local's `setupWifi(session, {ssid, password})` (no `name`: the robot keeps its name), then shows the IP and asks to restart the robot (Robot setup's `restart(session, () => reconnect(robotId))`).
   - **Progress view** (issue #62): while Save or Restart runs, the form is replaced by `<WifiProgress>` so the dialog never looks stuck:
     - An animated Wi-Fi icon: three arcs and a dot in the brand color, the arcs lighting up one after another in a loop (CSS keyframes `xc-wifi-wave`, 1.4 s; respects `prefers-reduced-motion` by showing a slow pulse instead), over a soft brand-colored glow that pulses.
     - Title "Setting up Wi-Fi on the robot..." (Restart: "Restarting the robot...") and the network name below it.
@@ -754,8 +778,10 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 
 - `ConnectionPanel`: a robot available over USB and Bluetooth appears only in the USB section (live cards show model and short id); a connected card's Identify button has a `role="tooltip"` description linked by `aria-describedby`; in browser mode there is no Wi-Fi section, and an offline remembered robot appears in My robots with **Open over Wi-Fi** and **Forget** (Forget calls `browser.forget(id)`), omitting model, short id, and `"offline"` while keeping `"last connected <time>"`; in app mode the Wi-Fi section is shown and My robots cards have no actions; an unidentified USB item with `checking: true` reads "checking robot…", with `running: true` reads "XRP on USB" and "running a program", and with `portBusy: true` reads "in use by another tab or program"; clicking a card that fails with `RobotError("port_busy")` shows the friendly port-busy alert; on iPhone (no Web Serial / Web Bluetooth) no Search buttons are shown and the "Open a robot by address" fallback is.
 - `OpenWifiDialog`: shows the pending text, then the timeout reasons when the result is `timeout`, and Close calls `cancel`.
-- `ConnectionTab`: unavailable transports are disabled with a reason. In browser mode, the Wi-Fi button reads "Open robot page". Typing an invalid name disables Rename and shows the `"1-24 characters: a-z, 0-9 and -, starting and ending with a letter or digit."` warning; typing a valid new name and pressing Enter calls `setName` then `refreshInfo` once.
-- `WifiSetupDialog` (XRP local helpers mocked): an invalid name disables Save; while `setupWifi` is pending the progress view shows "Setting up Wi-Fi on the robot..." and the step reported through `onStep` ("Joining home"); a `wifi_failed` error with `status: -3` shows "Wrong password. (status -3)" (the real `wifiFailureReason` is kept in the mock).
+- `ConnectionTab`: unavailable transports are disabled with a reason. In browser mode, the Wi-Fi button reads "Open robot page". Typing an invalid name disables Rename and shows the `"1-24 characters: a-z, 0-9 and -, starting and ending with a letter or digit."` warning; typing a valid new name and pressing Enter calls `setName` then `refreshInfo` once. The Robot name card comes before the Connection card; there is no **Set up Wi-Fi** button; `?setup=wifi` opens the Wi-Fi setup dialog once and clears the parameter.
+- `WirelessModeCard` (XRP local and Robot setup mocked): config with an enabled network → Wi-Fi selected and "Bluetooth: off while on Wi-Fi"; no network → Bluetooth selected; choosing Bluetooth over a Wi-Fi link shows the drop warning, and confirming calls `setWifiEnabled(session, false)` then `restart`; choosing Wi-Fi with a saved disabled network calls `setWifiEnabled(session, true)` then `restart`; without a saved network calls `onSetupWifi`; while `running` the control is disabled and `readConfig` is not called.
+- `FirstConnectDialogs` / `ConnectionPanel` first connection: a robot with the default name not yet prompted → `RenameDialog` first, then (USB link, Wi-Fi not configured) `WifiRecommendDialog`; **Connect with Wi-Fi** navigates to `/<slug>/connection?setup=wifi`; **Not now** dismisses and navigates to the robot page; a second connection of the same robot shows no rename prompt; a robot with a custom name shows none.
+- `WifiSetupDialog` (XRP local helpers mocked): there is no name field and the Bluetooth warning is shown; Save calls `setupWifi` without `name`; while `setupWifi` is pending the progress view shows "Setting up Wi-Fi on the robot..." and the step reported through `onStep` ("Joining home"); a `wifi_failed` error with `status: -3` shows "Wrong password. (status -3)" (the real `wifiFailureReason` is kept in the mock).
 
 ### tests/app/connection/store.test.ts
 

@@ -1,7 +1,7 @@
 // Connection components with a mocked `useConnection` (RTL).
 import type { RobotSummary } from "@xrpcode/core";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Environment } from "@/connection/environment";
 
@@ -19,7 +19,13 @@ vi.mock("@/xrp-local/wifi", async (importOriginal) => ({
   scanWifi: vi.fn(async () => []),
   setupWifi: vi.fn(),
 }));
-vi.mock("@/xrp-local/robot-config", () => ({ setName: vi.fn() }));
+vi.mock("@/xrp-local/robot-config", async (importOriginal) => ({
+  // Keep the real wirelessMode; only the robot calls are mocked.
+  ...(await importOriginal<typeof import("@/xrp-local/robot-config")>()),
+  setName: vi.fn(),
+  readConfig: vi.fn(async () => ({ version: 1, name: null, wifi: null, bluetooth_when_wifi: false })),
+  setWifiEnabled: vi.fn(async () => undefined),
+}));
 vi.mock("@/robot-setup/updates", () => ({ restart: vi.fn() }));
 vi.mock("@/robot-setup/RobotSetupCard", () => ({ RobotSetupCard: () => <div data-testid="setup-card" /> }));
 vi.mock("@/connection/app-client", async (importOriginal) => ({
@@ -37,9 +43,13 @@ vi.mock("@/connection/open-wifi", () => ({
 import { AppUpdateBanner, DISMISS_KEY } from "@/components/connection/AppUpdateBanner";
 import { ConnectionPanel } from "@/components/connection/ConnectionPanel";
 import { ConnectionTab } from "@/components/connection/ConnectionTab";
+import { RenameDialog, WifiRecommendDialog } from "@/components/connection/FirstConnectDialogs";
+import { WirelessModeCard } from "@/components/connection/WirelessModeCard";
 import { OpenWifiDialog } from "@/components/connection/OpenWifiDialog";
 import { WifiSetupDialog } from "@/components/connection/WifiSetupDialog";
 import { openRobotPageOverWifi } from "@/connection/open-wifi";
+import { restart } from "@/robot-setup/updates";
+import { readConfig, setName, setWifiEnabled } from "@/xrp-local/robot-config";
 import { setupWifi } from "@/xrp-local/wifi";
 
 // -- helpers ------------------------------------------------------------------
@@ -340,7 +350,7 @@ describe("AppUpdateBanner", () => {
 describe("ConnectionTab", () => {
   it("disables unsupported transports with a reason (browser mode)", async () => {
     conn = base({ env: env({ webSerial: false, webBluetooth: true }), robots: [robot()] });
-    render(<ConnectionTab robotId="bd545c596a4d500a" />);
+    inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
     const usb = screen.getByRole("button", { name: "USB" }) as HTMLButtonElement;
     expect(usb.disabled).toBe(true);
     // The tooltip is on the wrapper (browsers show none for a disabled button).
@@ -354,7 +364,7 @@ describe("ConnectionTab", () => {
   it("browser mode: a granted transport connects without a chooser, otherwise the chooser opens (#59)", async () => {
     const r = robot({ transports: { bluetooth: { available: true, detail: "XRP-d500a" } } });
     conn = base({ env: env({ webSerial: true, webBluetooth: true }), robots: [r] });
-    render(<ConnectionTab robotId="bd545c596a4d500a" />);
+    inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
     fireEvent.click(screen.getByRole("button", { name: "Bluetooth" }));
     await waitFor(() => expect(conn.connect).toHaveBeenCalledWith(r, { transport: "bluetooth" }));
     expect(conn.browser.searchBluetooth).not.toHaveBeenCalled();
@@ -365,7 +375,7 @@ describe("ConnectionTab", () => {
   it("app mode: per-method reasons and click switches the transport", async () => {
     const r = robot({ transports: { usb: { available: true, detail: "COM3" }, wifi: { available: false, detail: "10.0.0.5" } } });
     conn = base({ mode: "app", robots: [r] });
-    render(<ConnectionTab robotId="bd545c596a4d500a" />);
+    inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
     expect(screen.getByRole("button", { name: "Bluetooth" }).parentElement!.title).toBe("Not in Bluetooth range");
     expect(screen.getByRole("button", { name: "Wi-Fi" }).parentElement!.title).toBe("Not reachable over Wi-Fi right now");
     fireEvent.click(screen.getByRole("button", { name: "USB" }));
@@ -374,14 +384,14 @@ describe("ConnectionTab", () => {
 
   it("the browser-mode Wi-Fi button reads 'Open robot page'", () => {
     conn = base({ robots: [robot()] });
-    render(<ConnectionTab robotId="bd545c596a4d500a" />);
+    inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
     expect(screen.getByRole("button", { name: "Open robot page" })).toBeTruthy();
   });
 
   it("shows the name rules warning below the rename box when the typed name is invalid (#83)", () => {
     const session = { info: vi.fn(async () => ({ name: "alice", wifi: { ip: null } })), refreshInfo: vi.fn(async () => ({})) };
     conn = base({ robots: [robot()], sessionFor: () => session });
-    render(<ConnectionTab robotId="bd545c596a4d500a" />);
+    inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
     const input = screen.getByLabelText("Robot name");
     const renameBtn = screen.getByRole("button", { name: "Rename" }) as HTMLButtonElement;
     expect(screen.queryByText(/1-24 characters/)).toBeNull();
@@ -400,7 +410,7 @@ describe("ConnectionTab", () => {
     const { setName } = await import("@/xrp-local/robot-config");
     const session = { info: vi.fn(async () => ({ name: "alice", wifi: { ip: null } })), refreshInfo: vi.fn(async () => ({})) };
     conn = base({ robots: [robot()], sessionFor: () => session });
-    render(<ConnectionTab robotId="bd545c596a4d500a" />);
+    inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
     const input = screen.getByLabelText("Robot name");
     fireEvent.change(input, { target: { value: "bob" } });
     fireEvent.submit(input.closest("form")!);
@@ -410,7 +420,7 @@ describe("ConnectionTab", () => {
 
   it("app mode disables transports the robot does not offer", () => {
     conn = base({ mode: "app", robots: [robot({ transports: { usb: { available: true, detail: "" } } })] });
-    render(<ConnectionTab robotId="bd545c596a4d500a" />);
+    inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
     expect((screen.getByRole("button", { name: "USB" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Wi-Fi" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -423,14 +433,16 @@ describe("WifiSetupDialog", () => {
     info: vi.fn(async () => ({ id: "bd545c596a4d500a", name: "alice", shortId: "d500a" })),
   } as never;
 
-  it("disables Save for an invalid robot name", async () => {
+  it("has no name field, shows the Bluetooth warning and calls setupWifi without a name", async () => {
     conn = base();
+    vi.mocked(setupWifi).mockResolvedValueOnce({ ip: "10.0.0.5" });
     render(<WifiSetupDialog session={session} onClose={() => undefined} />);
+    expect(screen.queryByLabelText("Robot name")).toBeNull();
+    expect(screen.getByRole("note").textContent).toContain("its Bluetooth is turned off");
     fireEvent.change(screen.getByLabelText(/Network name/), { target: { value: "home" } });
-    const name = await screen.findByDisplayValue("alice");
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.change(name, { target: { value: "Bad Name!" } });
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/10\.0\.0\.5/);
+    expect(vi.mocked(setupWifi).mock.calls.at(-1)![1]).not.toHaveProperty("name");
   });
 
   it("shows the progress view with the current step while setupWifi runs", async () => {
@@ -442,7 +454,6 @@ describe("WifiSetupDialog", () => {
     });
     render(<WifiSetupDialog session={session} onClose={() => undefined} />);
     fireEvent.change(screen.getByLabelText(/Network name/), { target: { value: "home" } });
-    await screen.findByDisplayValue("alice");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     const status = await screen.findByRole("status");
     expect(status.textContent).toContain("Setting up Wi-Fi on the robot...");
@@ -457,7 +468,6 @@ describe("WifiSetupDialog", () => {
     vi.mocked(setupWifi).mockRejectedValueOnce(Object.assign(new Error("x"), { code: "wifi_failed", status: -3 }));
     render(<WifiSetupDialog session={session} onClose={() => undefined} />);
     fireEvent.change(screen.getByLabelText(/Network name/), { target: { value: "home" } });
-    await screen.findByDisplayValue("alice");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Wrong password. (status -3)"));
   });
@@ -466,9 +476,200 @@ describe("WifiSetupDialog", () => {
     conn = base();
     const onClose = vi.fn();
     render(<WifiSetupDialog session={session} onClose={onClose} />);
-    await screen.findByDisplayValue("alice");
+    await waitFor(() => expect(session.info).toHaveBeenCalled());
+    await Promise.resolve();
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));
     expect(onClose).toHaveBeenCalled();
     expect(localStorage.getItem("xrpcode.wifiSetupDismissed")).toContain("bd545c596a4d500a");
+  });
+});
+
+// -- ConnectionTab layout and ?setup=wifi (issue #89) ---------------------------
+
+describe("ConnectionTab (issue #89)", () => {
+  const session = { info: vi.fn(async () => ({ id: "bd545c596a4d500a", name: "alice", wifi: { ip: null } })), refreshInfo: vi.fn() };
+
+  it("puts the Robot name card before Connection and has no Set up Wi-Fi button", () => {
+    conn = base({ robots: [robot()], sessionFor: () => session });
+    inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
+    const nameInput = screen.getByLabelText("Robot name");
+    const connected = screen.getByText(/Connected over/);
+    expect(nameInput.compareDocumentPosition(connected) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Set up Wi-Fi" })).toBeNull();
+  });
+
+  it("?setup=wifi opens the Wi-Fi setup once and clears the parameter", async () => {
+    conn = base({ robots: [robot()], sessionFor: () => session });
+    const Search = () => <div data-testid="search">{useLocation().search}</div>;
+    render(
+      <MemoryRouter initialEntries={["/x/connection?setup=wifi"]}>
+        <ConnectionTab robotId="bd545c596a4d500a" />
+        <Search />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("dialog", { name: "Set up Wi-Fi" });
+    expect(screen.getByTestId("search").textContent).toBe("");
+  });
+});
+
+// -- WirelessModeCard (issue #89) ----------------------------------------------
+
+describe("WirelessModeCard", () => {
+  const session = {} as never;
+  const wifiCfg = (enabled?: boolean) => ({
+    version: 1,
+    name: null,
+    wifi: { ssid: "Lab", password: "", ...(enabled === undefined ? {} : { enabled }) },
+    bluetooth_when_wifi: false,
+  });
+  const card = (o: { link?: "usb" | "wifi" | "bluetooth" | null; running?: boolean; onSetupWifi?: () => void } = {}) =>
+    render(
+      <WirelessModeCard
+        robotId="r1"
+        session={session}
+        transportKind={o.link ?? "usb"}
+        running={o.running ?? false}
+        onSetupWifi={o.onSetupWifi ?? (() => undefined)}
+      />,
+    );
+  const radio = (name: string) => screen.getByRole("radio", { name }) as HTMLButtonElement;
+
+  beforeEach(() => {
+    conn = base();
+    vi.mocked(setWifiEnabled).mockClear();
+    vi.mocked(restart).mockClear();
+    vi.mocked(readConfig).mockClear();
+  });
+
+  it("an enabled network selects Wi-Fi and says Bluetooth is off", async () => {
+    vi.mocked(readConfig).mockResolvedValueOnce(wifiCfg() as never);
+    card();
+    await screen.findByText("Wi-Fi: Lab. Bluetooth: off while on Wi-Fi");
+    expect(radio("Wi-Fi").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("Connected over USB")).toBeTruthy();
+  });
+
+  it("no network selects Bluetooth", async () => {
+    card();
+    await screen.findByText("Bluetooth: on");
+    expect(radio("Bluetooth").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("Bluetooth over a Wi-Fi link warns, then disables Wi-Fi and restarts", async () => {
+    vi.mocked(readConfig).mockResolvedValueOnce(wifiCfg() as never);
+    card({ link: "wifi" });
+    await screen.findByText(/Bluetooth: off/);
+    fireEvent.click(radio("Bluetooth"));
+    expect(screen.getByRole("dialog", { name: "Turn off Wi-Fi?" })).toBeTruthy();
+    expect(screen.getByText(/This connection will drop/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Turn off Wi-Fi" }));
+    await waitFor(() => expect(restart).toHaveBeenCalled());
+    expect(setWifiEnabled).toHaveBeenCalledWith(session, false);
+  });
+
+  it("Wi-Fi with a saved disabled network enables it and restarts", async () => {
+    vi.mocked(readConfig).mockResolvedValueOnce(wifiCfg(false) as never);
+    card();
+    await screen.findByText(/Wi-Fi off \(saved network: Lab\)/);
+    fireEvent.click(radio("Wi-Fi"));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(restart).toHaveBeenCalled());
+    expect(setWifiEnabled).toHaveBeenCalledWith(session, true);
+  });
+
+  it("Wi-Fi without a saved network calls onSetupWifi", async () => {
+    const onSetupWifi = vi.fn();
+    card({ onSetupWifi });
+    await screen.findByText("Bluetooth: on");
+    fireEvent.click(radio("Wi-Fi"));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(onSetupWifi).toHaveBeenCalled());
+    expect(setWifiEnabled).not.toHaveBeenCalled();
+  });
+
+  it("while a program runs the control is disabled and the config is not read", () => {
+    card({ running: true });
+    expect(radio("Bluetooth").disabled).toBe(true);
+    expect(radio("Wi-Fi").disabled).toBe(true);
+    expect(readConfig).not.toHaveBeenCalled();
+  });
+});
+
+// -- First-connection prompts (issue #89) --------------------------------------
+
+describe("RenameDialog / WifiRecommendDialog", () => {
+  it("RenameDialog saves a valid name (setName then refreshInfo) and skips otherwise", async () => {
+    const session = { info: vi.fn(async () => ({ name: "xrp-d500a" })), refreshInfo: vi.fn(async () => ({})) } as never;
+    const onDone = vi.fn();
+    render(<RenameDialog session={session} onDone={onDone} />);
+    const input = await screen.findByDisplayValue("xrp-d500a");
+    fireEvent.change(input, { target: { value: "Bad Name" } });
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "bob" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(true));
+    expect(setName).toHaveBeenCalledWith(session, "bob");
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(onDone).toHaveBeenLastCalledWith(false);
+  });
+
+  it("WifiRecommendDialog offers Not now and Connect with Wi-Fi", () => {
+    const onConnectWifi = vi.fn();
+    const onNotNow = vi.fn();
+    render(<WifiRecommendDialog name="alice" onConnectWifi={onConnectWifi} onNotNow={onNotNow} />);
+    expect(screen.getByText(/alice can be reached without a cable/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Connect with Wi-Fi" }));
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(onConnectWifi).toHaveBeenCalled();
+    expect(onNotNow).toHaveBeenCalled();
+  });
+});
+
+describe("ConnectionPanel first connection (issue #89)", () => {
+  /** A USB-connected robot with the default name and no Wi-Fi; returns what the panel navigated to. */
+  const setupPanel = (name = "xrp-d500a") => {
+    const session = {
+      info: vi.fn(async () => ({ id: "bd545c596a4d500a", shortId: "d500a", name, service: null, wifi: { configured: false } })),
+      refreshInfo: vi.fn(async () => ({})),
+    };
+    conn = base({
+      robots: [robot({ name, transports: { usb: { available: true, detail: "COM3" } }, best: "usb" })],
+      connect: vi.fn(async () => session),
+    });
+    const Where = () => <div data-testid="where">{useLocation().pathname + useLocation().search}</div>;
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <ConnectionPanel />
+        <Where />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(name) }));
+    return session;
+  };
+
+  it("default name: Rename first, then the Wi-Fi recommendation; Connect with Wi-Fi opens the setup", async () => {
+    setupPanel();
+    await screen.findByRole("dialog", { name: "Name your robot" });
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await screen.findByRole("dialog", { name: "Connection with Wi-Fi is recommended" });
+    fireEvent.click(screen.getByRole("button", { name: "Connect with Wi-Fi" }));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toMatch(/\/xrp-d500a-d500a\/connection\?setup=wifi$/));
+    expect(JSON.parse(localStorage.getItem("xrpcode.namePrompted")!)).toContain("bd545c596a4d500a");
+  });
+
+  it("Not now dismisses the recommendation and opens the robot page; a custom name skips the rename", async () => {
+    setupPanel("alice");
+    await screen.findByRole("dialog", { name: "Connection with Wi-Fi is recommended" });
+    expect(screen.queryByRole("dialog", { name: "Name your robot" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toMatch(/\/alice-d500a$/));
+    expect(localStorage.getItem("xrpcode.wifiSetupDismissed")).toContain("bd545c596a4d500a");
+  });
+
+  it("a robot already asked for a name is not asked again", async () => {
+    localStorage.setItem("xrpcode.namePrompted", JSON.stringify(["bd545c596a4d500a"]));
+    setupPanel();
+    await screen.findByRole("dialog", { name: "Connection with Wi-Fi is recommended" });
+    expect(screen.queryByRole("dialog", { name: "Name your robot" })).toBeNull();
   });
 });

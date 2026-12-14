@@ -55,7 +55,7 @@ Tests:
 - `RobotSession` (`info`, `refreshInfo`, `exec`, `listDir`, `readFile`, `writeFile`, `mkdir`, `remove`, `rename`), `RobotError`, `isValidName` from Connection (`@xrpcode/core`).
 - The robot Wi-Fi service protocol and the interrupt text frame (`specs/connection.md` → "Robot Wi-Fi service protocol") from Connection. This module implements the robot side of them.
 - Hardware tests: `SerialTransport`, `listXrpPorts` from Connection (`app/src/connection/transports/serial.ts`) and `ReplRobotSession` from Connection (`@xrpcode/core`).
-- Used by: Connection's `WifiSetupDialog` and `ConnectionTab` (`setupWifi`, `scanWifi`, `setName`). The Control Panel and Digital Twin only read/write files on the robot; they import nothing from here.
+- Used by: Connection's `WifiSetupDialog`, `ConnectionTab`, `WirelessModeCard` and `FirstConnectDialogs` (`setupWifi`, `scanWifi`, `setName`, `readConfig`, `wirelessMode`, `setWifiEnabled`). The Control Panel and Digital Twin only read/write files on the robot; they import nothing from here.
 
 ## Implementations
 
@@ -111,7 +111,7 @@ except Exception as e:
 
 - `start() -> None`, called by `/boot.py`:
   1. `cfg = config.load()`. Writes nothing.
-  2. If `cfg["wifi"]` is `None` or has no `ssid`: return (the official `main.py` starts Bluetooth as usual). Wi-Fi stays off (Wi-Fi slows Bluetooth, B3).
+  2. If `cfg["wifi"]` is `None`, has no `ssid`, or has `"enabled": false` (issue #89: Wi-Fi turned off from the Connection tab, network kept): return (the official `main.py` starts Bluetooth as usual). Wi-Fi stays off (Wi-Fi slows Bluetooth, B3).
   3. `ok = netup.join(cfg, BOOT_WIFI_WAIT_MS)`.
   4. If not `ok`: turn Wi-Fi off (`wlan.active(False)`), write `/lib/xrpcode/last_wifi_error.txt` (`{"status": <wlan.status()>, "ssid": ...}`), return. The official `main.py` then starts the Bluetooth REPL as usual.
   5. If `ok` and `cfg["bluetooth_when_wifi"]` is false (the default):
@@ -232,7 +232,7 @@ Defined here; written only by `robot-config.ts`, read by `config.py` at boot. Th
 ```
 
 - `name`: the robot name (rules in `specs/connection.md` → "Name"), or `null` for the default `xrp-<short id>`.
-- `wifi`: `null` (Wi-Fi off) or `{ssid, password}` (`""` for open networks).
+- `wifi`: `null` (no network saved) or `{ssid, password, enabled?}` (`""` password for open networks). `enabled` (issue #89) is optional and defaults to `true`; `false` keeps the saved network but the robot does not join it at boot, so Bluetooth starts ("Turn off Wi-Fi" in the Connection tab).
 - `bluetooth_when_wifi: false` means: when the robot joins Wi-Fi at boot, the Bluetooth console is not started, so the robot is not listed under Bluetooth. If Wi-Fi does not connect at boot, Bluetooth starts as usual.
 - Unknown keys are kept by every reader and writer.
 
@@ -246,7 +246,7 @@ Defined here; written only by `robot-config.ts`, read by `config.py` at boot. Th
 | `/lib/xrpcode/user_boot.py` | user's former `/boot.py` | kept on update |
 | `/lib/xrpcode/boot_error.txt`, `last_wifi_error.txt` | XRP local | diagnostics |
 | `/lib/xrpcode/twin.json` | Digital Twin | small (≤ 8 KB) wiring notes only; models and thumbnails are not stored on the robot; kept on update |
-| `/control_panel.json` | user / Control Panel | kept on update |
+| `/control_panel.json` (legacy), `/panels/*.json` | user / Control Panel | kept on update |
 
 The official library update (and ours, Robot setup's `installLibrary`) deletes and rewrites only `/lib/XRPLib`, `/lib/ble`, `/lib/phew` (and `/lib/AgXRPLib`) and writes the official `/main.py` project files, so everything here survives it. A UF2 reflash that wipes the filesystem removes it (not tested).
 
@@ -268,10 +268,12 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 
 ### web/src/xrp-local/robot-config.ts
 
-- `interface RobotConfig { version: 1; name: string | null; wifi: {ssid: string; password: string} | null; bluetooth_when_wifi: boolean; [key: string]: unknown }`.
+- `interface RobotConfig { version: 1; name: string | null; wifi: {ssid: string; password: string; enabled?: boolean} | null; bluetooth_when_wifi: boolean; [key: string]: unknown }`.
 - `DEFAULT_CONFIG: RobotConfig = {version: 1, name: null, wifi: null, bluetooth_when_wifi: false}`.
 - `readConfig(session) -> Promise<RobotConfig>`: `session.readFile("/lib/xrpcode/config.json")`, parsed and merged over `DEFAULT_CONFIG`. A missing file (`RobotError` code `not_found`) or invalid JSON → `DEFAULT_CONFIG`.
 - `writeConfig(session, cfg)`: `session.mkdir("/lib")`, `session.mkdir("/lib/xrpcode")` (both no-ops when present), then `session.writeFile` of the JSON (atomic per Connection's `writeFile`).
+- `wirelessMode(cfg: RobotConfig): "wifi" | "bluetooth"` (issue #89): `"wifi"` when `cfg.wifi?.ssid` is non-empty and `cfg.wifi.enabled !== false`; else `"bluetooth"`.
+- `setWifiEnabled(session, enabled: boolean) -> Promise<void>` (issue #89): `readConfig`; if `cfg.wifi` is `null`, throws `RobotError("wifi_not_configured")` and writes nothing. If the robot's service (`session.info().service`) is missing or differs from `SERVICE_VERSION`, runs `installServiceFiles(session)` first (an older service ignores `enabled`). Sets `cfg.wifi.enabled = enabled` (keeping `ssid`, `password`, unknown keys) and `writeConfig`. Takes effect after the next restart (the caller restarts with Robot setup's `restart`).
 - `setName(session, name)`: throws `RobotError("invalid_name")` unless `isValidName(name)`; `readConfig`, sets `name`, `writeConfig`, then `session.refreshInfo()`. The new name is used for the hostname and status after the next restart; Connection's lists show it at once from `info()`.
 
 ### web/src/xrp-local/wifi.ts
@@ -282,11 +284,11 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 - `wifiFailureReason(status: number): "wrong_password" | "not_found" | "no_ip" | "failed"`: CYW43 link status → reason: `-3` → `wrong_password`; `-2` → `not_found` (network missing, out of range or 5 GHz only); `1` or `2` (still joining / joined without a DHCP address at the timeout) → `no_ip`; anything else → `failed`.
 - `scanWifi(session) -> Promise<WifiNetwork[]>`: `session.exec(SNIPPET_SCAN_WIFI, 15000)`, parsed.
 - `type WifiSetupStep = "installing" | "joining" | "saving"`.
-- `setupWifi(session, {ssid, password, name, onStep?}) -> Promise<{ip: string}>` (`onStep?: (step: WifiSetupStep) => void` reports progress for the UI; it is called right before each step starts and is optional):
-  1. `isValidName(name)` or throw `RobotError("invalid_name")`.
+- `setupWifi(session, {ssid, password, name?, onStep?}) -> Promise<{ip: string}>` (`name` optional since issue #89: omitted → the config's `name` is kept) (`onStep?: (step: WifiSetupStep) => void` reports progress for the UI; it is called right before each step starts and is optional):
+  1. If `name` is given: `isValidName(name)` or throw `RobotError("invalid_name")`.
   2. `session.info()`. If `service` is missing or differs from `SERVICE_VERSION`, `onStep("installing")` then `installServiceFiles(session)`.
   3. `onStep("joining")`, then `session.exec(snippetTestWifi(ssid, password), 30000)`. On `ok: false`, throw `WifiFailedError` (a `RobotError` with code `wifi_failed` and a numeric `status` field) and write nothing. (The UI explains: wrong password, network not found or 5 GHz only, or an enterprise network such as eduroam.)
-  4. `onStep("saving")`, then `readConfig`, then `writeConfig` with `name`, `wifi: {ssid, password}`, `bluetooth_when_wifi: false`.
+  4. `onStep("saving")`, then `readConfig`, then `writeConfig` with `name` (only if given), `wifi: {ssid, password}` (no `enabled` key: enabled), `bluetooth_when_wifi: false`.
   5. Return `{ip}`. The caller decides whether to restart the robot (Robot setup's `restart`); the service starts only after a reset.
   - Over a Wi-Fi session, step 3 can drop the current link when the robot joins a different network; the call then fails with `transport_closed` and the config is not written (the user sets up the new network over USB or Bluetooth).
 
@@ -295,6 +297,10 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 ### tests/robot/stubs/
 
 - Minimal CPython stand-ins for `micropython` (`const`, `schedule` running the callback immediately) and `machine` (`Timer` that never fires), so pure modules and `httpd`/`console` import.
+
+### tests/robot/test_start.py (issue #89)
+
+- With `config.load` patched to return `wifi: {"ssid": "x", "password": "", "enabled": False}` (and `netup` replaced by a recording stub), `start()` returns without calling `netup.join`, `console.install` or `bleshim.install`; with `enabled` missing it calls `netup.join` once. Changing `start.py` bumps `SERVICE_VERSION` (minor) with `bump-service-version.mjs`.
 
 ### tests/robot/test_console.py
 
@@ -331,6 +337,9 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 
 - `readConfig`: missing file and invalid JSON give `DEFAULT_CONFIG`; unknown keys survive a `setName`.
 - `setName` rejects `"Bad Name"` with `invalid_name` and writes nothing.
+- `wirelessMode`: no wifi → bluetooth; `{ssid}` → wifi; `{ssid, enabled: false}` → bluetooth.
+- `setWifiEnabled(false)` keeps `ssid`/`password` and unknown keys and sets `enabled: false`; `true` sets it back; with `wifi: null` throws `wifi_not_configured` and writes nothing; an outdated service is reinstalled first.
+- `setupWifi` without `name` keeps the config's existing name.
 - `setupWifi`: installs the service only when `service` is missing or outdated; a failed test (`fake.handle` answering `{"ok":false,"status":-2}`) throws `wifi_failed` with the status and leaves `config.json` unchanged; success writes `name`, `wifi` and `bluetooth_when_wifi: false` and returns the IP. `onStep` receives `installing` (only when installing), `joining`, `saving` in that order; a failed join stops after `joining`.
 - `snippetTestWifi` embeds an SSID containing quotes and backslashes as `JSON.stringify(ssid)`.
 - `snippetTestWifi` disconnects before `connect`, and its loop ignores a negative status during the first 3000 ms (the generated code contains the grace check before the status check).

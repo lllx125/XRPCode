@@ -18,6 +18,7 @@ import {
   type RobotSession,
   type RobotSummary,
   type TransportKind,
+  defaultName,
 } from "@xrpcode/core";
 import { Bluetooth, Globe, History, LoaderCircle, Search, Trash2, Usb, Wifi, type LucideIcon } from "lucide-react";
 import { useCallback, useRef, useState, type ReactNode } from "react";
@@ -28,7 +29,8 @@ import { useTranslation } from "@/site/i18n";
 import { robotHref } from "@/site/routes";
 import { OpenWifiDialog } from "./OpenWifiDialog";
 import { RobotCard } from "./RobotCard";
-import { WifiSetupDialog, isWifiSetupDismissed } from "./WifiSetupDialog";
+import { RenameDialog, WifiRecommendDialog } from "./FirstConnectDialogs";
+import { dismissWifiSetup, isWifiSetupDismissed } from "./WifiSetupDialog";
 
 /** Transport panels, in display order. */
 const SECTIONS: TransportKind[] = ["usb", "bluetooth", "wifi"];
@@ -112,7 +114,8 @@ export function ConnectionPanel() {
   const { mode, env, robots, connect, browser } = useConnection();
   const [error, setError] = useState<string | null>(null);
   const [busyRobot, setBusyRobot] = useState<{ summary: RobotSummary; transport: TransportKind } | null>(null);
-  const [setup, setSetup] = useState<{ session: RobotSession; to: string } | null>(null);
+  // First-connection prompt in progress (issue #89): Rename first, then the Wi-Fi recommendation.
+  const [prompt, setPrompt] = useState<{ session: RobotSession; link: TransportKind | null; step: "rename" | "wifi"; name: string } | null>(null);
   const [searching, setSearching] = useState<"usb" | "bluetooth" | null>(null);
   const [address, setAddress] = useState("");
   const [wifiAttempt, setWifiAttempt] = useState<WifiAttempt | null>(null);
@@ -146,12 +149,50 @@ export function ConnectionPanel() {
           wifi: t("xrpcode.connection.emptyWifi", "No robots on this network."),
         };
 
-  /** After a session exists: maybe show the Wi-Fi setup dialog, then open the robot's page. */
-  const finish = async (session: RobotSession) => {
+  /** Robot ids already asked to pick a name (once per robot per browser). */
+  const NAME_PROMPTED_KEY = "xrpcode.namePrompted";
+  const readNamePrompted = (): string[] => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(NAME_PROMPTED_KEY) ?? "[]");
+      return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+  const markNamePrompted = (id: string) => {
+    try {
+      localStorage.setItem(NAME_PROMPTED_KEY, JSON.stringify([...new Set([...readNamePrompted(), id])]));
+    } catch {
+      /* storage blocked: the prompt may show again */
+    }
+  };
+
+  /** Opens the robot's page; the slug is read now so it reflects a rename. */
+  const goToRobot = async (session: RobotSession, suffix = "") => {
     const info = await session.info();
-    const to = robotHref(formatSlug(info.name, info.shortId));
-    if ((info.service === null || !info.wifi.configured) && !isWifiSetupDismissed(info.id)) setSetup({ session, to });
-    else navigate(to);
+    navigate(robotHref(formatSlug(info.name, info.shortId)) + suffix);
+  };
+
+  /** The Wi-Fi recommendation applies when the robot is not on Wi-Fi and has none set up. */
+  const needsWifiPrompt = async (session: RobotSession, link: TransportKind | null): Promise<boolean> => {
+    const info = await session.info();
+    return (
+      link !== "wifi" &&
+      (info.service === null || !info.wifi.configured) &&
+      !isWifiSetupDismissed(info.id)
+    );
+  };
+
+  /** After a session exists: first-connection prompts (rename, Wi-Fi), then open the robot's page. */
+  const finish = async (session: RobotSession, link: TransportKind | null) => {
+    const info = await session.info();
+    if (!robotPage && info.name === defaultName(info.shortId) && !readNamePrompted().includes(info.id)) {
+      setPrompt({ session, link, step: "rename", name: info.name });
+    } else if (!robotPage && (await needsWifiPrompt(session, link))) {
+      setPrompt({ session, link, step: "wifi", name: info.name });
+    } else {
+      await goToRobot(session);
+    }
   };
 
   const friendlyError = (e: unknown): string => {
@@ -170,7 +211,8 @@ export function ConnectionPanel() {
     setBusyRobot(null);
     try {
       const opts = mode === "app" && !takeover ? {} : { transport, takeover };
-      await finish(await connect(summary, opts));
+      // The link kind: the card's panel, or the app's choice (its best transport).
+      await finish(await connect(summary, opts), mode === "app" && !takeover ? summary.best : transport);
     } catch (e) {
       if (e instanceof RobotBusyError) setBusyRobot({ summary, transport });
       else setError(friendlyError(e));
@@ -183,7 +225,7 @@ export function ConnectionPanel() {
     setError(null);
     setSearching(kind);
     try {
-      await finish(kind === "usb" ? await browser.searchUsb() : await browser.searchBluetooth());
+      await finish(kind === "usb" ? await browser.searchUsb() : await browser.searchBluetooth(), kind);
     } catch (e) {
       // Closing the chooser is not an error.
       if ((e as { code?: string }).code !== "cancelled") setError(friendlyError(e));
@@ -377,13 +419,38 @@ export function ConnectionPanel() {
           onClose={closeWifiDialog}
         />
       )}
-      {setup && (
-        <WifiSetupDialog
-          session={setup.session}
-          onClose={() => {
-            const to = setup.to;
-            setSetup(null);
-            navigate(to);
+      {prompt?.step === "rename" && (
+        <RenameDialog
+          session={prompt.session}
+          onDone={() => {
+            const { session, link } = prompt;
+            void (async () => {
+              // Closing the dialog in any way (Save or Skip) counts as asked.
+              markNamePrompted((await session.info()).id);
+              if (await needsWifiPrompt(session, link)) setPrompt({ session, link, step: "wifi", name: (await session.info()).name });
+              else {
+                setPrompt(null);
+                await goToRobot(session);
+              }
+            })();
+          }}
+        />
+      )}
+      {prompt?.step === "wifi" && (
+        <WifiRecommendDialog
+          name={prompt.name}
+          onConnectWifi={() => {
+            const session = prompt.session;
+            setPrompt(null);
+            void goToRobot(session, "/connection?setup=wifi");
+          }}
+          onNotNow={() => {
+            const session = prompt.session;
+            void (async () => {
+              dismissWifiSetup((await session.info()).id);
+              setPrompt(null);
+              await goToRobot(session);
+            })();
           }}
         />
       )}

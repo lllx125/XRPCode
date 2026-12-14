@@ -88,11 +88,11 @@ export type WifiSetupStep = "installing" | "joining" | "saving";
  */
 export async function setupWifi(
   session: RobotSession,
-  opts: { ssid: string; password: string; name: string; onStep?: (step: WifiSetupStep) => void },
+  opts: { ssid: string; password: string; name?: string; onStep?: (step: WifiSetupStep) => void },
 ): Promise<{ ip: string }> {
   const { ssid, password, name } = opts;
   const onStep = opts.onStep ?? (() => undefined);
-  if (!isValidName(name)) throw new RobotError("invalid_name", `Invalid robot name: ${name}`);
+  if (name !== undefined && !isValidName(name)) throw new RobotError("invalid_name", `Invalid robot name: ${name}`);
 
   const info = await session.info();
   if (!info.service || info.service !== SERVICE_VERSION) {
@@ -107,6 +107,6 @@ export async function setupWifi(
 
   onStep("saving");
   const cfg = await readConfig(session);
-  await writeConfig(session, { ...cfg, name, wifi: { ssid, password }, bluetooth_when_wifi: false });
+  await writeConfig(session, { ...cfg, ...(name !== undefined ? { name } : {}), wifi: { ssid, password }, bluetooth_when_wifi: false });
   return { ip: out.ip ?? "" };
 }

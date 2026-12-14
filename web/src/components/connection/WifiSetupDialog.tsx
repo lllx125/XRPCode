@@ -1,8 +1,8 @@
 /**
- * Wi-Fi setup popup: scan, pick a network, name the robot, save, restart
+ * Wi-Fi setup popup: scan, pick a network, save, restart
  * (see `specs/connection.md` -> "WifiSetupDialog.tsx").
  */
-import { isValidName, type RobotSession } from "@xrpcode/core";
+import type { RobotSession } from "@xrpcode/core";
 import { Check, Loader2, Lock, Wifi } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useConnection } from "@/connection/react";
@@ -137,7 +137,6 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
   const [networks, setNetworks] = useState<WifiNetwork[] | null>(null);
   const [ssid, setSsid] = useState("");
   const [password, setPassword] = useState("");
-  const [name, setName] = useState("");
   const [robotId, setRobotId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,13 +146,12 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
   const [step, setStep] = useState<WifiSetupStep | null>(null);
   const [sawInstall, setSawInstall] = useState(false);
 
-  // Prefill the name and scan once.
+  // Remember the robot id (for "Not now") and scan once.
   useEffect(() => {
     let cancelled = false;
     session.info().then(
       (info) => {
         if (cancelled) return;
-        setName(info.name);
         setRobotId(info.id);
       },
       () => undefined,
@@ -167,8 +165,6 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
     };
   }, [session]);
 
-  const nameOk = isValidName(name);
-
   const save = async () => {
     setBusy(true);
     setError(null);
@@ -179,7 +175,6 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
       const res = await setupWifi(session, {
         ssid,
         password,
-        name,
         onStep: (st) => {
           setStep(st);
           if (st === "installing") setSawInstall(true);
@@ -298,15 +293,13 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
-          <label className="label flex flex-col gap-1.5">
-            {t("xrpcode.connection.robotName", "Robot name")}
-            <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
-            {!nameOk && (
-              <span className="text-xs text-danger">
-                {t("xrpcode.connection.nameRules", "1-24 characters: a-z, 0-9 and -, starting and ending with a letter or digit.")}
-              </span>
+          {/* Wi-Fi turns Bluetooth off (the radio cannot do both well, B3). */}
+          <p role="note" className="banner banner-warning">
+            {t(
+              "xrpcode.connection.wifiBtWarning",
+              "While the robot is on Wi-Fi, its Bluetooth is turned off. You can turn Wi-Fi off again from the Connection tab.",
             )}
-          </label>
+          </p>
           {error && (
             <p role="alert" className="banner banner-danger">
               {error}
@@ -323,7 +316,7 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
             >
               {t("xrpcode.connection.notNow", "Not now")}
             </button>
-            <button type="submit" className="btn btn-primary" disabled={busy || !nameOk || !ssid}>
+            <button type="submit" className="btn btn-primary" disabled={busy || !ssid}>
               {t("xrpcode.connection.save", "Save")}
             </button>
           </div>

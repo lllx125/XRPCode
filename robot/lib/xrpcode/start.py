@@ -105,8 +105,10 @@ def start():
     global _cfg
     cfg = _cfg = config.load()
     w = cfg.get("wifi")
-    if not w or not w.get("ssid"):
-        return  # Wi-Fi off: official main.py starts Bluetooth as usual
+    # No saved network, or Wi-Fi turned off from the Connection tab (`enabled: false`, the
+    # network is kept): stay off so the official main.py starts Bluetooth as usual.
+    if not w or not w.get("ssid") or w.get("enabled") is False:
+        return
     from xrpcode import netup
     ok = False
     try:

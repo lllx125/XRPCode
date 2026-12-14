@@ -30,9 +30,21 @@ async function openCodePage(page: Page) {
   // Connect > Search USB: the fake `requestPort` hands out the fake robot's port.
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await page.getByRole("button", { name: "Search USB" }).click();
-  // The fake robot has no XRPLib, so the site offers an update; dismiss that dialog.
-  await page.getByRole("button", { name: "Later" }).click({ timeout: 30_000 });
-  await expect(page.getByRole("button", { name: "File", exact: true })).toBeVisible({ timeout: 30_000 });
+  // Dismiss the dialogs that follow a first connection, in whatever order they
+  // appear: the rename prompt ("Skip", the fake robot keeps its default name),
+  // the Wi-Fi recommendation ("Not now") and, since the fake robot has no
+  // XRPLib, the library update prompt ("Later").
+  const file = page.getByRole("button", { name: "File", exact: true });
+  const dismiss = ["Skip", "Not now", "Later"].map((name) => page.getByRole("button", { name, exact: true }));
+  const deadline = Date.now() + 60_000;
+  while (!(await file.isVisible())) {
+    if (Date.now() > deadline) throw new Error("the code page never became ready after connecting");
+    for (const button of dismiss) {
+      if (await button.isVisible()) await button.click();
+    }
+    await page.waitForTimeout(250);
+  }
+  await expect(file).toBeVisible();
 }
 
 /** File > New File, then creates `name` of the given type (Python or Blockly). */
