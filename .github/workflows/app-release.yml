@@ -32,7 +32,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install
-      - run: pnpm test --project app
+      - run: pnpm exec vitest run --project app
       - run: pnpm --filter @xrpcode/app dist --publish never
       - name: Copy installer to its fixed name
         shell: bash
@@ -42,5 +42,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes || gh release view "$GITHUB_REF_NAME" >/dev/null
+          fi
           gh release upload "$GITHUB_REF_NAME" ${{ matrix.installer }} "app/release/${{ matrix.fixed }}" --clobber
