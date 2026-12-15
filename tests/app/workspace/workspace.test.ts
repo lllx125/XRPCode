@@ -1,6 +1,6 @@
 // Workspace: sync states, upload/pull, path validation, snippets, watching.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { RobotBusyError, parseSnippetCall } from "@xrpcode/core";
 import { FakeRobot } from "../../core/connection/fake-robot";
@@ -271,6 +271,18 @@ describe("watch", () => {
     await sleep(600);
     expect(events).toHaveLength(1);
     expect((events[0] as { paths: string[] }).paths).toEqual(["agent.py", "agent2.py"]);
+    off();
+  });
+
+  it("still reports a real child file whose name matches basename(root)", async () => {
+    const { ws, root } = await setup();
+    const events: { type: string; paths: string[] }[] = [];
+    const off = ws.watch((e) => events.push(e as { type: string; paths: string[] }));
+    await sleep(100);
+    const sameName = basename(root);
+    await writeFile(join(root, sameName), "ok");
+    await sleep(500);
+    expect(events).toEqual([{ type: "changed", paths: [sameName] }]);
     off();
   });
 });

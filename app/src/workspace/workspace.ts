@@ -10,9 +10,9 @@
  * conflict that needs a decision.
  */
 import { createHash } from "node:crypto";
-import { watch as fsWatch, type FSWatcher } from "node:fs";
+import { existsSync, realpathSync, watch as fsWatch, type FSWatcher } from "node:fs";
 import { mkdir, readFile, readdir, rename as fsRename, rm, stat } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   RobotBusyError,
   RobotError,
@@ -455,9 +455,19 @@ export class Workspace {
     const pending = new Set<string>();
     let timer: NodeJS.Timeout | null = null;
     let rulesChanged = false;
+    const rootNames = new Set([basename(this.root)]);
+    try {
+      rootNames.add(basename(realpathSync(this.root)));
+    } catch {
+      // Ignore if root cannot be resolved; `basename(this.root)` still catches it.
+    }
     const watcher = fsWatch(this.root, { recursive: true }, (_type, name) => {
       if (!name) return;
       const rel = name.toString().split(sep).join("/");
+      if (!rel || rel === ".") return;
+      // On macOS (libuv fsevents), events on the watched root folder itself arrive with
+      // `filename === basename(root)`. Ignore unless a matching child actually exists.
+      if (rootNames.has(rel) && !existsSync(join(this.root, rel))) return;
       if (rel === IGNORE_FILE) rulesChanged = true;
       // The watcher does not say whether `rel` is a directory; checking as a file is
       // enough because a directory-only pattern also hides every file below it.
