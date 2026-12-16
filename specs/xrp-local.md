@@ -39,6 +39,7 @@ Website helpers (TypeScript):
 - `web/src/xrp-local/install.ts` (`installServiceFiles`, `uninstallServiceFiles`, `SERVICE_VERSION`)
 - `web/src/xrp-local/robot-config.ts` (`RobotConfig`, `readConfig`, `writeConfig`, `setName`)
 - `web/src/xrp-local/wifi.ts` (`WifiNetwork`, `SNIPPET_SCAN_WIFI`, `snippetTestWifi`, `scanWifi`, `setupWifi`)
+- `web/src/xrp-local/launcher.ts` (`MAIN_LAUNCHER`, `ensureStartLauncher`: the fixed `/main.py` boot launcher and the start file, issue #156)
 - `web/src/xrp-local/index.ts` (re-exports)
 - `web/scripts/gen-service-files.mjs` (generates `service-files.ts` from `robot/`; run by Site's `prepare.mjs`)
 - `web/scripts/bump-service-version.mjs` (updates `robot/lib/xrpcode/VERSION` and `robot/SERVICE_HASH`)
@@ -55,7 +56,7 @@ Tests:
 - `RobotSession` (`info`, `refreshInfo`, `exec`, `listDir`, `readFile`, `writeFile`, `mkdir`, `remove`, `rename`), `RobotError`, `isValidName` from Connection (`@xrpcode/core`).
 - The robot Wi-Fi service protocol and the interrupt text frame (`specs/connection.md` → "Robot Wi-Fi service protocol") from Connection. This module implements the robot side of them.
 - Hardware tests: `SerialTransport`, `listXrpPorts` from Connection (`app/src/connection/transports/serial.ts`) and `ReplRobotSession` from Connection (`@xrpcode/core`).
-- Used by: Connection's `WifiSetupDialog`, `ConnectionTab`, `WirelessModeCard` and `FirstConnectDialogs` (`setupWifi`, `scanWifi`, `setName`, `readConfig`, `wirelessMode`, `setWifiEnabled`). The Control Panel and Digital Twin only read/write files on the robot; they import nothing from here.
+- Used by: Coding Panel (`ensureStartLauncher`, `START_PATHS`, issue #156). Connection's `WifiSetupDialog`, `ConnectionTab`, `WirelessModeCard` and `FirstConnectDialogs` (`setupWifi`, `scanWifi`, `setName`, `readConfig`, `wirelessMode`, `setWifiEnabled`). The Control Panel and Digital Twin only read/write files on the robot; they import nothing from here.
 
 ## Implementations
 
@@ -246,6 +247,8 @@ Defined here; written only by `robot-config.ts`, read by `config.py` at boot. Th
 | Path | Owner | Notes |
 |---|---|---|
 | `/boot.py` | XRP local | hook, see above |
+| `/main.py` | XRP local (`launcher.ts`, #156) | fixed boot launcher that runs the start file; written by `ensureStartLauncher`, never by Run |
+| `/start.py` or `/start.blocks` | user | the **start file**: the program the robot runs when it turns on (#156) |
 | `/lib/xrpcode/*.py`, `VERSION` | XRP local | replaced on install/update |
 | `/lib/xrpcode/config.json` | XRP local (`robot-config.ts` writes, `config.py` reads) | kept on update |
 | `/lib/xrpcode/user_boot.py` | user's former `/boot.py` | kept on update |
@@ -254,7 +257,7 @@ Defined here; written only by `robot-config.ts`, read by `config.py` at boot. Th
 | `/lib/xrpcode/model.glb` | Digital Twin | the robot's custom 3D model (≤ 1 MiB, shrunk at import to fit free flash, #141); kept on update and on uninstall |
 | `/control_panel.json` (legacy), `/panels/*.json` | user / Control Panel | kept on update |
 
-The official library update (and ours, Robot setup's `installLibrary`) deletes and rewrites only `/lib/XRPLib`, `/lib/ble`, `/lib/phew` (and `/lib/AgXRPLib`) and writes the official `/main.py` project files, so everything here survives it. A UF2 reflash that wipes the filesystem removes it (not tested).
+The official library update (and ours, Robot setup's `installLibrary`) deletes and rewrites only `/lib/XRPLib`, `/lib/ble`, `/lib/phew` (and `/lib/AgXRPLib`) (Robot setup skips any `/main.py` entry, #156), so everything here survives it. The official XRPCode rewrites `/main.py` on every Run with its own launcher; `ensureStartLauncher` converts it back on the next connect (below). A UF2 reflash that wipes the filesystem removes it (not tested).
 
 ### web/scripts/gen-service-files.mjs and bump-service-version.mjs
 
@@ -271,6 +274,34 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
   4. Write `/boot.py`, then `/lib/xrpcode/VERSION` last, so an interrupted install is detected as outdated (`info().svc` stays old or `null`) and redone.
   - Progress counts bytes. Over Bluetooth the ~25 KB of files take about a minute; the caller shows progress.
 - `uninstallServiceFiles(session)`: removes `/boot.py` if it contains `xrpcode-boot`, renames `user_boot.py` back to `/boot.py`, removes `/lib/xrpcode/*.py` and `VERSION`. Keeps `config.json`, `twin.json`, `model.glb`.
+
+### web/src/xrp-local/launcher.ts
+
+The start file (issue #156). When the robot turns on it always runs one fixed **start file**; Run (Coding Panel) only runs the open file and never changes what boots. `/main.py` is a fixed launcher written here; it is a system path (Connection's `SYSTEM_PATHS`), read-only in the editor.
+
+- `START_PATHS = ["/start.py", "/start.blocks"]`: the start file is `/start.py`, or `/start.blocks` when there is no `/start.py` (a `.blocks` file starts with its generated Python, so it runs as Python).
+- `LAUNCHER_MARKER = "xrpcode-main"`, `LAUNCHER_VERSION = 1`.
+- `MAIN_LAUNCHER: string`: the `/main.py` content. Same behavior as the official XRPWeb launcher (XRPWeb `commandstoxrpmgr.ts` `updateMainFile`, kept by Coding Panel's former `buildMainLauncher`) except that it runs the start file instead of a fixed path:
+  - First line: `# xrpcode-main 1: XRPCode boot launcher. Do not edit: put the program to run at boot in /start.py.`
+  - `import os` and `import sys`; `x = os.dupterm(None, 0)`; if `x == None`: `import ble.blerepl` (Bluetooth REPL), else `os.dupterm(x, 0)` (slot 0 is taken by XRP local's Wi-Fi console: keep it).
+  - In `try`: open `/lib/ble/isrunning` (`'r+b'`); if its first byte is `b'\x01'`, write `b'\x00'` back and skip the program (Bluetooth `stopByReset`). A missing `isrunning` file (`OSError`) counts as "not set".
+  - Unless skipped: `names = os.listdir('/')`; the start file is `start.py` if in `names`, else `start.blocks` if in `names`, else none (nothing runs). Read it, `compile(code, '<name>', 'exec')`, `exec` it.
+  - `except Exception as e`: `sys.print_exception(e)`. `finally`: `gc.collect()`, delete `XRPLib.resetbot` from `sys.modules` if present, `import XRPLib.resetbot` (stops the motors), the import wrapped in `try/except ImportError` (no XRPLib).
+  - 3-space indentation like XRPWeb's file. Must compile under MicroPython 1.2x (no f-strings needed).
+- `parseOfficialLauncher(text: string): string | null`: the program path an official XRPWeb launcher (or our former `buildMainLauncher`) runs, or `null` when `text` is not such a launcher. A launcher is recognised by containing `/lib/ble/isrunning`, `exec(` and an `open(<quoted path>, mode='r') as exfile` call; the quoted path (single quotes, or a JSON double-quoted string) is returned, made absolute (`"/"` prefixed when missing). Text containing `LAUNCHER_MARKER` returns `null`.
+- `startFileFor(target: string): string`: the `/start.py` written when converting an official launcher: a comment `# Runs when the robot turns on. Created by XRPCode from the official XRPCode's /main.py.` then `with open(<target as a Python string literal>) as f:` / `    exec(compile(f.read(), <target without leading "/">, 'exec'))`.
+- `STARTER_FILE = "# This program runs when the robot turns on.\n"`.
+- `interface LauncherResult { changed: boolean; message: string | null }`.
+- `ensureStartLauncher(session: RobotSession): Promise<LauncherResult>`: makes the robot boot its start file, converting whatever was there so the robot keeps booting the same program. Reads only `/main.py` and one listing of `/` (minimal robot rule). Steps:
+  1. `text` = `/main.py` decoded as UTF-8, or `null` when it does not exist (`RobotError` `not_found`, or a `listDir("/")` without `main.py`; read the listing first and skip the read when absent).
+  2. If `text` contains `xrpcode-main <LAUNCHER_VERSION>` → return `{changed: false, message: null}` (no writes). (An older marker version is simply rewritten in step 4.)
+  3. `hasStart` = `start.py` or `start.blocks` in the listing of `/`.
+     - `target = parseOfficialLauncher(text)` not null (official launcher): if `!hasStart`, `target` is not a start path and not `/main.py`, write `/start.py` = `startFileFor(target)`; message "This robot now runs /start.py when it turns on. It was set up by the official XRPCode, so /start.py runs <target> as before."
+     - `text` not null and not a launcher (the user's own `/main.py` code): if `!hasStart`, rename `/main.py` → `/start.py` (message "Your /main.py is now /start.py: the robot runs /start.py when it turns on."); otherwise rename it to the first free name of `/main_old.py`, `/main_old2.py`, `/main_old3.py`… (message "Your old /main.py was kept as <name>. The robot runs /start.py when it turns on.").
+     - `text` null: if `!hasStart`, write `/start.py` = `STARTER_FILE`; message `null` (a fresh robot needs no notice).
+     - A marker of an older launcher version: no start-file change, message `null`.
+  4. Write `/main.py` = `MAIN_LAUNCHER`; return `{changed: true, message}`.
+  - Errors propagate (the caller ignores them and retries on the next session).
 
 ### web/src/xrp-local/robot-config.ts
 
@@ -340,6 +371,16 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 - Against Connection's `FakeRobot` (`tests/core/connection/fake-robot.ts`): a fresh install writes every file, `VERSION` last. An existing foreign `/boot.py` is moved to `user_boot.py`; a second install does not move our own `/boot.py`. Uninstall restores the user's `/boot.py` and keeps `config.json`.
 - `SERVICE_FILES` equals the files under `robot/` (paths and contents).
 - The hash of `robot/` equals `robot/SERVICE_HASH` (forces a version bump).
+
+### tests/web/xrp-local/launcher.test.ts (FakeRobot, issue #156)
+
+- `ensureStartLauncher` on a robot with an official launcher for `/first.py` and no start file writes `/start.py` = `startFileFor("/first.py")` and `/main.py` = `MAIN_LAUNCHER`, and returns a message naming `/first.py`; a second call writes nothing and returns `changed: false`.
+- With an official launcher and an existing `/start.blocks`: only `/main.py` is rewritten; `/start.blocks` is untouched.
+- A user `/main.py` (`print("hi")`) without a start file becomes `/start.py` (same content); with an existing `/start.py` it becomes `/main_old.py`, and `/main_old2.py` when `/main_old.py` exists.
+- No `/main.py` and no start file: `/start.py` = `STARTER_FILE`, message `null`.
+- A launcher with marker `xrpcode-main 0` is rewritten; start files are untouched.
+- `parseOfficialLauncher`: the real XRPWeb `updateMainFile` text for `/drive.py` (single-quoted) and for a path with a quote (JSON-quoted) → the path; `/lib/x.py` stays absolute; `print(1)` and `MAIN_LAUNCHER` → `null`.
+- `MAIN_LAUNCHER` contains the marker, `os.dupterm(None, 0)`, `/lib/ble/isrunning`, `start.py`, `start.blocks`, `import XRPLib.resetbot`; and it compiles: `python3 -c "compile(open(f).read(), 'main.py', 'exec')"` on a temp file succeeds (skip when `python3` is missing).
 
 ### tests/web/xrp-local/config-wifi.test.ts (FakeRobot)
 

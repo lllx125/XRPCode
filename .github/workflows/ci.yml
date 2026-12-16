@@ -24,6 +24,9 @@ jobs:
       # node-gyp, which needs distutils, gone in Python 3.12). CI does not need
       # the desktop app's native modules; the Vercel build skips them too.
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      # Typecheck imports generated files (vendored XRPWeb assets, docs index,
+      # service files) that only exist after prepare-assets has run.
+      - run: pnpm --filter ./web prepare-assets
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test

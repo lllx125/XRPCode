@@ -53,6 +53,7 @@ Website (`web/src/connection/`):
 - `web/src/components/connection/OpenWifiDialog.tsx` (progress / result popup of "Open over Wi-Fi")
 - `web/src/components/connection/ConnectionTab.tsx` (Connection subpage content)
 - `web/src/components/connection/WifiSetupDialog.tsx` (Wi-Fi setup popup)
+- `web/src/components/connection/saved-networks.ts` (Wi-Fi networks remembered in this browser, issue #158)
 - `web/src/components/connection/WirelessModeCard.tsx` (`<WirelessModeCard>`: Wi-Fi vs Bluetooth mode on the Connection subpage, issue #89)
 - `web/src/components/connection/FirstConnectDialogs.tsx` (`<RenameDialog>`, `<WifiRecommendDialog>`: first-connection prompts, issue #89)
 - `web/src/components/connection/ConnectPrompt.tsx` (shown on a robot page that is not connected)
@@ -166,7 +167,7 @@ Carries Control Panel input to the official `XRPLib.gamepad.Gamepad` (and, later
 - `const XRP_USB_IDS: {vendorId: number; productId: number}[]`: `[{vendorId: 0x1b4f, productId: 0x0046}` (SparkFun XRP Controller, RP2350), `{vendorId: 0x2e8a, productId: 0x0005}` (MicroPython on Pico W, beta XRP)`]`.
 - `const NUS = {service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e", rx: "6e400002-b5a3-f393-e0a9-e50e24dcca9e", tx: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"}` (rx = client → robot write, tx = robot → client indicate).
 - `const XPP = {rx: "92ae6088-f24d-4360-b1b1-a432a8ed36ff", tx: "92ae6088-f24d-4360-b1b1-a432a8ed36fe"}` (the official binary data characteristics in the NUS service, used for XPP: rx = client → robot write, tx = robot → client notify).
-- `const SYSTEM_PATHS: string[] = ["/lib/XRPLib", "/lib/ble", "/lib/phew", "/lib/AgXRPLib", "/lib/xrpcode", "/boot.py"]` and `isSystemPath(path: string): boolean` (equal to an entry or below a folder entry). Files owned by the official library update and by XRP local; the single list used by Coding Panel (read-only, not synced, not backed up), Robot setup (library install) and Agent (instructions).
+- `const SYSTEM_PATHS: string[] = ["/lib/XRPLib", "/lib/ble", "/lib/phew", "/lib/AgXRPLib", "/lib/xrpcode", "/boot.py", "/main.py"]` and `isSystemPath(path: string): boolean` (equal to an entry or below a folder entry). Files owned by the official library update and by XRP local (`/main.py` is XRP local's fixed boot launcher, issue #156); the single list used by Coding Panel (read-only, not synced, not backed up), Robot setup (library install) and Agent (instructions).
 - `type CloseCode = "user" | "device_lost" | "busy" | "taken_over" | "reset" | "error"`.
 - `interface CloseReason { code: CloseCode; message: string }`.
 - `interface RobotInfo { id: string; shortId: string; name: string; model: string; firmware: string; xrplib: string | null; service: string | null; wifi: { configured: boolean; ssid: string | null; connected: boolean; ip: string | null } }`.
@@ -582,7 +583,9 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
   1. Calls XRP local's `scanWifi(session)` and lists networks with signal strength; also allows typing an SSID.
   2. Takes the password (empty for open networks; the input has `autocomplete="new-password"` so the browser does not fill in a saved password; it is cleared when the user picks a network the scan reported as open). There is **no name field** (issue #89: renaming lives in the Connection tab's top card and the first-connection prompt).
   3. Shows the note: "2.4 GHz networks with a password or open networks only. eduroam and networks with a login page are not supported." and, above **Save**, a warning (warning style, `role="note"`): "While the robot is on Wi-Fi, its Bluetooth is turned off. You can turn Wi-Fi off again from the Connection tab."
-  4. **Save** calls XRP local's `setupWifi(session, {ssid, password})` (no `name`: the robot keeps its name), then shows the IP and asks to restart the robot (Robot setup's `restart(session, () => reconnect(robotId))`).
+  - **Saved on this browser** (issue #158): above the scan list, when `loadSavedNetworks()` is not empty, a section "Saved on this browser" lists the remembered networks (most recently used first), each as a button with the SSID, a small "in range" tag when the scan reported that SSID, and a **Forget** icon button (`aria-label="Forget <ssid>"`, calls `forgetNetwork(ssid)` and removes the row); a **Forget all** link under the list calls `forgetAllNetworks()`. Clicking a remembered network fills the SSID and its password (so the next step is just **Save**). The password input keeps `autocomplete="new-password"`: XRPCode fills it, not the browser's password manager.
+  - Above **Save**: a checkbox **Remember this network on this browser** (checked by default; the choice is kept in `localStorage["xrpcode.wifi.remember"]` as `"0"`/`"1"`), with the hint "Saved only in this browser, so setting up the next robot takes one click. Untick on shared computers."
+  4. **Save** calls XRP local's `setupWifi(session, {ssid, password})` (no `name`: the robot keeps its name), then shows the IP and asks to restart the robot (Robot setup's `restart(session, () => reconnect(robotId))`). When `setupWifi` resolves and the checkbox is ticked, `rememberNetwork(ssid, password)`; a failed `setupWifi` remembers nothing.
   - **Progress view** (issue #62): while Save or Restart runs, the form is replaced by `<WifiProgress>` so the dialog never looks stuck:
     - An animated Wi-Fi icon: three arcs and a dot in the brand color, the arcs lighting up one after another in a loop (CSS keyframes `xc-wifi-wave`, 1.4 s; respects `prefers-reduced-motion` by showing a slow pulse instead), over a soft brand-colored glow that pulses.
     - Title "Setting up Wi-Fi on the robot..." (Restart: "Restarting the robot...") and the network name below it.
@@ -596,6 +599,18 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
     - `no_ip`: "The robot reached the network but got no address. Networks with a login page or device registration (such as RedRover for unregistered devices) may block it; try again."
     - `failed`: "The robot could not join the network. Enterprise networks such as eduroam are not supported."
   - **Not now** sets the per-robot dismiss flag (exported helpers `isWifiSetupDismissed(robotId)` and `dismissWifiSetup(robotId)`).
+
+### web/src/components/connection/saved-networks.ts
+
+Wi-Fi networks remembered in this browser (issue #158), so many robots can be set up quickly. Stored only in `localStorage` on the site's origin; never sent anywhere except to a robot by `setupWifi`. Passwords are stored in plain text (the robot itself also keeps its password in plain text in `/lib/xrpcode/config.json`).
+
+- `interface SavedNetwork { ssid: string; password: string; lastUsed: number }` (`lastUsed` = `Date.now()` ms).
+- Storage key `localStorage["xrpcode.wifi.networks"]` = JSON array of `SavedNetwork`. Invalid JSON or a non-array reads as `[]`; entries without a string `ssid` / `password` are dropped.
+- `loadSavedNetworks(): SavedNetwork[]`: sorted by `lastUsed`, newest first.
+- `rememberNetwork(ssid: string, password: string): void`: replaces any entry with the same `ssid` (case-sensitive), sets `lastUsed`, keeps at most 20 entries (drops the oldest).
+- `forgetNetwork(ssid: string): void`, `forgetAllNetworks(): void` (removes the key).
+- `rememberChoice(): boolean` (default `true`; `localStorage["xrpcode.wifi.remember"] !== "0"`) and `setRememberChoice(on: boolean)`.
+- Every function catches storage errors (private mode, quota) and behaves as if nothing is saved.
 
 ### web/src/components/connection/ReadOnlyBanner.tsx
 
@@ -837,9 +852,14 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
   - #119/#120: switching to Wi-Fi over USB calls `reconnect(robotId, 45000, {transport: "usb"})` and then `load()`; switching to Wi-Fi over Bluetooth does not call `reconnect` (drops the link); a rejected `reconnect` shows the "did not come back over USB" error with a **Reconnect** button that calls `reconnect` again; `onConfig` is called with the read `WirelessState`; with no saved network the Wi-Fi option reads "Wi-Fi (not set up)" and clicking it calls `onSetupWifi`.
 - `BrowserConnectionManager.reconnect(robotId, timeoutMs, "usb")` (in `tests/web/connection/manager.test.ts`) connects over USB even when the last link was another kind; `useConnection().reconnect` (in `tests/web/connection/react-reconnect.test.tsx`, `ConnectionProvider` in app mode with a mocked app client) in app mode with `{transport: "usb"}` does not connect while only Wi-Fi is available and connects over USB once it is.
 - `FirstConnectDialogs` / `ConnectionPanel` first connection: a robot with the default name not yet prompted → `RenameDialog` first, then (USB link, Wi-Fi not configured) `WifiRecommendDialog`; **Connect with Wi-Fi** navigates to `/<slug>/connection?setup=wifi`; **Not now** dismisses and navigates to the robot page; a second connection of the same robot shows no rename prompt; a robot with a custom name shows none.
-- `WifiSetupDialog` (XRP local helpers mocked): there is no name field and the Bluetooth warning is shown; Save calls `setupWifi` without `name`; while `setupWifi` is pending the progress view shows "Setting up Wi-Fi on the robot..." and the step reported through `onStep` ("Joining home"); a `wifi_failed` error with `status: -3` shows "Wrong password. (status -3)" (the real `wifiFailureReason` is kept in the mock).
+- `WifiSetupDialog` (XRP local helpers mocked): there is no name field and the Bluetooth warning is shown; Save calls `setupWifi` without `name`; while `setupWifi` is pending the progress view shows "Setting up Wi-Fi on the robot..." and the step reported through `onStep` ("Joining home"); a `wifi_failed` error with `status: -3` shows "Wrong password. (status -3)" (the real `wifiFailureReason` is kept in the mock). #158: with a remembered network `home` and the scan reporting `home`, the "Saved on this browser" list shows `home` with "in range"; clicking it fills the SSID and password; Save with the checkbox ticked calls `rememberNetwork` (the network's `lastUsed` updates), unticked does not, and a failed `setupWifi` remembers nothing; Forget removes the row and the entry.
 
 - #131: `<ReadOnlyBanner>` shows nothing for a controller; for `{read_only, holder: "wifi", reason: "busy"}` shows "controlled by another device over Wi-Fi" and **Take over** calls `takeOver`; the `running` text; `ConnectionTab` read-only greys out and disables Rename, the transport buttons and the wireless/setup cards while **Disconnect** stays enabled.
+
+### tests/web/connection/saved-networks.test.ts (jsdom `localStorage`, issue #158)
+
+- `saved-networks.ts`: remember/load round trip sorted newest first; remembering the same SSID twice keeps one entry with the new password; more than 20 drops the oldest; corrupt JSON reads as `[]`; `forgetNetwork` / `forgetAllNetworks`; `rememberChoice` defaults to `true` and persists `false`; a throwing `localStorage` makes every function a no-op.
+
 ### tests/app/connection/store.test.ts
 
 - Round trip `upsert` → `load` in a temp folder; a corrupt file is renamed to `.bad` and `load()` returns an empty map.

@@ -11,11 +11,12 @@ Decisions (2026-11-20, issues #12 and #20):
   - Sync state lives in the app's data folder, not in the repo, so the repo stays clean.
   - No Git on the robot (minimal robot rule) and no robot ↔ GitHub link: Git stays on the laptop. Deleting on the robot only happens through an explicit "Delete on robot". A 3-way text merge is not in v1 (conflicts: keep mine / use robot, with a diff).
 - **Browser mode** (no app): the editor edits robot files directly; unsaved edits are kept as drafts in IndexedDB.
-- **No coding on phones** (decision 2026-11-20, issue #23): the panel targets computers and tablets. Phones drive the program already running (run-on-boot, #19).
+- **No coding on phones** (decision 2026-11-20, issue #23): the panel targets computers and tablets. Phones drive the program already running (the start file, #156).
 - **Robot-page mode** (decision 2026-12-12, issue #87): on laptops and tablets the robot-served page (Site, "Robot-page bundle") includes the panel as its `#/code` tab, loaded lazily, in **browser mode** over the Wi-Fi session. The page's origin is the robot (`http://<robot>`), so every site asset and worker is loaded from the site origin given with `setAssetOrigin` (below): assets with CORS, workers through `crossOriginWorker`. Nothing else differs from browser mode.
 - **Reuse XRPWeb** (`Open-STEM/XRPWeb`, GPL-3.0): the Monaco editor with the in-browser Pyright language server and its stub bundles, the Blockly 12 blocks / Python generators / toolbox / locales, the block plugin system, the drivers catalog. Files that work unchanged are vendored unchanged (only import paths are rewritten); files tied to XRPWeb's managers (`AppMgr`, `EditorMgr`, `CommandToXRPMgr`) are ported: their logic is kept, the glue is ours.
 - **No Google Drive** (user decision): XRPWeb's Drive storage and Drive backup are replaced by ZIP backup/restore to the computer.
-- **Official parity** (XRPWeb File / View menus and file tree): New File (Python or Blockly), Upload Files, Export to PC, Save, Save As, Copy, New Folder, Rename, Delete, storage bar, View Python, Convert to Python, font size +/−, drivers, 3rd-party block plugins, power check before Run, save all before Run, run-on-boot (`/main.py` updated on Run, issue #19). AI Buddy is replaced by the Agent module.
+- **File explorer, not menus** (issue #159): there is no File or View menu. Everything about files is in the file tree's right-click menu, VS Code style (new, upload, rename, cut/copy/paste, duplicate, drag to move, download, delete, Convert to Python for `.blocks`); font size is Ctrl/Cmd `=` / `-`; View Python, Save As and the Copy dialog are gone; `.md` files open with a live preview beside the source.
+- **Official parity** (XRPWeb file features, reached from the tree): New File (Python or Blockly), Upload Files, Download (XRPWeb "Export to PC"), Save, New Folder, Rename, Delete, storage bar, Convert to Python, font size, drivers, 3rd-party block plugins, power check before Run, save all before Run. **Run runs the open file only**; what runs at boot is the robot's **start file** (`/start.py`, else `/start.blocks`), started by XRP local's fixed `/main.py` launcher (issue #156, replacing #19's "Run rewrites `/main.py`"). AI Buddy is replaced by the Agent module.
 - Minimal robot rule (`specs/xrp-local.md`): directories are listed lazily, hashes are computed only on explicit sync, nothing is polled, all language and block tooling runs in the browser.
 
 ## Relevant code
@@ -32,13 +33,15 @@ Website (`web/src/coding/`):
 - `web/src/coding/CodingPanel.tsx` (page component: layout, toolbar, menus)
 - `web/src/coding/store.ts` (`useCodingStore`: open tabs, console buffer, font size, per robot; survives subpage navigation)
 - `web/src/coding/file-source.ts` (`FileSource` interface, `RobotFileSource`, `WorkspaceFileSource`)
-- `web/src/coding/file-ops.ts` (copy, save-as, upload-from-PC, export-to-PC, walk)
+- `web/src/coding/file-ops.ts` (copy, move, duplicate, paste, convert to Python, upload-from-PC, download, walk)
 - `web/src/coding/workspace-client.ts` (client for the app's `/api/workspace`)
 - `web/src/coding/drafts.ts` (IndexedDB drafts)
 - `web/src/coding/blocks-format.ts` (read/write the official `.blocks` file format)
 - `web/src/coding/FileTree.tsx` (file manager + storage bar)
 - `web/src/coding/EditorTabs.tsx` (tab strip)
-- `web/src/coding/dialogs/NewFileDialog.tsx`, `SaveAsDialog.tsx`, `CopyFileDialog.tsx`, `NewFolderDialog.tsx`, `UploadFilesDialog.tsx`, `ViewPythonDialog.tsx`, `ConfirmDialog.tsx` (ported from XRPWeb `components/dialogs/newfiledlg.tsx`, `filesaveasdlg.tsx`, `copyfiledlg.tsx`, `create-node-dlg.tsx`, `uploadfiledlg.tsx`, `view-pythondlg.tsx`, `confirmdlg.tsx`)
+- `web/src/coding/dialogs/FileDialogs.tsx`: `NewFileDialog`, `NewFolderDialog`, `UploadFilesDialog`, `ConfirmDialog` (ported from XRPWeb `components/dialogs/newfiledlg.tsx`, `create-node-dlg.tsx`, `uploadfiledlg.tsx`, `confirmdlg.tsx`). `SaveAsDialog`, `CopyFileDialog` and `ViewPythonDialog` are removed (#159).
+- `web/src/coding/FileMenu.tsx` (the tree's right-click menu, #159)
+- `web/src/coding/MarkdownPreview.tsx` (rendered `.md` preview, #159)
 - `web/src/coding/monaco/setup.ts` (`ensureMonacoInitialized`, ported from XRPWeb `components/MonacoEditor.tsx`)
 - `web/src/coding/monaco/lsp-client.ts` (Pyright worker + language client, ported from XRPWeb `components/lsp-client.ts`)
 - `web/src/coding/PythonEditor.tsx` (Monaco editor component; also used for plain-text files)
@@ -52,7 +55,8 @@ Website (`web/src/coding/`):
 - `web/src/coding/ConflictDialog.tsx` (local vs robot diff)
 - `web/src/coding/dialogs/LinkFolderDialog.tsx` (choose or create the robot's project folder)
 - `web/src/coding/dialogs/SyncDialog.tsx` (per-file sync view with diffs)
-- `web/src/coding/run.ts` (`runFile`: power check, save all, upload, run)
+- `web/src/coding/run.ts` (`runFile`: power check, save all, upload, run the open file)
+- `web/src/coding/StartNotice.tsx` (one-time notice after `ensureStartLauncher` converted the robot, issue #156)
 - `web/src/coding/xrpweb-url.ts` (`xrpwebAssetUrl`, `setAssetOrigin`, `assetOrigin`)
 - `web/src/coding/monaco/cross-origin-worker.ts` (`crossOriginWorker`, issue #87)
 - `web/scripts/vendor-xrpweb.mjs`
@@ -78,11 +82,12 @@ Tests: `tests/core/workspace/*.test.ts`, `tests/web/coding/*.test.ts(x)`, `tests
 
 - `RobotSession`, `RobotSummary`, `RobotInfo`, `DirEntry`, `RobotError`, `RobotBusyError`, `formatSlug`, `SYSTEM_PATHS`, `isSystemPath` from Connection (`@xrpcode/core`).
 - `useConnection()` (`mode`), `appRequest`, `appSocket` from Connection (website).
+- `ensureStartLauncher(session)`, `START_PATHS` from XRP local (`web/src/xrp-local/`, issue #156).
 - `boardIdFor(info)`, `checkPower(session)`, `<PowerDialogs>`, `firmwareLoaderUrl(path)` from Robot setup (`web/src/robot-setup/`).
 - `ConnectionManager.session(robotId)`, `ConnectionManager.addListener`, `ConnectionManager.onSession` and `ConnectionManager.summaries()` from Connection (app side, `app/src/connection/manager.ts`).
 - `CurrentRobot` from Site (`robot` prop), `useTheme()`, `i18n` (the i18next instance) and `useTranslation()` from Site (`web/src/site/i18n.ts`).
 - `workspacesDir()`, `dataDir()` (`app/src/paths.ts`), `readJsonFile`, `writeJsonFile`, `writeFileAtomic` (`app/src/json-file.ts`) and `HttpError` (`app/src/errors.ts`) from App shell.
-- External (versions pinned to XRPWeb's lockfile): `monaco-editor` = `npm:@codingame/monaco-vscode-editor-api@11.1.2` and the `@codingame/monaco-vscode-*` 11.1.2 packages XRPWeb uses, `monaco-languageclient@9.1.0`, `@typefox/pyright-browser@1.1.299`, `blockly@12.3.0`, `@blockly/field-colour@6.0.4`, `jszip@3.10.1`, `@xterm/xterm`.
+- External: `react-markdown`, `remark-gfm` (already used by Agent). Versions pinned to XRPWeb's lockfile: `monaco-editor` = `npm:@codingame/monaco-vscode-editor-api@11.1.2` and the `@codingame/monaco-vscode-*` 11.1.2 packages XRPWeb uses, `monaco-languageclient@9.1.0`, `@typefox/pyright-browser@1.1.299`, `blockly@12.3.0`, `@blockly/field-colour@6.0.4`, `jszip@3.10.1`, `@xterm/xterm`.
 
 ## Implementations
 
@@ -115,6 +120,7 @@ The official format (XRPWeb `blockly.tsx` `blocklyToPython` / `loadBlocksIntoWor
 - `const BLOCKS_MARKER = "##XRPBLOCKS "`.
 - `serializeBlocks(python: string, workspaceJson: string, now = new Date()): string`: `python + "\n\n\n## " + timestamp(now) + "\n" + BLOCKS_MARKER + workspaceJson`. `timestamp(d)` = local time `YYYY-MM-DD HH:mm:ss` (e.g. `2026-11-20 17:05:09`; XRPWeb's moment pattern `HH:MM:SS` prints the month and fractional seconds by mistake; the line is a comment, so the fix is harmless).
 - `parseBlocks(text: string): { workspaceJson: string | null }`: the text after the last `BLOCKS_MARKER`; `null` if the marker is missing. Also accepts a bare JSON file starting with `{"blocks":{` (the oldest official format).
+- `blocksPython(text: string): string` (#159): the Python part of a `.blocks` file: everything before the last `"\n\n\n## "` that precedes `BLOCKS_MARKER` (the timestamp line), with trailing whitespace trimmed and one final `\n`; a file without the marker returns the whole text; the bare-JSON format returns `""`.
 
 ### web/src/coding/blockly/setup.ts
 
@@ -176,9 +182,14 @@ All operations work on a `FileSource`, so they behave the same on the robot and 
 
 - `walk(source, root): Promise<string[]>`: every file under `root`, depth-first, one `list` per folder, skipping `SYSTEM_PATHS` unless `includeSystem`.
 - `copyFile(source, src, dst)`: read + write (XRPWeb `copyfiledlg`); refuses an existing `dst` unless `overwrite`.
-- `saveAs(source, tab, dst)`: writes the tab's text to `dst`, then the tab becomes `dst` (the old file is unchanged, XRPWeb behavior).
+- `copyEntry(source, src, dst, isDir)` (#159): a file → `copyFile`; a folder → `mkdir(dst)` then every entry copied recursively (one `list` per folder). Refuses an existing `dst` (`FileOpError("exists")`) and a folder copied into itself or below itself (`FileOpError("into_itself")`).
+- `moveEntry(source, src, dstFolder)` (#159): `source.rename(src, join(dstFolder, basename(src)))`. Refuses: same folder (no-op, returns `src`), an existing target (`exists`), a folder moved into itself or below (`into_itself`), a system path as `src` or `dstFolder` below a system path (`system`). Returns the new path.
+- `freeCopyName(source, folder, name): Promise<string>` (#159): `name` if free in `folder`, else VS Code-style `"<stem> copy<ext>"`, then `"<stem> copy 2<ext>"`, `" copy 3"`… (`ext` = the last `.xxx` of a file name; folders have no extension). One `list(folder)`.
+- `duplicate(source, path, isDir)` (#159): `copyEntry` to `freeCopyName(source, dirname(path), basename(path))` in the same folder; returns the new path.
+- `paste(source, clip: {op: "copy" | "cut"; path: string; isDir: boolean}, folder)` (#159): `copy` → `copyEntry` to `freeCopyName(folder, basename)`; `cut` → `moveEntry(source, clip.path, folder)` (an existing name in `folder` is refused, not renamed). Returns the new path.
+- `convertToPython(source, blocksPath, python, overwrite = false)` (#159; XRPWeb "Convert to Python"): writes `python` (the `.blocks` file's Python part, `blocksPython(text)` from `blocks-format.ts`) to the same path with `.py` instead of `.blocks`; refuses an existing target unless `overwrite`. Returns the `.py` path.
 - `uploadFromComputer(source, folder, files: File[])`: each file (≤ 1 MB) written to `folder/<name>`; asks before overwriting (XRPWeb `uploadfiledlg`).
-- `exportToComputer(source, paths)`: one file → download it under its name (XRPWeb "Export to PC"); a folder or several files → a zip (`jszip`) named `<folder or slug>.zip`.
+- `download(source, path, isDir, zipName?)` (#159, formerly `exportToComputer`): a file → downloads it under its name (XRPWeb "Export to PC"); a folder → a zip (`jszip`) of every file below it (system paths skipped unless the folder itself is one) with paths relative to the folder, named `<folder name>.zip` (the root `/` → `<zipName ?? "robot">.zip`).
 - Name rules (all dialogs): no `/`, not empty, not starting with `.`; New File adds `.py` / `.blocks` if missing.
 
 ### web/src/coding/workspace-client.ts
@@ -200,8 +211,10 @@ All operations work on a `FileSource`, so they behave the same on the robot and 
 - `useCodingStore` (zustand), keyed by robot key, so tabs and console output survive switching subpages:
   - `tabs: Tab[]` where `Tab = {path; kind: "python" | "blocks" | "text" | "binary"; text: string; savedText: string; dirty: boolean}`, `activePath`.
   - `console: string[]` ring of the last 5000 lines (rendered into xterm when the Console mounts).
-  - `fontSize: number` (global, not per robot): default 14 (XRPWeb `DEFAULT_FONTSIZE`), +/− 1 per click (XRPWeb), range 8–40, stored in `localStorage["xrpcode.fontSize"]`. Applies to Monaco, Blockly zoom and the console.
-  - Actions: `openFile(path)`, `closeTab(path)`, `setText(path, text)`, `markSaved(path, text)`, `renameTab(old, new)`, `appendConsole(bytes)`, `setFontSize(n)`.
+  - `fontSize: number` (global, not per robot): default 14 (XRPWeb `DEFAULT_FONTSIZE`), +/− 1 per Ctrl/Cmd `=` / `-` press (#159), range 8–40, stored in `localStorage["xrpcode.fontSize"]`. Applies to Monaco, Blockly zoom and the console.
+  - `clipboard: {op: "copy" | "cut"; path: string; isDir: boolean} | null` per robot key (#159; set by Cut/Copy, cleared after a cut is pasted).
+  - `markdownPreview: boolean` (global, default `true`, stored in `localStorage["xrpcode.coding.mdPreview"]`, #159).
+  - Actions: `openFile(path)`, `closeTab(path)`, `setText(path, text)`, `markSaved(path, text)`, `renameTab(old, new)` (also renames every tab under a renamed folder: `old/…` → `new/…`), `appendConsole(bytes)`, `setFontSize(n)`, `setClipboard(clip | null)`, `setMarkdownPreview(on)`.
 - Console bytes are appended by a subscription made once per robot session (`session.onConsole`), started when the session appears in the store, not by the Console component.
 
 ### web/src/coding/CodingPanel.tsx
@@ -209,23 +222,44 @@ All operations work on a `FileSource`, so they behave the same on the robot and 
 - `<CodingPanel robot: CurrentRobot>`.
 - Layout (desktop): the panel fills its area exactly (`h-full`, inside Site's full-height shell; no page scrolling, the console's bottom edge is the window's bottom edge). File tree on the left, editor tabs in the center, console at the bottom. Both are **resizable by dragging a splitter** (decision 2026-12-03, issue #56): a 6 px handle between tree and editor (`role="separator"`, `aria-orientation="vertical"`, cursor `col-resize`) and one between editor and console (`aria-orientation="horizontal"`, cursor `row-resize`), highlighted in the brand color on hover/drag. Dragging uses Pointer Events with `setPointerCapture`. Tree width: default 240 px, clamped to 160–600 px; console height: default 30% of the window height, clamped to 80 px – 80% of the body. Both sizes are stored in `localStorage["xrpcode.coding.treeWidth"]` / `["xrpcode.coding.consoleHeight"]` (px) and restored. Arrow keys on a focused splitter move it by 16 px. The console's xterm refits on resize (fit addon on a `ResizeObserver`).
 - **Phones** (`matchMedia("(max-width: 767px)")`): the editor is not rendered; the page shows a centered message with a large **laptop icon** (lucide `Laptop`): "Code on your laptop", then "Coding is done on a laptop. On a phone, use the Control page to drive and run programs." and a button-styled link "Open Control" to the Control subpage (`subpageHref(slug, "control")`). Tablets and computers get the normal layout.
-- Toolbar: **File** menu, **View** menu, **Save** (Ctrl/Cmd+S), **Run** (F5) / **Stop** (shown while running), and in app mode **Upload all**, **Pull**, **Open folder**, and the sync summary ("3 files to upload", "1 conflict").
-  - **File** (XRPWeb order): New File… (`NewFileDialog`: name, type Python / Blockly, folder), Upload Files… (`UploadFilesDialog`), Export to PC (active tab's file), Save, Save As… (`SaveAsDialog`: folder tree + name), then **Drivers…** (`DriversDialog`), **Back up to ZIP…**, **Restore from ZIP…**.
-  - **View**: View Python (Blockly tab: `ViewPythonDialog` shows the generated Python read-only, with Copy), Convert to Python (Blockly tab: writes `<name>.py` with the generated Python next to the `.blocks` file and opens it; the `.blocks` file is kept), Increase Font, Decrease Font.
-  - Menu items that need an active tab show XRPWeb's `no-activetab` alert without one.
+- Toolbar (#159: no File or View menu): **Save** (Ctrl/Cmd+S), **Run** (F5) / **Stop** (shown while running), and in app mode **Upload all**, **Pull**, **Open folder**, and the sync summary ("3 files to upload", "1 conflict"). File actions, Drivers…, Back up to ZIP… and Restore from ZIP… are in the file tree's right-click menu (`FileTree` below).
+- **Font size** (#159): Ctrl/Cmd `=` (also `+`) and Ctrl/Cmd `-` anywhere in the panel change the store's font size by 1, Ctrl/Cmd `0` resets it to 14 (`preventDefault`, so the browser does not zoom). Monaco gets the same bindings (`addCommand`) so they work while the editor has focus.
+- **Markdown preview** (#159): a `.md` tab shows `PythonEditor` (`language="markdown"`) on the left and `<MarkdownPreview text>` on the right, split by a vertical `Splitter` (preview width default 50% of the editor area, clamped 20–80%, stored in `localStorage["xrpcode.coding.mdPreviewWidth"]` as a fraction). The preview updates as you type (the tab's live text, re-rendered at most every 150 ms). An eye-icon toggle button at the right end of the tab strip (`aria-label="Toggle markdown preview"`, `aria-pressed`) is shown only for `.md` tabs and flips the store's `markdownPreview`; off = the editor fills the area.
 - URL query `?open=<robot path>` (used by Control Panel's "Edit layout"): read with `useSearchParams()`; opens that file as a tab on mount (creating an empty tab if the file does not exist yet), then removes the parameter (`setSearchParams` with `{ replace: true }`).
 - While `robot.session` is `null` in app mode, files can still be edited and saved locally (Save then only writes locally; Run is disabled with "Connect the robot to run").
 - **Read only (#131)**: when Connection's `useLease(robotId).readOnly`, files already open stay readable but nothing can change or talk to the robot: editors are read-only (Monaco `readOnly: true`; the Blockly editor area is `inert` with `opacity-60`), the File tree's actions and drag-and-drop, Save, Run/Stop, New/Upload/Save As/Rename/Delete, Drivers, Backup/Restore, Upload all / Pull and console input are disabled (title "Read only: controlled by another device"), and the panel does no robot reads (the tree keeps its last listing; in app mode the local workspace files stay readable). The page is greyed below the toolbar (`opacity-90`) and Site's `<ReadOnlyBanner>` above it offers **Take over**; when the session becomes controller again everything re-enables and the tree refreshes once.
 - After connect: `PluginManager.check` once.
+- **Start launcher (#156)**: once per robot session (a module-level `WeakSet<RobotSession>`), when the session exists, the panel is not read-only (#131) and `session.running` is false, calls XRP local's `ensureStartLauncher(session)` (after `PluginManager.check`). Errors are logged with `console.warn` and ignored (retried on the next session). When it returns `changed: true`, the tree refreshes `/`; when it also returns a `message`, `<StartNotice message onDismiss>` shows it above the editor: an info bar (brand-tinted, `role="status"`) with the message and a **Got it** button that hides it. In app mode with a linked folder, a changed robot `/start.py` shows up in the sync summary as usual (nothing is pulled automatically).
 
 ### web/src/coding/FileTree.tsx
 
 - `<FileTree source: FileSource; statuses?: Map<string, FileStatus>; onOpen(path)>`.
 - Lists `/` on mount and each folder when first expanded (no recursive listing). **Refresh** re-lists the expanded folders; the tree also re-lists the affected folder after every operation, and after a run ends (programs may write files).
-- Context menu: New File, New Folder, Rename, Copy… (`CopyFileDialog`), Delete (`ConfirmDialog`), Export to PC, Upload Files here (file picker or drag-and-drop onto a folder), and in app mode "Upload to robot" / "Get robot version" for one file.
-- System paths are shown greyed and read-only, collapsed.
+- **Right-click menu** (`<FileMenu>`, #159): opens on right-click anywhere in the tree, including the empty area below the last entry (= the root folder `/`), and with Shift+F10 / the context-menu key on the focused entry. Positioned at the pointer, clamped to the viewport; closes on Escape, outside click, scroll or choosing an item. Items (separators between groups; disabled items are shown greyed):
+  - **On a file**: Open · Rename… (F2) · Cut (Ctrl/Cmd+X) · Copy (Ctrl/Cmd+C) · Paste (into the file's folder; Ctrl/Cmd+V; disabled with an empty clipboard) · Duplicate (Ctrl/Cmd+D) · Convert to Python (`.blocks` only) · Download · Delete (Delete key) · in app mode Upload to robot / Get robot version.
+  - **On a folder**: New File… · New Folder… · Upload Files here… · Paste · Rename… · Cut · Copy · Duplicate · Download folder · Delete.
+  - **On the empty area (root)**: New File… · New Folder… · Upload Files here… · Paste · Download all files · Refresh · then **Drivers…**, **Back up to ZIP…**, **Restore from ZIP…** (formerly in the File menu).
+  - New File… (`NewFileDialog`: name and type Python / Blockly) and New Folder… create in the clicked folder (root for the empty area; a file's own folder for a file) and open a new file as a tab. Upload Files here opens `UploadFilesDialog` for that folder.
+  - Rename uses the existing rename dialog (name rules as before) and renames open tabs (`renameTab`, including tabs under a renamed folder).
+  - Cut / Copy put the entry into the store's `clipboard` (a cut entry is shown at 50% opacity until pasted or the clipboard changes); Paste calls `file-ops` `paste` into the target folder, opens nothing, renames open tabs on a cut, and clears the clipboard after a cut. Duplicate calls `duplicate`. Errors (`exists`, `into_itself`, `system`) show as the tree's inline error line ("A file with that name already exists.", "A folder cannot be moved into itself.", "System files cannot be changed.").
+  - Convert to Python: reads the `.blocks` file, `convertToPython`; if the `.py` exists, `ConfirmDialog` "Replace <name>.py?" then `overwrite`; then opens the `.py` tab. Python → Blocks is not offered (no general conversion exists).
+  - Download / Download folder / Download all files call `file-ops` `download` (root zip named after the robot slug).
+  - Delete asks with `ConfirmDialog` ("Delete <name>?" / for a folder "Delete <name> and everything in it?"), then removes it and closes its tabs (and tabs below a folder).
+- **Drag and drop** (#159): entries are draggable (`draggable`, HTML5 DnD with a custom `application/x-xrpcode-path` type); dropping onto a folder row or onto the empty area (root) calls `moveEntry` (open tabs follow); the drop target row is highlighted while hovering; dropping onto the entry's own folder does nothing. Dropping files from the computer still uploads them into the folder (or root) as before.
+- **Keyboard** (#159): tree rows are focusable (roving `tabIndex`, Up/Down moves, Right/Left expands/collapses folders, Enter opens). With a row focused: F2 Rename, Delete Delete, Ctrl/Cmd+C / X / V / D Copy / Cut / Paste / Duplicate.
+- **System paths** are shown greyed and read-only, collapsed: Rename, Cut, Delete, Paste into them and dragging them are disabled (Copy and Download stay enabled); `/main.py` (the boot launcher, #156) shows a small "boot launcher" hint on hover (`title`).
+- **Start file badge** (#156): the entry `/start.py`, or `/start.blocks` when there is no `/start.py`, shows a small "runs at boot" badge (lucide `Power` icon, `title="Runs when the robot turns on"`).
+- **Read only (#131)**: every changing item, drag and drop and the shortcuts are disabled; Open, Copy and Download stay enabled.
 - App mode: each file shows its `FileStatus.state` as a badge (see `core/src/workspace/types.ts`).
 - **Storage bar** (XRPWeb `calculateAvailableSpace`): a footer bar "used / total" from one `session.exec("import os;s=os.statvfs('/');print(s[0]*s[2],s[0]*s[3])")` (total, free), read on connect and after writes that came from this panel. Red above 90% used.
+
+### web/src/coding/FileMenu.tsx
+
+- `<FileMenu x y items: MenuItem[] onClose>` where `MenuItem = {label: string; shortcut?: string; disabled?: boolean; onSelect(): void} | "separator"`: a fixed-position `role="menu"` panel (items `role="menuitem"`, shortcut text right-aligned and muted), clamped inside the viewport, first enabled item focused, Up/Down/Home/End move focus, Enter selects, Escape / outside pointerdown / window scroll / blur close it. Rendered in a portal on `document.body`. `FileTree` builds the item lists described above.
+
+### web/src/coding/MarkdownPreview.tsx
+
+- `<MarkdownPreview text fontSize>`: renders `text` with `react-markdown` + `remark-gfm` (tables, task lists, strikethrough), styled with the same markdown typography as Agent's `ChatView` (headings, lists, code, tables), scrollable, `aria-label="Markdown preview"`. Links open in a new tab (`target="_blank" rel="noreferrer"`); raw HTML is not rendered (react-markdown default). Images whose `src` is relative are not loaded (robot files are not URLs): their alt text is shown in muted italics.
 
 ### web/src/coding/drivers.ts and dialogs/DriversDialog.tsx
 
@@ -262,11 +296,11 @@ Replaces XRPWeb's Google Drive backup (user decision: no Drive).
   2. `checkPower(session)`: `"switch_off"` / `"battery_low"` → `<PowerDialogs>`; **Cancel** stops here, **Run anyway** continues.
   3. Save **all** dirty tabs (XRPWeb `saveAllUnsavedEditors`), not only the active one.
   4. App mode: `upload(robotId)` of all locally changed files (so imported modules are current). If the result has conflicts, open `<ConflictDialog>` and stop; the user resolves and presses Run again.
-  5. Run-on-boot (#19): when `path !== "/main.py"` and `path` differs from the last path written for `session` (`lastBootPath: WeakMap<RobotSession, string>`), writes `buildMainLauncher(path)` to `/main.py` via `session.writeFile`. Writes a local marker line into the console (`\r\n[Run] /path\r\n`, dimmed; not sent to the robot), then `session.run(path, bytes => store.appendConsole(bytes))`. While it runs, the toolbar and Site's top bar show Stop (→ `session.stop()`).
+  5. Runs the **open file only** (#156): `runFile` never writes `/main.py` (the former `buildMainLauncher` / `lastBootPath` are removed; XRP local's `MAIN_LAUNCHER` replaces the launcher). Writes a local marker line into the console (`\r\n[Run] /path\r\n`, dimmed; not sent to the robot), then `session.run(path, bytes => store.appendConsole(bytes))`. While it runs, the toolbar and Site's top bar show Stop (→ `session.stop()`).
   6. When the run ends: the file tree refreshes the expanded folders.
   - If `session.running` is already true, Run is disabled.
   - `RobotBusyError` from another client → message "The robot is busy (another device is controlling it)".
-- `buildMainLauncher(path: string): string` (exported): generates XRPWeb's `/main.py` boot launcher for `path` (`.py` or `.blocks`, since `.blocks` starts with generated Python): checks `os.dupterm(None, 0)` (starts `ble.blerepl` only when slot 0 is free, compatible with XRP local Wi-Fi `/boot.py`), skips execution when `/lib/ble/isrunning` starts with `b'\x01'` and clears it to `b'\x00'` (compatible with Bluetooth `stopByReset`), compiles & executes `path`, prints exceptions, and imports `XRPLib.resetbot` in `finally`.
+- The start file runs at boot (XRP local's `ensureStartLauncher`, called by `CodingPanel`); to change what boots, the user edits `/start.py`.
 
 ### Save
 
@@ -373,6 +407,7 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 - `parseBlocks(serializeBlocks(py, json))` returns `json`; a file containing the marker twice uses the last; a bare `{"blocks":{...}}` file parses; plain Python returns `null`.
 - `timestamp(new Date(2026, 10, 20, 17, 5, 9))` is `2026-11-20 17:05:09`.
 - A `.blocks` file saved by the official IDE (fixture copied from `XRPCode/lib/XRPExamples/gamepad_example.blocks`) parses.
+- #159: `blocksPython(serializeBlocks("print(1)\n", "{}"))` → `"print(1)\n"`; plain Python → itself; bare JSON → `""`.
 
 ### tests/web/coding/vendor-xrpweb.test.ts
 
@@ -410,7 +445,8 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 ### tests/web/coding/file-ops.test.ts (FakeRobot)
 
 - `RobotFileSource`: write/read/rename/remove round trip; removing a folder removes its children first; writing `/a/b/c.py` creates `/a` and `/a/b`.
-- `walk` skips system paths unless `includeSystem`; `copyFile` refuses an existing target; `saveAs` leaves the original file unchanged and renames the tab; `exportToComputer` of a folder yields a zip with relative paths; name rules reject `a/b`, `""`, `.x` and add the extension.
+- `walk` skips system paths unless `includeSystem`; `copyFile` refuses an existing target; `download` of a folder yields a zip with relative paths; name rules reject `a/b`, `""`, `.x` and add the extension.
+- #159: `copyEntry` copies a folder tree and refuses copying a folder into itself; `moveEntry` moves a file into a folder, refuses an existing target, a folder into its own child and a system path; `freeCopyName` yields `a copy.py`, then `a copy 2.py`, and `lib copy` for a folder; `duplicate` and `paste` (copy keeps the source, cut removes it; cut onto an existing name is refused); `convertToPython` writes `/x.py` from `/x.blocks`' Python part and refuses an existing `.py` unless `overwrite`.
 
 ### tests/web/coding/backup.test.ts (FakeRobot)
 
@@ -418,7 +454,7 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 
 ### tests/web/coding/store.test.ts
 
-- Tabs and console buffer persist across unmounting `CodingPanel`; the console ring keeps the last 5000 lines; font size is clamped to 8–40 and persisted.
+- Tabs and console buffer persist across unmounting `CodingPanel`; the console ring keeps the last 5000 lines; font size is clamped to 8–40 and persisted; `renameTab` of a folder renames the tabs below it; `markdownPreview` persists.
 
 ### tests/web/coding/drafts.test.ts (fake-indexeddb)
 
@@ -426,8 +462,7 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 
 ### tests/web/coding/run.test.ts
 
-- `runFile` writes `buildMainLauncher("/drive.py")` to `/main.py` before calling `session.run("/drive.py")`, skips rewriting `/main.py` on a second run of the same path on the same session, rewrites `/main.py` when running a different path or on a new session, supports `.blocks` files (`/prog.blocks`), and does not overwrite `/main.py` when running `/main.py` itself.
-- `buildMainLauncher` checks `os.dupterm(None, 0)`, honors `/lib/ble/isrunning`, and imports `XRPLib.resetbot` in `finally`.
+- `runFile` calls `session.run("/drive.py")` for the open `/drive.py` and never writes `/main.py` (#156; FakeRobot's `/main.py` is unchanged after runs of `/drive.py` and `/prog.blocks`).
 
 ### tests/web/coding/coding-panel.test.tsx (React Testing Library; `PythonEditor` and `BlocklyEditor` mocked with textareas)
 
@@ -436,8 +471,9 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 - No session in app mode: Save works, Run is disabled.
 - At 375 px width (mocked `matchMedia`) the editor is not rendered and the laptop message links to `/robot/<slug>/control`.
 - Splitters: dragging the tree splitter by +100 px widens the tree by 100 px and stores the width; a stored width outside 160–600 is clamped; ArrowDown on the console splitter makes the console 16 px smaller (console splitter is above it).
-- File menu: New File creates `name.py` / `name.blocks` and opens it; Convert to Python writes the `.py` next to the `.blocks` file; Increase Font raises the store's font size by 1.
-- #131: with `useLease` mocked as read-only, Run, Save and the File menu edit items are disabled, the Python editor is read-only, and no `session` method is called; switching to controller re-enables them and lists the tree once.
+- #159: there is no File or View menu button; right-clicking the empty tree area shows New File…, New Folder…, Paste, Drivers…, Back up to ZIP…; New File from that menu creates `name.py` / `name.blocks` and opens it; right-clicking a `.blocks` file shows Convert to Python, which writes the `.py` next to it and opens it; Copy then Paste on a folder creates `x copy.py`; Cut then Paste moves the file and renames its open tab; dragging a file row onto a folder row moves it; F2 on a focused row opens Rename; Ctrl+`=` raises the store's font size by 1; system entries have Rename/Delete disabled; `/start.py` shows the "runs at boot" badge; opening `README.md` shows the rendered preview (a `# Title` line renders an `<h1>`), and the toggle hides it.
+- #156 (`ensureStartLauncher` mocked): called once per session after connect (not again on re-render, again for a new session), not called while read-only or while `session.running`; a result with a message shows the notice and **Got it** hides it; a rejected promise shows nothing.
+- #131: with `useLease` mocked as read-only, Run, Save and the tree's changing menu items are disabled, the Python editor is read-only, and no `session` method is called; switching to controller re-enables them and lists the tree once.
 
 ### tests/e2e/coding-editor.spec.ts (Playwright; `tests/e2e/playwright.config.ts`, run with `pnpm test:e2e`, no robot)
 

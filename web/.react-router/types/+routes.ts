@@ -39,34 +39,40 @@ type Pages = {
   "/download": {
     params: {};
   };
-  "/:slug": {
+  "/robot/:slug": {
     params: {
       "slug": string;
     };
   };
-  "/:slug/code": {
+  "/robot/:slug/code": {
     params: {
       "slug": string;
     };
   };
-  "/:slug/control": {
+  "/robot/:slug/control": {
     params: {
       "slug": string;
     };
   };
-  "/:slug/twin": {
+  "/robot/:slug/twin": {
     params: {
       "slug": string;
     };
   };
-  "/:slug/agent": {
+  "/robot/:slug/agent": {
     params: {
       "slug": string;
     };
   };
-  "/:slug/connection": {
+  "/robot/:slug/connection": {
     params: {
       "slug": string;
+    };
+  };
+  "/robot/:slug/*": {
+    params: {
+      "slug": string;
+      "*": string;
     };
   };
   "/:slug/*": {
@@ -85,7 +91,7 @@ type Pages = {
 type RouteFiles = {
   "root.tsx": | {
     id: "root";
-    page: "/" | "/docs/*" | "/llms.txt" | "/llms-full.txt" | "/llms.mdx/*" | "/docs-index.json" | "/api/search" | "/download" | "/:slug" | "/:slug/code" | "/:slug/control" | "/:slug/twin" | "/:slug/agent" | "/:slug/connection" | "/:slug/*" | "/*";
+    page: "/" | "/docs/*" | "/llms.txt" | "/llms-full.txt" | "/llms.mdx/*" | "/docs-index.json" | "/api/search" | "/download" | "/robot/:slug" | "/robot/:slug/code" | "/robot/:slug/control" | "/robot/:slug/twin" | "/robot/:slug/agent" | "/robot/:slug/connection" | "/robot/:slug/*" | "/:slug/*" | "/*";
   };
   "routes/docs.tsx": | {
     id: "routes/docs";
@@ -113,7 +119,7 @@ type RouteFiles = {
   };
   "routes/app-providers.tsx": | {
     id: "routes/app-providers";
-    page: "/" | "/download" | "/:slug" | "/:slug/code" | "/:slug/control" | "/:slug/twin" | "/:slug/agent" | "/:slug/connection" | "/:slug/*";
+    page: "/" | "/download" | "/robot/:slug" | "/robot/:slug/code" | "/robot/:slug/control" | "/robot/:slug/twin" | "/robot/:slug/agent" | "/robot/:slug/connection" | "/robot/:slug/*" | "/:slug/*";
   };
   "routes/home.tsx": | {
     id: "routes/home";
@@ -125,38 +131,42 @@ type RouteFiles = {
   };
   "routes/robot.tsx": | {
     id: "routes/robot";
-    page: "/:slug" | "/:slug/code" | "/:slug/control" | "/:slug/twin" | "/:slug/agent" | "/:slug/connection" | "/:slug/*";
+    page: "/robot/:slug" | "/robot/:slug/code" | "/robot/:slug/control" | "/robot/:slug/twin" | "/robot/:slug/agent" | "/robot/:slug/connection" | "/robot/:slug/*";
   };
   "routes/robot-index.tsx": | {
     id: "routes/robot-index";
-    page: | "/:slug";
+    page: | "/robot/:slug";
   };
   "routes/code.tsx": | {
     id: "routes/code";
-    page: | "/:slug/code";
+    page: | "/robot/:slug/code";
   };
   "routes/control.tsx": | {
     id: "routes/control";
-    page: | "/:slug/control";
+    page: | "/robot/:slug/control";
   };
   "routes/twin.tsx": | {
     id: "routes/twin";
-    page: | "/:slug/twin";
+    page: | "/robot/:slug/twin";
   };
   "routes/agent.tsx": | {
     id: "routes/agent";
-    page: | "/:slug/agent";
+    page: | "/robot/:slug/agent";
   };
   "routes/connection.tsx": | {
     id: "routes/connection";
-    page: | "/:slug/connection";
+    page: | "/robot/:slug/connection";
   };
   "routes/not-found.tsx": {
     id: "robot-not-found";
-    page: | "/:slug/*";
+    page: | "/robot/:slug/*";
   } | {
     id: "routes/not-found";
     page: | "/*";
+  };
+  "routes/legacy-robot.tsx": | {
+    id: "routes/legacy-robot";
+    page: | "/:slug/*";
   };
 };
 
@@ -179,5 +189,6 @@ type RouteModules = {
   "routes/agent": typeof import("./src/app/routes/agent.tsx");
   "routes/connection": typeof import("./src/app/routes/connection.tsx");
   "robot-not-found": typeof import("./src/app/routes/not-found.tsx");
+  "routes/legacy-robot": typeof import("./src/app/routes/legacy-robot.tsx");
   "routes/not-found": typeof import("./src/app/routes/not-found.tsx");
 };
