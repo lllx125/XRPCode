@@ -2,7 +2,7 @@
 // a VS Code style right-click menu, drag and drop to move, keyboard shortcuts, sync badges
 // in app mode and the storage bar.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { ChevronDown, ChevronRight, File as FileIcon, Folder, FolderOpen, Power } from "lucide-react";
+import { ChevronDown, ChevronRight, File as FileIcon, Folder, FolderOpen, Lock, Power } from "lucide-react";
 import { isSystemPath, type DirEntry, type FileStatus, type RobotSession } from "@xrpcode/core";
 import { Modal } from "@/site/Modal";
 import { useTranslation } from "@/site/i18n";
@@ -391,12 +391,18 @@ export function FileTree(props: FileTreeProps) {
           <span className="flex-1 truncate" title={path === "/main.py" ? t("xrpcode.coding.bootLauncher", "Boot launcher") : undefined}>
             {name}
           </span>
-          {path === startPath && (
-            <span title={t("xrpcode.coding.runsAtBoot", "Runs when the robot turns on")} data-testid="start-badge" className="text-brand">
-              <Power size={13} aria-hidden />
-            </span>
-          )}
-          {system && <span title={t("xrpcode.coding.readOnly", "Read-only")}>{"\u{1F512}"}</span>}
+          {/* One fixed-width icon slot per row, so the lock and the start-file icon line up (#161). */}
+          <span className="flex w-4 shrink-0 justify-center">
+            {path === startPath ? (
+              <span title={t("xrpcode.coding.runsAtBoot", "Runs when the robot turns on")} data-testid="start-badge" className="text-brand">
+                <Power size={13} aria-hidden />
+              </span>
+            ) : system ? (
+              <span title={t("xrpcode.coding.readOnly", "Read-only")} data-testid="lock-icon" className="text-muted">
+                <Lock size={13} aria-hidden />
+              </span>
+            ) : null}
+          </span>
           {status && BADGES[status] && (
             <span className="chip chip-brand" title={status} data-testid={`status-${path}`}>
               {BADGES[status]}

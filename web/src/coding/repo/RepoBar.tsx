@@ -1,5 +1,5 @@
 // Toolbar part of repo mode (specs/coding-panel.md -> "RepoBar.tsx and RepoDialogs.tsx", issue #157).
-// Shows "GitHub repo…" for custom code, or the linked repository with its state and a Sync button.
+// Shows "Connect GitHub repo" for custom code, or the linked repository with its state and a Sync button.
 // In app mode with a Git folder it also shows the folder's branch and Git pull / Commit & push.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, GitBranch } from "lucide-react";
@@ -99,15 +99,15 @@ export function RepoBar({ robot, readOnly, appMode, robotId, onSynced }: RepoBar
   return (
     <div className="hidden items-center gap-2 sm:flex" data-testid="repo-bar">
       {check?.state === "custom" || check === null ? (
-        <Button className="btn-ghost" disabled={disabled} title={disabledTitle} onClick={() => setDialog("link")}>
-          <GitBranch size={14} className="mr-1 inline" />
-          {t("xrpcode.repo.linkButton", "GitHub repo…")}
+        <Button className="btn-sm whitespace-nowrap" disabled={disabled} title={disabledTitle} onClick={() => setDialog("link")}>
+          <GitBranch size={14} aria-hidden />
+          {t("xrpcode.repo.linkButton", "Connect GitHub repo")}
         </Button>
       ) : (
         <>
           <button
             type="button"
-            className="btn btn-ghost"
+            className="btn btn-ghost btn-sm whitespace-nowrap"
             disabled={disabled}
             title={disabledTitle ?? link?.url}
             onClick={(e) => {
@@ -115,11 +115,11 @@ export function RepoBar({ robot, readOnly, appMode, robotId, onSynced }: RepoBar
               setMenu({ x: r.left, y: r.bottom });
             }}
           >
-            <GitBranch size={14} className="mr-1 inline" />
+            <GitBranch size={14} aria-hidden />
             {chipName(link!)}
           </button>
           <StateBadge check={check} />
-          <Button
+          <Button className="btn-sm"
             primary={check.state === "update_available"}
             disabled={disabled || running}
             title={disabledTitle ?? (running ? t("xrpcode.repo.stopToSync", "Stop the program to sync") : undefined)}
@@ -141,10 +141,10 @@ export function RepoBar({ robot, readOnly, appMode, robotId, onSynced }: RepoBar
             {git.ahead > 0 && ` ↑${git.ahead}`}
             {git.dirty && " •"}
           </span>
-          <Button disabled={readOnly || gitBusy} title={gitError ?? disabledTitle} onClick={() => void gitPull()}>
+          <Button className="btn-sm" disabled={readOnly || gitBusy} title={gitError ?? disabledTitle} onClick={() => void gitPull()}>
             {t("xrpcode.repo.gitPull", "Git pull")}
           </Button>
-          <Button disabled={readOnly || gitBusy} title={disabledTitle} onClick={() => setDialog("push")}>
+          <Button className="btn-sm" disabled={readOnly || gitBusy} title={disabledTitle} onClick={() => setDialog("push")}>
             {t("xrpcode.repo.commitPushButton", "Commit & push…")}
           </Button>
         </>

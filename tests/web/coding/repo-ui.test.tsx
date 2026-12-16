@@ -15,6 +15,7 @@ const client = vi.hoisted(() => ({ gitStatus: vi.fn(), gitPull: vi.fn(), gitPush
 vi.mock("@/coding/workspace-client", () => ({ workspaceClient: client }));
 
 import { RepoBar } from "@/coding/repo/RepoBar";
+import { linkUrl } from "@/coding/repo/RepoDialogs";
 
 const session = { running: false };
 const robot = { slug: "xrp", summary: null, session, state: "connected", robotId: "r1" } as never;
@@ -44,11 +45,19 @@ describe("RepoBar", () => {
     sync.linkRepo.mockResolvedValue(link);
     sync.planSync.mockResolvedValue(plan());
     bar();
-    fireEvent.click(await screen.findByText("GitHub repo…"));
+    fireEvent.click(await screen.findByText("Connect GitHub repo"));
+    expect(screen.getAllByRole("textbox")).toHaveLength(1); // #161: only the repo link
     fireEvent.change(screen.getByPlaceholderText("https://github.com/owner/repo"), { target: { value: "o/r" } });
     fireEvent.click(screen.getByRole("button", { name: "Link" }));
     expect(await screen.findByText(/1 files to update, 0 to remove/)).toBeInTheDocument();
-    expect(sync.linkRepo).toHaveBeenCalledWith(session, "o/r", undefined, undefined);
+    expect(sync.linkRepo).toHaveBeenCalledWith(session, "o/r");
+    // #161: the link dialog has a single field.
+  });
+
+  it("linkUrl rebuilds the one-field link (#161)", () => {
+    expect(linkUrl({ owner: "o", repo: "r", branch: "main", root: "" })).toBe("https://github.com/o/r");
+    expect(linkUrl({ owner: "o", repo: "r", branch: "dev", root: "" })).toBe("https://github.com/o/r/tree/dev");
+    expect(linkUrl({ owner: "o", repo: "r", branch: "main", root: "robot" })).toBe("https://github.com/o/r/tree/main/robot");
   });
 
   it("update available: Sync shows counts, applies and calls onSynced", async () => {
@@ -77,7 +86,7 @@ describe("RepoBar", () => {
   it("read-only: the buttons are disabled", async () => {
     sync.checkRepo.mockResolvedValue({ state: "custom" });
     bar({ readOnly: true });
-    expect(await screen.findByText("GitHub repo…")).toBeDisabled();
+    expect(await screen.findByText("Connect GitHub repo")).toBeDisabled();
   });
 
   it("app mode with a Git folder: Git pull and Commit & push call the client", async () => {

@@ -291,7 +291,20 @@ The start file (issue #156). When the robot turns on it always runs one fixed **
   - 3-space indentation like XRPWeb's file. Must compile under MicroPython 1.2x (no f-strings needed).
 - `parseOfficialLauncher(text: string): string | null`: the program path an official XRPWeb launcher (or our former `buildMainLauncher`) runs, or `null` when `text` is not such a launcher. A launcher is recognised by containing `/lib/ble/isrunning`, `exec(` and an `open(<quoted path>, mode='r') as exfile` call; the quoted path (single quotes, or a JSON double-quoted string) is returned, made absolute (`"/"` prefixed when missing). Text containing `LAUNCHER_MARKER` returns `null`.
 - `startFileFor(target: string): string`: the `/start.py` written when converting an official launcher: a comment `# Runs when the robot turns on. Created by XRPCode from the official XRPCode's /main.py.` then `with open(<target as a Python string literal>) as f:` / `    exec(compile(f.read(), <target without leading "/">, 'exec'))`.
-- `STARTER_FILE = "# This program runs when the robot turns on.\n"`.
+- `STARTER_FILE` (#161, Arduino-style explanation):
+  ```python
+  # start.py - this program runs every time the robot turns on.
+  #
+  # Like an Arduino sketch: code at the top runs once at power-on (setup).
+  # To keep doing something, end with a loop, for example:
+  #
+  #     while True:
+  #         ...
+  #
+  # Run (in XRPCode) runs the file you have open; it does not change this file.
+  # To run another program at power-on, import or call it from here.
+  ```
+  (each line as shown, ending with `\n`).
 - `interface LauncherResult { changed: boolean; message: string | null }`.
 - `ensureStartLauncher(session: RobotSession): Promise<LauncherResult>`: makes the robot boot its start file, converting whatever was there so the robot keeps booting the same program. Reads only `/main.py` and one listing of `/` (minimal robot rule). Steps:
   1. `text` = `/main.py` decoded as UTF-8, or `null` when it does not exist (`RobotError` `not_found`, or a `listDir("/")` without `main.py`; read the listing first and skip the read when absent).

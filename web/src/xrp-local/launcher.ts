@@ -12,7 +12,19 @@ export const START_PATHS = ["/start.py", "/start.blocks"];
 export const LAUNCHER_MARKER = "xrpcode-main";
 export const LAUNCHER_VERSION = 1;
 /** Content of a new `/start.py` on a robot that has no program yet. */
-export const STARTER_FILE = "# This program runs when the robot turns on.\n";
+export const STARTER_FILE = [
+  "# start.py - this program runs every time the robot turns on.",
+  "#",
+  "# Like an Arduino sketch: code at the top runs once at power-on (setup).",
+  "# To keep doing something, end with a loop, for example:",
+  "#",
+  "#     while True:",
+  "#         ...",
+  "#",
+  "# Run (in XRPCode) runs the file you have open; it does not change this file.",
+  "# To run another program at power-on, import or call it from here.",
+  "",
+].join("\n");
 
 /**
  * The `/main.py` content: the official XRPWeb launcher (Bluetooth REPL only when the

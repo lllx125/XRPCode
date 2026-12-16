@@ -123,6 +123,15 @@ describe("FileTree (#159)", () => {
     void view;
   });
 
+  it("the lock and the start badge sit in the same fixed-width slot (#161)", async () => {
+    mount(new MemorySource({ "/start.py": "1", "/boot.py": "b" }));
+    await screen.findByText("boot.py");
+    const lockSlot = row("boot.py").querySelector("[data-testid=lock-icon]")!.parentElement!;
+    const startSlot = row("start.py").querySelector("[data-testid=start-badge]")!.parentElement!;
+    expect(lockSlot.className).toBe(startSlot.className);
+    expect(lockSlot.className).toContain("w-4");
+  });
+
   it("read only: changing items are disabled, Copy and Download stay enabled", async () => {
     // Read only skips listing, so list once as controller, then re-render read only.
     const src = new MemorySource({ "/a.py": "a" });

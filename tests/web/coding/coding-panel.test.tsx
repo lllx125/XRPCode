@@ -101,6 +101,25 @@ describe("CodingPanel", () => {
     fireEvent.click(screen.getAllByText("Save")[0]);
     await waitFor(() => expect(source.text("/main.py")).toBe("print(2)"));
   });
+
+  it("Ctrl+S outside the editor saves the open file (#161)", async () => {
+    mount();
+    fireEvent.click(screen.getByText("open-main"));
+    await screen.findByTestId("python-editor");
+    useCodingStore.getState().setText("xrp-1", "/main.py", "print(3)");
+    const ev = new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true); // no browser "Save page" dialog
+    await waitFor(() => expect(source.text("/main.py")).toBe("print(3)"));
+  });
+
+  it("toolbar: repo bar first, Save then Run last (#161)", () => {
+    mount();
+    const order = [screen.getByTestId("repo-bar"), screen.getByRole("button", { name: "Save" }), screen.getByRole("button", { name: "Run" })];
+    expect(order[0].compareDocumentPosition(order[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(order[1].compareDocumentPosition(order[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(order[2].parentElement?.lastElementChild).toBe(order[2]);
+  });
 });
 
 describe("CodingPanel read only (#131)", () => {

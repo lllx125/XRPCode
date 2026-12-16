@@ -348,6 +348,27 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
     e.preventDefault(); // the browser would zoom the page otherwise
   };
 
+  // Ctrl/Cmd+S saves and F5 runs (or stops) from anywhere on the Code page (#161): the tree, Blockly,
+  // the console. Monaco handles its own copies and marks the event handled (defaultPrevented).
+  const shortcutsRef = useRef({ save, run, stop, running });
+  shortcutsRef.current = { save, run, stop, running };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const { save: doSave, run: doRun, stop: doStop, running: isRunning } = shortcutsRef.current;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+        e.preventDefault(); // never the browser's "Save page" dialog
+        doSave();
+      } else if (e.key === "F5" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault(); // never a page reload
+        if (isRunning) doStop();
+        else doRun();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // The markdown preview follows the live text, re-rendered at most every 150 ms.
   const isMarkdown = active?.kind === "text" && languageForPath(active.path) === "markdown";
   const [previewText, setPreviewText] = useState("");
@@ -369,22 +390,6 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
     <div className="flex h-full flex-col bg-bg text-sm text-fg" onKeyDown={onFontKey}>
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface px-2 py-1.5">
-        <span className="mx-1 h-5 w-px bg-line" aria-hidden />
-        <button className="btn btn-secondary btn-sm" onClick={save} disabled={readOnly} title={roTitle ?? "Ctrl+S"}>
-          <Save size={14} aria-hidden />
-          {t("xrpcode.coding.save", "Save")}
-        </button>
-        {running ? (
-          <button className="btn btn-danger btn-sm" onClick={stop} disabled={readOnly} title={roTitle}>
-            <Square size={14} aria-hidden />
-            {t("xrpcode.coding.stop", "Stop")}
-          </button>
-        ) : (
-          <button className="btn btn-primary btn-sm" disabled={!session || readOnly} title={roTitle ?? (session ? "F5" : t("xrpcode.coding.connectToRun", "Connect the robot to run"))} onClick={run}>
-            <Play size={14} aria-hidden />
-            {t("xrpcode.coding.run", "Run")}
-          </button>
-        )}
         {/* Repo mode (#157): GitHub link chip, Sync, and in app mode Git pull / Commit & push. */}
         <RepoBar robot={robot} readOnly={readOnly} appMode={appMode} robotId={robotId} onSynced={onRepoSynced} />
         {appMode && robotId && (
@@ -424,6 +429,24 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
             </span>
           </>
         )}
+        {/* Save and Run sit on the right; Run is always last (#161). */}
+        <div className="ml-auto flex items-center gap-1">
+          <button className="btn btn-secondary btn-sm" onClick={save} disabled={readOnly} title={roTitle ?? (appMode ? t("xrpcode.coding.saveTitleApp", "Save this file (Ctrl+S); it is uploaded when the robot is connected") : t("xrpcode.coding.saveTitle", "Save this file to the robot (Ctrl+S)"))}>
+            <Save size={14} aria-hidden />
+            {t("xrpcode.coding.save", "Save")}
+          </button>
+          {running ? (
+            <button className="btn btn-danger btn-sm" onClick={stop} disabled={readOnly} title={roTitle}>
+              <Square size={14} aria-hidden />
+              {t("xrpcode.coding.stop", "Stop")}
+            </button>
+          ) : (
+            <button className="btn btn-primary btn-sm" disabled={!session || readOnly} title={roTitle ?? (session ? "F5" : t("xrpcode.coding.connectToRun", "Connect the robot to run"))} onClick={run}>
+              <Play size={14} aria-hidden />
+              {t("xrpcode.coding.run", "Run")}
+            </button>
+          )}
+        </div>
       </div>
       {notice && (
         <div role="alert" className="banner banner-warning flex items-center justify-between rounded-none">

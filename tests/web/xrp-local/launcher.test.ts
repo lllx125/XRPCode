@@ -62,6 +62,9 @@ describe("ensureStartLauncher", () => {
     const r = await ensureStartLauncher(session);
     expect(r).toEqual({ changed: true, message: null });
     expect(text(fake, "/start.py")).toBe(STARTER_FILE);
+    // #161: the starter explains itself, Arduino-style, and is all comments.
+    expect(STARTER_FILE).toContain("runs every time the robot turns on");
+    expect(STARTER_FILE.trim().split("\n").every((line) => line.startsWith("#"))).toBe(true);
   });
 
   it("rewrites an older launcher version and leaves start files alone", async () => {

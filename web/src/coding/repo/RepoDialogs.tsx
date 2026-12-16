@@ -20,11 +20,18 @@ export interface LinkRepoDialogProps {
   onClose: () => void;
 }
 
+/** The link that reproduces `link` in the one-field dialog: `/tree/<branch>[/<root>]` only when needed. */
+export function linkUrl(link: Pick<RepoLink, "owner" | "repo" | "branch" | "root">): string {
+  const base = `https://github.com/${link.owner}/${link.repo}`;
+  const defaultBranch = link.branch === "main" || link.branch === "master";
+  if (defaultBranch && !link.root) return base;
+  return `${base}/tree/${link.branch}${link.root ? `/${link.root}` : ""}`;
+}
+
 export function LinkRepoDialog({ session, initial, onLinked, onClose }: LinkRepoDialogProps) {
   const { t } = useTranslation();
-  const [url, setUrl] = useState(initial?.url ?? "");
-  const [branch, setBranch] = useState(initial?.branch ?? "");
-  const [root, setRoot] = useState(initial?.root ?? "");
+  // One field only (#161): branch and subfolder come from a pasted ".../tree/<branch>/<folder>" link.
+  const [url, setUrl] = useState(initial ? linkUrl(initial) : "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -32,7 +39,7 @@ export function LinkRepoDialog({ session, initial, onLinked, onClose }: LinkRepo
     setBusy(true);
     setError(null);
     try {
-      onLinked(await linkRepo(session, url, branch || undefined, root || undefined));
+      onLinked(await linkRepo(session, url));
     } catch (e) {
       setError(githubErrorMessage(e));
       setBusy(false);
@@ -41,15 +48,11 @@ export function LinkRepoDialog({ session, initial, onLinked, onClose }: LinkRepo
 
   return (
     <Modal title={t("xrpcode.repo.linkTitle", "GitHub repository")} onClose={onClose}>
-      <Field label={t("xrpcode.repo.repository", "Repository")}>
+      <Field label={t("xrpcode.repo.repositoryLink", "Repository link")}>
         <input className={inputClass} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://github.com/owner/repo" autoFocus />
-      </Field>
-      <Field label={t("xrpcode.repo.branch", "Branch")}>
-        <input className={inputClass} value={branch} onChange={(e) => setBranch(e.target.value)} placeholder={t("xrpcode.repo.defaultBranch", "default branch")} />
-      </Field>
-      <Field label={t("xrpcode.repo.subfolder", "Subfolder")}>
-        <input className={inputClass} value={root} onChange={(e) => setRoot(e.target.value)} />
-        <span className="mt-1 block text-xs text-muted">{t("xrpcode.repo.subfolderHint", "Only this folder of the repo is copied to the robot")}</span>
+        <span className="mt-1 block text-xs text-muted">
+          {t("xrpcode.repo.linkFieldHint", "For a branch or a subfolder, paste its GitHub link (…/tree/<branch>/<folder>).")}
+        </span>
       </Field>
       <p className="mb-3 text-xs text-muted">
         {t(
