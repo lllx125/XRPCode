@@ -27,20 +27,29 @@ test.beforeAll(async () => {
 async function openCodePage(page: Page) {
   await page.addInitScript({ content: fakeSerialScript });
   await page.goto(CODE_URL);
-  // Connect > Search USB: the fake `requestPort` hands out the fake robot's port.
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
-  await page.getByRole("button", { name: "Search USB" }).click();
+  // The fake port is already granted, so the site identifies it on load (#85) and the
+  // robot page shows `xrp-00000` as a known, disconnected robot. The "Not connected -
+  // Connect" banner exists only for the first moments until then (it is removed once the
+  // slug matches), so it must not be clicked. Connect from the Connection tab instead:
+  // its **USB** button opens the granted port without a chooser (specs/connection.md).
+  await expect(page.getByText("disconnected", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Connection", exact: true }).click();
+  await page.getByRole("button", { name: "USB", exact: true }).click();
   // Dismiss the dialogs that follow a first connection, in whatever order they
   // appear: the rename prompt ("Skip", the fake robot keeps its default name),
   // the Wi-Fi recommendation ("Not now") and, since the fake robot has no
-  // XRPLib, the library update prompt ("Later").
+  // XRPLib, the library update prompt ("Later"). Once none is open, go back to Code.
   const file = page.getByRole("button", { name: "File", exact: true });
   const dismiss = ["Skip", "Not now", "Later"].map((name) => page.getByRole("button", { name, exact: true }));
+  const codeTab = page.getByRole("link", { name: "Code", exact: true });
   const deadline = Date.now() + 60_000;
   while (!(await file.isVisible())) {
     if (Date.now() > deadline) throw new Error("the code page never became ready after connecting");
     for (const button of dismiss) {
       if (await button.isVisible()) await button.click();
+    }
+    if (!(await page.getByRole("dialog").isVisible()) && (await page.getByRole("button", { name: "Disconnect" }).isVisible())) {
+      await codeTab.click();
     }
     await page.waitForTimeout(250);
   }

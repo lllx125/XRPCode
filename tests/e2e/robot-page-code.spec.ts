@@ -63,27 +63,38 @@ test("laptop: edit, save and run a file on the fake robot over Wi-Fi", async ({ 
   expect(bad).toEqual([]);
 });
 
-// Known bug #110: on the robot page Pyright completes, but a type error never gets a
-// diagnostic marker. Re-enable (test instead of test.fixme) once #110 is fixed.
+// Known bug #110 (root cause: the nested background Pyright worker cannot start from the revoked
+// blob shim, see the issue). Switch to `test` once crossOriginWorker keeps the blob alive.
 test.fixme("laptop: a type error gets a Pyright diagnostic marker (#110)", async ({ page }) => {
   await page.goto(`${ROBOT}/`);
   await page.getByText("main.py", { exact: true }).first().click({ timeout: 60_000 });
   const editor = page.locator(".monaco-editor").first();
+  await expect(editor).toBeVisible({ timeout: 90_000 });
   await editor.click();
   await page.keyboard.press("Control+End");
-  await page.keyboard.type('\nx: int = "a"\n');
+  await page.keyboard.type("\nimport math\nmath.");
+  // Pyright loads the stdlib stubs first: ask for completions until it answers (as the main-site test does).
+  await expect(async () => {
+    await page.keyboard.press("Control+Space");
+    await expect(page.locator(".suggest-widget")).toContainText("atan2", { timeout: 3_000 });
+  }).toPass({ timeout: 75_000 });
+  await page.keyboard.press("Escape");
+  await page.keyboard.type('\nx: int = "a"');
   await expect(page.locator(".monaco-editor .squiggly-error").first()).toBeVisible({ timeout: 30_000 });
 });
 
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test("no Code tab and no Monaco/Blockly chunk is requested", async ({ page }) => {
+  test("no tab bar and no Monaco/Blockly chunk is requested", async ({ page }) => {
     const { chunks } = watchAssetRequests(page);
     await page.goto(`${ROBOT}/`);
-    await expect(page.getByRole("link", { name: "Control", exact: true }).first()).toBeVisible({ timeout: 60_000 });
-    await expect(page).toHaveURL(/#\/control$/);
-    await expect(page.getByRole("link", { name: "Code", exact: true })).toHaveCount(0);
+    // A phone opens Control directly, with no tab bar at all (#135).
+    await expect(page).toHaveURL(/#\/control$/, { timeout: 60_000 });
+    await expect(page.getByRole("link", { name: "Docs" }).first()).toBeVisible({ timeout: 60_000 });
+    for (const name of ["Code", "Control", "Robot", "Agent", "Connection"]) {
+      await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
+    }
     // Give a lazy import every chance to (wrongly) start before checking.
     await page.waitForTimeout(2_000);
     expect(chunks.filter((c) => /setup-|blockly|CodingPanel|PythonEditor/i.test(c))).toEqual([]);
