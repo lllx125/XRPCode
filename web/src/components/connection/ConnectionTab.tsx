@@ -153,6 +153,12 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
     return "";
   };
 
+  /** Hover hint of an enabled transport button: the current one says so, the others offer a switch (#152). */
+  const switchHint = (kind: TransportKind): string =>
+    current === kind
+      ? t("xrpcode.connection.connectedOverKind", "Connected over {{kind}}", { kind: KIND_NAMES[kind] })
+      : t("xrpcode.connection.switchTo", "Switch the connection to {{kind}}", { kind: KIND_NAMES[kind] });
+
   /**
    * Label, enabled flag, reason (tooltip) and click action of one transport button.
    * Clicking a method connects or reconnects over it right away (bug #59).
@@ -163,6 +169,8 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
     label: string;
     enabled: boolean;
     reason: string;
+    /** Hover hint of an enabled button (#152); a disabled button shows `reason` instead. */
+    hint: string;
     action: () => void;
   } => {
     const names = KIND_NAMES;
@@ -175,15 +183,17 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
         label: names[kind],
         enabled,
         reason: enabled ? "" : unavailableReason(kind),
+        hint: switchHint(kind),
         action: () => void switchTo(kind, () => switchTransport(robotId, kind)),
       };
     }
     if (kind === "wifi") {
       const enabled = !!ip && !blocked;
       return {
-        label: t("xrpcode.connection.openRobotPage", "Open robot page"),
+        label: names[kind],
         enabled,
         reason: enabled ? "" : unavailableReason(kind),
+        hint: t("xrpcode.connection.openRobotPageHint", "Open the robot's page (connects over Wi-Fi in a new tab)"),
         action: () => ip && browser?.openRobotPage(ip),
       };
     }
@@ -194,6 +204,7 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
       label: names[kind],
       enabled: supported && !blocked,
       reason: supported && !blocked ? "" : unavailableReason(kind),
+      hint: switchHint(kind),
       action: () =>
         void switchTo(kind, () =>
           robot && granted
@@ -277,11 +288,11 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
             return (
               // The tooltip sits on a wrapper: browsers show no tooltip for a disabled button,
               // so the button ignores the pointer and the hover lands on the span.
-              <span key={kind} title={b.reason || undefined} className="flex">
+              <span key={kind} title={b.reason || b.hint || undefined} className="flex">
                 <button
                   className={
                     "btn w-full justify-center " +
-                    (isCurrent ? "bg-brand text-brand-fg" : "btn-secondary") +
+                    (isCurrent ? "btn-primary" : "btn-secondary") +
                     (b.enabled ? "" : " pointer-events-none")
                   }
                   disabled={!b.enabled}
@@ -291,7 +302,6 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
                 >
                   <Icon aria-hidden className="size-4" />
                   {b.label}
-                  {isCurrent && <span aria-hidden className="size-2 rounded-full bg-success" />}
                 </button>
               </span>
             );

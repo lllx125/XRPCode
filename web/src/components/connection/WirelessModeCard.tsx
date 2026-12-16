@@ -199,7 +199,7 @@ export function WirelessModeCard({
               className={
                 "btn btn-sm " +
                 // Selected: filled. Unselected: greyed (muted text, transparent) but still clickable (#120).
-                (mode === o.value ? "bg-brand text-brand-fg" : "bg-transparent text-muted hover:text-fg") +
+                (mode === o.value ? "btn-primary" : "bg-transparent text-muted hover:text-fg") +
                 (disabled ? " pointer-events-none" : "")
               }
               onClick={() => choose(o.value)}

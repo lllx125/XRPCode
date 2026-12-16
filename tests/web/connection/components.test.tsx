@@ -397,7 +397,7 @@ describe("ConnectionTab", () => {
     expect(usb.className).toContain("pointer-events-none");
     expect((screen.getByRole("button", { name: "Bluetooth" }) as HTMLButtonElement).disabled).toBe(false);
     // No Wi-Fi address known: "Wi-Fi is not set up".
-    expect(screen.getByRole("button", { name: "Open robot page" }).parentElement!.title).toBe("Wi-Fi is not set up");
+    expect(screen.getByRole("button", { name: "Wi-Fi" }).parentElement!.title).toBe("Wi-Fi is not set up");
   });
 
   it("browser mode: a granted transport connects without a chooser, otherwise the chooser opens (#59)", async () => {
@@ -421,10 +421,10 @@ describe("ConnectionTab", () => {
     await waitFor(() => expect(conn.switchTransport).toHaveBeenCalledWith("bd545c596a4d500a", "usb"));
   });
 
-  it("the browser-mode Wi-Fi button reads 'Open robot page'", () => {
+  it("the browser-mode Wi-Fi button reads 'Wi-Fi' with the open-page hint", () => {
     conn = base({ robots: [robot()] });
     inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
-    expect(screen.getByRole("button", { name: "Open robot page" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Wi-Fi" })).toBeTruthy();
   });
 
   it("shows the name rules warning below the rename box when the typed name is invalid (#83)", () => {
@@ -486,6 +486,9 @@ describe("ConnectionTab", () => {
       expect(heading.parentElement!.contains(disconnect)).toBe(true);
       expect(screen.getByRole("button", { name: "USB" }).getAttribute("aria-pressed")).toBe("true");
       expect(screen.getByRole("button", { name: "Bluetooth" }).getAttribute("aria-pressed")).toBe("false");
+      expect(screen.getByRole("button", { name: "USB" }).className).toContain("btn-primary");
+      expect(screen.getByRole("button", { name: "Bluetooth" }).className).not.toContain("btn-primary");
+      expect(screen.getByRole("button", { name: "USB" }).parentElement!.title).toBe("Connected over USB");
       cleanup();
       conn = base({ robots: [robot()] });
       inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
@@ -506,7 +509,7 @@ describe("ConnectionTab", () => {
       const stable2 = sess();
       conn = base({ robots: [r], sessionFor: () => stable2 });
       inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
-      await waitFor(() => expect(screen.getByRole("button", { name: "Open robot page" }).parentElement!.title).toBe("Wi-Fi is not set up"));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Wi-Fi" }).parentElement!.title).toBe("Wi-Fi is not set up"));
     });
 
     it("app mode: USB is enabled without a cable; a rejected switch opens the modal and Try again repeats it", async () => {
