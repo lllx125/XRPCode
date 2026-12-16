@@ -27,6 +27,11 @@ jobs:
         with:
           submodules: recursive
       - uses: pnpm/action-setup@v4
+      # Native modules' node-gyp (e.g. @stoprocent/bluetooth-hci-socket) still imports distutils,
+      # which Python 3.12+ removed; 3.11 keeps install and electron-builder's rebuild working.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
