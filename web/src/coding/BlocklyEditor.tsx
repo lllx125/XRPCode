@@ -75,11 +75,12 @@ export function BlocklyEditor({ path, text, onChange, fontSize, robotKey = "" }:
     if (!loaded || !host.current) return;
     const { Blockly } = loaded;
     const themes = (themesRef.current ??= createThemes(Blockly));
+    const startScale = fontSize / BASE_FONT_SIZE;
     const ws = Blockly.inject(host.current, {
       toolbox: loaded.toolbox as never,
       media: xrpwebAssetUrl("blockly-media/"),
       move: { scrollbars: { horizontal: true, vertical: true }, drag: true, wheel: true },
-      zoom: { controls: true, wheel: false, startScale: fontSize / BASE_FONT_SIZE, maxScale: 4, minScale: 0.1, scaleSpeed: 1.2, pinch: false },
+      zoom: { controls: true, wheel: false, startScale, maxScale: 3, minScale: 0.1, scaleSpeed: 1.2, pinch: false },
       trashcan: true,
       grid: { spacing: 20, length: 1, colour: resolved === "dark" ? "#3a3a3a" : "#ccc", snap: true },
       theme: resolved === "dark" ? themes.dark : themes.modern,
@@ -97,7 +98,10 @@ export function BlocklyEditor({ path, text, onChange, fontSize, robotKey = "" }:
         ws.scroll(saved.scrollX, saved.scrollY);
       } else {
         Blockly.svgResize(ws);
-        ws.zoomToFit();
+        // Fit only when there is something to fit, and never zoom in past the font-size
+        // scale (an empty workspace would otherwise open at maxScale).
+        if (ws.getTopBlocks(false).length > 0) ws.zoomToFit();
+        if (ws.scale > startScale) ws.setScale(startScale);
         ws.scrollCenter();
       }
     });
@@ -167,7 +171,7 @@ export function BlocklyEditor({ path, text, onChange, fontSize, robotKey = "" }:
     wsRef.current?.setScale(fontSize / BASE_FONT_SIZE);
   }, [fontSize, loaded]);
 
-  return <div ref={host} className="h-full w-full" data-testid="blockly-editor" />;
+  return <div ref={host} className="xrp-blockly h-full w-full" data-testid="blockly-editor" />;
 }
 
 export default BlocklyEditor;

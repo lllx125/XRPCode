@@ -354,3 +354,15 @@
       radial-gradient(40rem 20rem at 85% -6rem, color-mix(in srgb, var(--xc-brand-2) 12%, transparent), transparent 70%);
   }
 }
+
+/* Blockly's trashcan and zoom controls look too large at native size (specs/coding-panel.md, #125):
+   draw them at 70 %. The CSS `scale` property is applied in the parent's coordinate space (after the
+   element's own `transform` attribute), so scaling about the workspace SVG's bottom-right corner
+   (`view-box`) keeps the controls in that corner. The three zoom buttons share one unclassed parent
+   <g> that Blockly translates, so that parent is the element to scale. */
+.xrp-blockly .blocklyTrash,
+.xrp-blockly g:has(> .blocklyZoom) {
+  scale: 0.7;
+  transform-box: view-box;
+  transform-origin: 100% 100%;
+}

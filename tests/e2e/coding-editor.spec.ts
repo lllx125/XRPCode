@@ -92,4 +92,13 @@ test("Blockly tab renders the toolbox with the Drive Train category", async ({ p
   await createFile(page, "e2eblocks", "blocks");
   // XRPWeb names the category "DriveTrain" (the spec writes "Drive Train").
   await expect(page.locator(".blocklyToolboxCategory", { hasText: /Drive ?Train/ })).toBeVisible({ timeout: 60_000 });
+
+  // #125: an empty file opens at the font-size scale (14 -> 1), and the trashcan is drawn small.
+  const scale = await page.evaluate(() => (window as any).Blockly.getMainWorkspace().scale);
+  expect(scale).toBeLessThanOrEqual(1);
+  // The group's own box includes the whole unclipped sprite; the lid's clip rect is the visible width.
+  const trash = await page.locator(".blocklyTrash clipPath rect").last().boundingBox();
+  expect(trash!.width).toBeLessThanOrEqual(36);
+  expect(trash!.width).toBeGreaterThan(20);
+  await page.screenshot({ path: process.env.BLOCKLY_SHOT ?? "test-results/blockly-tab.png" });
 });
