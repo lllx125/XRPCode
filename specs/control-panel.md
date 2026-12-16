@@ -111,9 +111,10 @@ The file format of every panel file (`/panels/<name>.json` and the legacy `/cont
 
 - `DEFAULT_LAYOUT: PanelLayout` (`title: "Default gamepad"`), the built-in **Default gamepad** entry of the layout dropdown, expressed in the same JSON format as user panels so **Custom panel** can copy it. Grid `[12, 6]`, widgets as `(x, y, w, h)`:
   - `button BUMPER_L (0,0,2,1)`, `button TRIGGER_L (2,0,2,1)`, `button TRIGGER_R (8,0,2,1)`, `button BUMPER_R (10,0,2,1)` (labels LB, LT, RT, RB).
-  - `joystick [X1, Y1] (0,1,4,5)`, `joystick [X2, Y2] (8,1,4,5)`.
+  - `joystick [X1, Y1] (0,1,3,5)`, `joystick [X2, Y2] (9,1,3,5)` (3×3 squares).
   - `button BACK (4,1,2,1)`, `button START (6,1,2,1)`.
-  - `dpad (4,2,2,3)`, `abxy (6,2,2,3)`.
+  - `dpad (3,2,3,3)`, `abxy (6,2,3,3)` (3×3 squares, the same size as each joystick).
+  - Decision (2026-12-16, #134): joysticks were 4×4 and D-pad/XYAB 2×2, too cramped to tap on phones; one layout for all devices (no phone-only variant) so **Custom panel** copies what users see.
 - `abxy` is a widget type of its own (accepted in user files too): four round buttons in a diamond, Y top, X left, B right, A bottom, inputs fixed to `BUTTON_A/B/X/Y`.
 - The old preference `localStorage["xrpcode.control.default"]` is replaced by the per-robot selection (`registry.ts`); it is read once only as a migration hint (see there) and then removed.
 - A file containing `{"version": 1, "widgets": []}` shows an empty panel.
@@ -255,7 +256,7 @@ while True:
 ### tests/web/control/layout.test.ts
 
 - The example file parses without warnings. Each error case reports the widget index: unknown type, joystick with a button input, unknown input name, widget outside the grid, file > 8 KB, wrong version. Overlap → warning. `DEFAULT_LAYOUT` round-trips through `JSON.stringify` + `parseLayout`.
-- `DEFAULT_LAYOUT` reaches all 18 inputs and has no overlaps.
+- `DEFAULT_LAYOUT` reaches all 18 inputs and has no overlaps; its joysticks are `w: 3` and its `dpad` / `abxy` are `w: 3, h: 3` (#134).
 - Named inputs (issue #97): the example file (with `$lights`, `$arm`, `range`, `icon`, `gamepad`) parses without warnings and `layoutNamedInputs` returns `{$lights, $arm}`; `"$1bad"` → error with index; `range` on a standard axis → error; `range` with `min >= max` → error; `gamepad` key `"buttons[17]"` or `"axes[4]"` → error; unknown `icon` → warning.
 
 ### tests/web/control/input-state.test.ts
