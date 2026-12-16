@@ -68,6 +68,23 @@ afterEach(async () => {
 const base = "/api/connection";
 const connect = () => app.inject({ method: "POST", url: `${base}/robots/${ID}/connect`, payload: {} });
 
+describe("take-over (#131)", () => {
+  it("POST /robots/{id}/take-over returns the new ControlInfo; not connected is 404", async () => {
+    const early = await app.inject({ method: "POST", url: `${base}/robots/${ID}/take-over` });
+    expect(early.statusCode).toBe(404);
+
+    robot.lease = { clientId: "other", transport: "wifi" };
+    await connect();
+    const list = await app.inject({ method: "GET", url: `${base}/robots` });
+    expect(list.json()[0].control).toEqual({ state: "read_only", holder: "wifi", reason: "busy" });
+
+    const res = await app.inject({ method: "POST", url: `${base}/robots/${ID}/take-over` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ state: "controller", holder: null, reason: null });
+    expect(robot.lease?.clientId).toBe("app-client");
+  });
+});
+
 describe("routes", () => {
   it("return the documented shapes", async () => {
     const list = await app.inject({ method: "GET", url: `${base}/robots` });

@@ -7,24 +7,26 @@ import { MemorySource } from "./memory-source";
 
 const source = new MemorySource({ "/main.py": "print(1)" });
 let mode = "browser";
+let leaseReadOnly = false;
 
-vi.mock("@/connection/react", () => ({ useConnection: () => ({ mode }) }));
+vi.mock("@/connection/react", () => ({ useConnection: () => ({ mode }), useLease: () => ({ control: null, readOnly: leaseReadOnly, takeOver: async () => undefined }) }));
 vi.mock("@/robot-setup/PowerDialogs", () => ({ PowerDialogs: () => null }));
 vi.mock("@/robot-setup/power", () => ({ checkPower: async () => "ok" }));
 vi.mock("@/coding/file-source", async (orig) => ({ ...(await orig<object>()), fileSourceFor: () => source }));
-vi.mock("@/coding/PythonEditor", () => ({ default: (p: { text: string }) => <pre data-testid="python-editor">{p.text}</pre> }));
+vi.mock("@/coding/PythonEditor", () => ({ default: (p: { text: string; readOnly?: boolean }) => <pre data-testid="python-editor" data-readonly={String(!!p.readOnly)}>{p.text}</pre> }));
 vi.mock("@/coding/BlocklyEditor", () => ({ default: () => <div data-testid="blockly-editor" /> }));
 vi.mock("@/coding/ConflictDialog", () => ({ ConflictDialog: () => null }));
 vi.mock("@/coding/monaco/setup", () => ({ monaco: {}, ensureMonacoInitialized: async () => undefined }));
 vi.mock("@/coding/Console", () => ({ Console: () => <div data-testid="console" /> }));
 vi.mock("@/coding/blockly/plugins", () => ({ pluginManagerFor: () => ({ check: async () => undefined }) }));
 vi.mock("@/coding/FileTree", () => ({
-  FileTree: (p: { onOpen: (path: string) => void }) => <button onClick={() => p.onOpen("/main.py")}>open-main</button>,
+  FileTree: (p: { onOpen: (path: string) => void; readOnly?: boolean }) => <button data-readonly={String(!!p.readOnly)} onClick={() => p.onOpen("/main.py")}>open-main</button>,
 }));
 
 import { CodingPanel } from "@/coding/CodingPanel";
 
-const robot = { slug: "xrp-1", robotId: null, session: { running: false, onConsole: () => () => undefined, info: async () => ({}), stop: vi.fn() }, summary: null, state: "connected" } as never;
+const sessionMock = { running: false, onConsole: () => () => undefined, info: vi.fn(async () => ({})), stop: vi.fn() };
+const robot = { slug: "xrp-1", robotId: null, session: sessionMock, summary: null, state: "connected" } as never;
 
 function mount(url = "/") {
   return render(
@@ -38,6 +40,7 @@ describe("CodingPanel", () => {
   beforeEach(() => {
     useCodingStore.setState({ robots: {} });
     mode = "browser";
+    leaseReadOnly = false;
   });
 
   it("opens a file from the tree in the Python editor", async () => {
@@ -66,6 +69,50 @@ describe("CodingPanel", () => {
     useCodingStore.getState().setText("xrp-1", "/main.py", "print(2)");
     fireEvent.click(screen.getAllByText("Save")[0]);
     await waitFor(() => expect(source.text("/main.py")).toBe("print(2)"));
+  });
+});
+
+describe("CodingPanel read only (#131)", () => {
+  beforeEach(() => {
+    useCodingStore.setState({ robots: {} });
+    mode = "browser";
+    leaseReadOnly = false;
+    sessionMock.info.mockClear();
+  });
+
+  it("disables Run, Save and the edit menu items, makes the editor read-only and talks to no session; controller again re-enables", async () => {
+    // An open tab first (as controller), then the lease is lost.
+    const view = mount();
+    fireEvent.click(screen.getByText("open-main"));
+    await screen.findByTestId("python-editor");
+    sessionMock.info.mockClear();
+
+    leaseReadOnly = true;
+    view.rerender(
+      <MemoryRouter>
+        <CodingPanel robot={robot} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.getAllByText("Save")[0].closest("button")).toBeDisabled();
+    expect(screen.getByTestId("python-editor")).toHaveAttribute("data-readonly", "true");
+    expect(screen.getByText("open-main")).toHaveAttribute("data-readonly", "true");
+    fireEvent.click(screen.getByText("File"));
+    for (const name of ["New File…", "Upload Files…", "Save", "Save As…", "Drivers…", "Back up to ZIP…", "Restore from ZIP…"]) {
+      expect(screen.getByRole("menuitem", { name })).toBeDisabled();
+    }
+    expect(sessionMock.info).not.toHaveBeenCalled();
+    expect(sessionMock.stop).not.toHaveBeenCalled();
+
+    leaseReadOnly = false;
+    view.rerender(
+      <MemoryRouter>
+        <CodingPanel robot={robot} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+    expect(screen.getByTestId("python-editor")).toHaveAttribute("data-readonly", "false");
+    expect(screen.getByText("open-main")).toHaveAttribute("data-readonly", "false");
   });
 });
 

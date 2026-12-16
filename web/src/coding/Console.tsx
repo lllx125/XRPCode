@@ -17,7 +17,7 @@ const CTRL_C = "\x03";
 /** The buffer as one terminal string (lines end with CRLF; the last line may be unfinished). */
 const toTerminalText = (lines: string[]) => lines.join("\r\n");
 
-export function Console({ robotKey, session }: { robotKey: string; session: RobotSession | null }) {
+export function Console({ robotKey, session, readOnly = false }: { robotKey: string; session: RobotSession | null; readOnly?: boolean }) {
   const { t } = useTranslation();
   const { resolved } = useTheme();
   const host = useRef<HTMLDivElement>(null);
@@ -25,6 +25,8 @@ export function Console({ robotKey, session }: { robotKey: string; session: Robo
   const fontSize = useCodingStore((s) => s.fontSize);
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
 
   useEffect(() => {
     if (!host.current) return;
@@ -57,7 +59,7 @@ export function Console({ robotKey, session }: { robotKey: string; session: Robo
     // Keystrokes go to the robot; Ctrl-C stops the program (transport stop rule).
     const input = terminal.onData((data) => {
       const s = sessionRef.current;
-      if (!s) return;
+      if (!s || readOnlyRef.current) return; // #131: no console input while read-only
       if (data === CTRL_C) void s.stop();
       else void s.consoleWrite(encoder.encode(data));
     });
@@ -83,6 +85,9 @@ export function Console({ robotKey, session }: { robotKey: string; session: Robo
   useEffect(() => {
     if (term.current) term.current.options.fontSize = fontSize;
   }, [fontSize]);
+  useEffect(() => {
+    if (term.current) term.current.options.disableStdin = readOnly;
+  }, [readOnly]);
   useEffect(() => {
     if (term.current) term.current.options.theme = themeFor(resolved);
   }, [resolved]);

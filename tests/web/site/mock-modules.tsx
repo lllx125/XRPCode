@@ -11,7 +11,14 @@ export const useRobot = vi.fn();
 export const useConnection = vi.fn(() => ({ mode: "browser", robots: [], connect: vi.fn() }));
 export const useControl = vi.fn(() => ({ listening: false, gamepadName: null as string | null }));
 
-export const connectionReact = { useRobot, useConnection, ConnectionProvider: passthrough };
+/** Lease of the current robot (#131); tests set a read-only `control` to see the banner. */
+export const useLease = vi.fn(() => ({
+  control: null as null | { state: string; holder: string | null; reason: string | null },
+  readOnly: false,
+  takeOver: async () => undefined,
+}));
+
+export const connectionReact = { useRobot, useConnection, useLease, ConnectionProvider: passthrough };
 export const controlBridge = { useControl, ControlBridge: passthrough };
 export const controlPanel = { ControlPanel: () => <div>CONTROL-PANEL</div> };
 export const codingPanel = { CodingPanel: () => <div>CODING-PANEL</div> };

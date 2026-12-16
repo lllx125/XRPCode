@@ -20,7 +20,7 @@ import { useCurrentRobot } from "../../../web/src/site/RobotContext";
 import { useImmersive } from "../../../web/src/site/immersive";
 import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY } from "../../../web/src/site/routes";
 import { ThemeProvider } from "../../../web/src/site/theme";
-import { useConnection, useRobot } from "./mock-modules";
+import { useConnection, useLease, useRobot } from "./mock-modules";
 
 // A tiny store so a test can change what `useRobot` returns and re-render the shell.
 let value: any;
@@ -83,6 +83,25 @@ describe("robot shell", () => {
     expect(subpage).toHaveClass("min-h-0", "flex-1");
     // (The subpage sits in a row with the optional agent sidebar, inside the column.)
     expect(subpage.parentElement?.parentElement).toHaveClass("h-dvh", "flex-col");
+  });
+
+  it("read only (#131): shows the read-only banner under the top bar, with Take over", async () => {
+    const takeOver = vi.fn(async () => undefined);
+    useLease.mockReturnValue({ control: { state: "read_only", holder: "wifi", reason: "busy" }, readOnly: true, takeOver });
+    setRobot({ robots: [summary("alice")], robot: summary("alice"), session: null, state: "connected" });
+    renderAt("/robot/alice-0c85e/code");
+    expect(await screen.findByText(/controlled by another device over Wi-Fi/)).toBeInTheDocument();
+    await act(async () => screen.getByRole("button", { name: "Take over" }).click());
+    expect(takeOver).toHaveBeenCalled();
+    useLease.mockReset();
+    useLease.mockReturnValue({ control: null, readOnly: false, takeOver: async () => undefined });
+  });
+
+  it("a controller sees no read-only banner", async () => {
+    setRobot({ robots: [summary("alice")], robot: summary("alice"), session: null, state: "connected" });
+    renderAt("/robot/alice-0c85e/code");
+    await screen.findByText(/PAGE slug=alice-0c85e/);
+    expect(screen.queryByText(/Read only/)).toBeNull();
   });
 
   it("two matches: renders the picker, not the subpage; picking navigates (replace) to the full slug", async () => {

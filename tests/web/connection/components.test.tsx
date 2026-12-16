@@ -11,7 +11,19 @@ import type { Environment } from "@/connection/environment";
 let conn: Record<string, unknown> = {};
 vi.mock("@/connection/react", async (importOriginal) => {
   const orig = await importOriginal<typeof import("@/connection/react")>();
-  return { ...orig, useConnection: () => conn };
+  // `useLease` calls the real `useConnection` internally, so it is rebuilt on top of the mock.
+  const useLease = (robotId: string | null) => {
+    const robots = (conn.robots as RobotSummary[]) ?? [];
+    const control = (robotId ? robots.find((r) => r.id === robotId)?.control : null) ?? null;
+    return {
+      control,
+      readOnly: control?.state === "read_only",
+      takeOver: async () => {
+        if (robotId) await (conn.takeOver as (id: string) => Promise<unknown>)(robotId);
+      },
+    };
+  };
+  return { ...orig, useConnection: () => conn, useLease };
 });
 vi.mock("@/xrp-local/wifi", async (importOriginal) => ({
   // Keep the real wifiFailureReason; only the robot calls are mocked.
@@ -43,6 +55,7 @@ vi.mock("@/connection/open-wifi", () => ({
 import { AppUpdateBanner, DISMISS_KEY } from "@/components/connection/AppUpdateBanner";
 import { ConnectionPanel } from "@/components/connection/ConnectionPanel";
 import { ConnectionTab } from "@/components/connection/ConnectionTab";
+import { ReadOnlyBanner } from "@/components/connection/ReadOnlyBanner";
 import { RenameDialog, WifiRecommendDialog } from "@/components/connection/FirstConnectDialogs";
 import { WirelessModeCard } from "@/components/connection/WirelessModeCard";
 import { OpenWifiDialog } from "@/components/connection/OpenWifiDialog";
@@ -73,6 +86,7 @@ const robot = (o: Partial<RobotSummary> = {}): RobotSummary => ({
   best: null,
   connection: null,
   running: null,
+  control: null,
   lastSeen: null,
   ...o,
 });
@@ -381,6 +395,57 @@ describe("AppUpdateBanner", () => {
     expect(screen.getByRole("alert").textContent).toContain("needs XRPVibe app");
     expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
     expect(screen.getByRole("link", { name: "Download" }).getAttribute("href")).toContain("/releases");
+  });
+});
+
+// -- ReadOnlyBanner and read-only ConnectionTab (#131) ---------------------------
+
+describe("ReadOnlyBanner (#131)", () => {
+  it("shows nothing for a controller", () => {
+    conn = base({ robots: [robot({ control: { state: "controller", holder: null, reason: null } })] });
+    const { container } = render(<ReadOnlyBanner robotId="bd545c596a4d500a" />);
+    expect(container.textContent).toBe("");
+  });
+
+  it("busy over Wi-Fi: explains who holds it and Take over calls takeOver", async () => {
+    const takeOver = vi.fn(async () => ({ state: "controller", holder: null, reason: null }));
+    conn = base({ robots: [robot({ control: { state: "read_only", holder: "wifi", reason: "busy" } })], takeOver });
+    render(<ReadOnlyBanner robotId="bd545c596a4d500a" />);
+    expect(screen.getByText(/controlled by another device over Wi-Fi/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+    await waitFor(() => expect(takeOver).toHaveBeenCalledWith("bd545c596a4d500a"));
+  });
+
+  it("running: says the program's starter is unknown; a failed take over shows the error inline", async () => {
+    const takeOver = vi.fn(async () => {
+      throw new Error("nope");
+    });
+    conn = base({ robots: [robot({ control: { state: "read_only", holder: null, reason: "running" } })], takeOver });
+    render(<ReadOnlyBanner robotId="bd545c596a4d500a" />);
+    expect(screen.getByText(/a program is running/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("nope");
+  });
+});
+
+describe("ConnectionTab read only (#131)", () => {
+  it("greys out and disables Rename, transports and the cards while Disconnect stays enabled", () => {
+    const session = { info: vi.fn(async () => ({ id: "bd545c596a4d500a", name: "alice", wifi: { ip: null } })), refreshInfo: vi.fn() };
+    const r = robot({
+      transports: { usb: { available: true, detail: "COM3" } },
+      connection: { transport: "usb", pinned: false, state: "connected" },
+      control: { state: "read_only", holder: "wifi", reason: "busy" },
+    });
+    conn = base({ robots: [r], sessionFor: () => session });
+    inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
+    expect((screen.getByLabelText("Robot name") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Rename" }) as HTMLButtonElement).disabled).toBe(true);
+    for (const name of ["USB", "Wi-Fi", "Bluetooth"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(screen.getByTestId("setup-card").parentElement!.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("setup-card").parentElement!.className).toContain("pointer-events-none");
+    expect((screen.getByRole("button", { name: "Disconnect" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
 

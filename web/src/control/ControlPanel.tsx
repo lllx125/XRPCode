@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Gamepad2, Keyboard, Maximize, Minimize, PanelTop, X } from "lucide-react";
+import { useLease } from "@/connection/react";
 import { useTranslation } from "@/site/i18n";
 import { useImmersive } from "@/site/immersive";
 import { useMediaQuery } from "@/site/media";
@@ -44,6 +45,7 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
   const { t } = useTranslation();
   const { session, robotId, slug } = robot;
   const control = useControl();
+  const { readOnly } = useLease(robotId);
   const { immersive, showNavigation } = useImmersive();
   const navigate = useNavigate();
   const root = useRef<HTMLDivElement>(null);
@@ -248,6 +250,7 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
           canEdit={connected && !busy}
           busy={busy}
           hideEdit={!canEditFiles}
+          readOnly={readOnly}
         />
         {control.listening && (
           <span className="chip chip-success">
@@ -297,7 +300,8 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
       {!connected && <p className="px-3 py-1 text-sm text-muted">{t("xrpcode.control.connectToControl", "Connect to control the robot")}</p>}
       </>)}
 
-      {view.kind === "layout" && <PanelCanvas layout={view.layout} state={state} values={values} disabled={!connected} onFullScreen={fullScreen ? undefined : enterFullScreen} />}
+      {/* Read only (#131): the canvas disables its widgets (greyed, no pointer events); its own Full screen button stays usable (viewing, not control). */}
+      {view.kind === "layout" && <PanelCanvas layout={view.layout} state={state} values={values} disabled={!connected || readOnly} onFullScreen={fullScreen ? undefined : enterFullScreen} />}
       {view.kind === "empty" && (
         <div className="flex-1 flex items-center justify-center p-4 text-center text-muted">
           <p>{view.message}</p>
@@ -306,7 +310,7 @@ export function ControlPanel({ robot, canEditFiles = true }: { robot: CurrentRob
       {view.kind === "error" && (
         <div className="flex-1 flex flex-col items-center justify-center gap-2 p-4 text-center">
           <p role="alert" className="text-danger">{view.error}</p>
-          {canEditFiles && <button type="button" className="btn btn-primary" onClick={edit}>{t("xrpcode.control.editLayout", "Edit layout")}</button>}
+          {canEditFiles && <button type="button" className="btn btn-primary" disabled={readOnly} title={readOnly ? t("xrpcode.readOnly.title", "Read only: controlled by another device") : undefined} onClick={edit}>{t("xrpcode.control.editLayout", "Edit layout")}</button>}
         </div>
       )}
     </div>

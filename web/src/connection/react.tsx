@@ -13,6 +13,7 @@ import {
   resolveSlug,
   summaryKey,
   type ConnectionState,
+  type ControlInfo,
   type RobotSession,
   type RobotSummary,
   type TransportKind,
@@ -50,6 +51,8 @@ export interface ConnectionValue {
   recheckApp(): Promise<void>;
   /** Re-reads the robot list now (e.g. after a chooser added a robot). */
   refresh(): Promise<void>;
+  /** Takes the controller lease of a robot from another device (#131). Any transport. */
+  takeOver(robotId: string): Promise<ControlInfo>;
 }
 
 const ConnectionContext = createContext<ConnectionValue | null>(null);
@@ -226,6 +229,17 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     [client, manager, connect],
   );
 
+  const takeOver = useCallback(
+    async (robotId: string): Promise<ControlInfo> => {
+      try {
+        return modeRef.current === "app" ? await client.takeOver(robotId) : await manager.takeOver(robotId);
+      } finally {
+        void refresh();
+      }
+    },
+    [client, manager, refresh],
+  );
+
   const value = useMemo<ConnectionValue>(
     () => ({
       mode,
@@ -241,8 +255,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       recheckApp,
       browser: mode === "app" ? null : manager,
       refresh,
+      takeOver,
     }),
-    [mode, env, ready, app, robots, connect, disconnect, switchTransport, reconnect, sessionFor, recheckApp, manager, refresh],
+    [mode, env, ready, app, robots, connect, disconnect, switchTransport, reconnect, sessionFor, recheckApp, manager, refresh, takeOver],
   );
 
   return <ConnectionContext.Provider value={value}>{children}</ConnectionContext.Provider>;
@@ -271,4 +286,21 @@ export function useRobot(slug: string): {
     const session = robot?.id && robot.connection ? sessionFor(robot.id) : null;
     return { robots, robot, session, state: robot?.connection?.state ?? "disconnected" };
   }, [slug, all, sessionFor]);
+}
+
+/**
+ * The controller lease of a robot (#131). `readOnly` is true while another device controls it;
+ * robot subpages grey out their controls then. `takeOver()` claims the lease.
+ */
+export function useLease(robotId: string | null): {
+  control: ControlInfo | null;
+  readOnly: boolean;
+  takeOver(): Promise<void>;
+} {
+  const { robots, takeOver } = useConnection();
+  const control = (robotId ? robots.find((r) => r.id === robotId)?.control : null) ?? null;
+  const take = useCallback(async () => {
+    if (robotId) await takeOver(robotId);
+  }, [robotId, takeOver]);
+  return { control, readOnly: control?.state === "read_only", takeOver: take };
 }

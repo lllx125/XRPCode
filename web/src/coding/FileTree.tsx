@@ -26,6 +26,8 @@ export interface FileTreeProps {
   /** App mode only: one-file sync actions. */
   onUploadOne?: (path: string) => void;
   onPullOne?: (path: string) => void;
+  /** #131: another device controls the robot: no robot reads, no changes (the tree keeps its last listing). */
+  readOnly?: boolean;
 }
 
 type Dialog =
@@ -35,8 +37,9 @@ type Dialog =
 const BADGES: Record<string, string> = { local_changed: "↑", robot_changed: "↓", conflict: "!", local_only: "+", robot_only: "↓+" };
 
 export function FileTree(props: FileTreeProps) {
-  const { source, statuses, refreshKey = 0, session } = props;
+  const { source, statuses, refreshKey = 0, session, readOnly = false } = props;
   const { t } = useTranslation();
+  const roTitle = readOnly ? t("xrpcode.readOnly.title", "Read only: controlled by another device") : undefined;
   const [listings, setListings] = useState<Record<string, DirEntry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set(["/"]));
   const [menu, setMenu] = useState<{ path: string; isDir: boolean; x: number; y: number } | null>(null);
@@ -45,7 +48,9 @@ export function FileTree(props: FileTreeProps) {
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
 
   // List every expanded folder (initially "/"); re-run on Refresh, refreshKey or expansion.
+  // Read only: no listing (the last one stays); becoming controller again re-lists once.
   useEffect(() => {
+    if (readOnly) return;
     let alive = true;
     for (const dir of expanded) {
       source
@@ -56,7 +61,7 @@ export function FileTree(props: FileTreeProps) {
     return () => {
       alive = false;
     };
-  }, [source, expanded, refreshKey, version]);
+  }, [source, expanded, refreshKey, version, readOnly]);
 
   const toggle = (dir: string) =>
     setExpanded((e) => {
@@ -87,9 +92,9 @@ export function FileTree(props: FileTreeProps) {
                 e.preventDefault();
                 setMenu({ path, isDir, x: e.clientX, y: e.clientY });
               }}
-              onDragOver={isDir && !system ? (e) => e.preventDefault() : undefined}
+              onDragOver={isDir && !system && !readOnly ? (e) => e.preventDefault() : undefined}
               onDrop={
-                isDir && !system
+                isDir && !system && !readOnly
                   ? (e) => {
                       e.preventDefault();
                       const files = Array.from(e.dataTransfer.files);
@@ -127,21 +132,21 @@ export function FileTree(props: FileTreeProps) {
     <div className="flex h-full flex-col" onClick={() => setMenu(null)}>
       <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
         <span className="section-title">{t("xrpcode.coding.files", "Files")}</span>
-        <button className="btn btn-ghost btn-sm" onClick={refresh}>{t("xrpcode.coding.refresh", "Refresh")}</button>
+        <button className="btn btn-ghost btn-sm" onClick={refresh} disabled={readOnly} title={roTitle}>{t("xrpcode.coding.refresh", "Refresh")}</button>
       </div>
       <ul role="tree" className="min-h-0 flex-1 overflow-auto py-1" onContextMenu={(e) => e.target === e.currentTarget && e.preventDefault()}>
         {renderDir("/", 0)}
       </ul>
-      {session && <StorageBar session={session} refreshKey={refreshKey + version} />}
+      {session && !readOnly && <StorageBar session={session} refreshKey={refreshKey + version} />}
 
       {menu && (
         <ul role="menu" className="card fixed z-40 min-w-40 py-1 text-sm shadow-lg" style={{ left: menu.x, top: menu.y }}>
           {(() => {
-            const system = isSystemPath(menu.path);
+            const system = isSystemPath(menu.path) || readOnly;
             const folder = folderOf(menu.path, menu.isDir);
             const item = (label: string, fn: () => void, disabled = false) => (
               <li key={label}>
-                <button role="menuitem" disabled={disabled} className="w-full px-3 py-1 text-left hover:bg-brand-soft hover:text-brand disabled:opacity-40" onClick={fn}>
+                <button role="menuitem" disabled={disabled} title={disabled ? roTitle : undefined} className="w-full px-3 py-1 text-left hover:bg-brand-soft hover:text-brand disabled:opacity-40" onClick={fn}>
                   {label}
                 </button>
               </li>
@@ -150,12 +155,12 @@ export function FileTree(props: FileTreeProps) {
               item(t("xrpcode.coding.newFile", "New File"), () => act({ kind: "newFile", folder }), system),
               item(t("xrpcode.coding.newFolder", "New Folder"), () => act({ kind: "newFolder", folder }), system),
               item(t("xrpcode.coding.rename", "Rename"), () => act({ kind: "rename", path: menu.path }), system),
-              !menu.isDir && item(t("xrpcode.coding.copyFile", "Copy"), () => act({ kind: "copy", path: menu.path })),
+              !menu.isDir && item(t("xrpcode.coding.copyFile", "Copy"), () => act({ kind: "copy", path: menu.path }), readOnly),
               item(t("xrpcode.coding.delete", "Delete"), () => act({ kind: "delete", path: menu.path }), system),
               item(t("xrpcode.coding.exportToPc", "Export to PC"), () => {
                 setMenu(null);
                 void exportToComputer(source, [menu.path], { slug: props.slug });
-              }),
+              }, readOnly),
               item(t("xrpcode.coding.uploadHere", "Upload Files here"), () => act({ kind: "upload", folder }), system),
               !menu.isDir && props.onUploadOne && item(t("xrpcode.coding.uploadToRobot", "Upload to robot"), () => (setMenu(null), props.onUploadOne!(menu.path))),
               !menu.isDir && props.onPullOne && item(t("xrpcode.coding.getRobotVersion", "Get robot version"), () => (setMenu(null), props.onPullOne!(menu.path))),

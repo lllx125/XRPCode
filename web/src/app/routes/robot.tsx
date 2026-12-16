@@ -2,6 +2,7 @@ import { formatSlug } from "@xrpcode/core";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { AppUpdateBanner } from "@/components/connection/AppUpdateBanner";
+import { ReadOnlyBanner } from "@/components/connection/ReadOnlyBanner";
 import { ConnectPrompt } from "@/components/connection/ConnectPrompt";
 import { useConnection, useRobot } from "@/connection/react";
 import { ControlBridge } from "@/control/ControlBridge";
@@ -126,6 +127,7 @@ export default function RobotShell() {
                   <TopBar robot={current} appMode={mode === "app"} showDownload={mode !== "app" && env?.appSupported !== false && !phone} agentSidebar={agentSidebar} />
                   {!robot && !session && <NotConnectedBanner slug={slug} />}
                   <AppUpdateBanner />
+                  <ReadOnlyBanner robotId={robot?.id ?? null} />
                 </>
               )}
               <UpdatePrompt />

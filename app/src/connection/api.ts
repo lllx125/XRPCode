@@ -106,6 +106,9 @@ export function connectionRoutes(manager: ConnectionManager): FastifyPluginAsync
       },
     );
 
+    // Take the controller lease from another device (#131), over any transport.
+    fastify.post<{ Params: { id: string } }>("/robots/:id/take-over", async (req) => manager.takeOver(req.params.id));
+
     // -- robot commands -----------------------------------------------------
 
     fastify.get<{ Params: { id: string }; Querystring: { refresh?: string } }>("/robots/:id/info", async (req) => {

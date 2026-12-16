@@ -600,7 +600,7 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
 ### web/src/components/connection/ReadOnlyBanner.tsx
 
 - `<ReadOnlyBanner robotId>` (#131): renders nothing unless `useLease(robotId).readOnly`. A `banner banner-warning` row: a `Lock` icon, the text, and a **Take over** button (`btn btn-primary btn-sm`) that calls `takeOver()` (busy spinner while pending; an error is shown inline after the text).
-  - Text by reason: `busy` / `taken_over`: "Read only: <robot name> is controlled by another device{ over USB | over Wi-Fi | over Bluetooth}." (the transport part only when `holder` is known); `running`: "Read only: a program is running on <robot name>, maybe started by another device. Take over to stop it."
+  - Text by reason: `busy` / `taken_over`: "Read only: this robot is controlled by another device{ over USB | over Wi-Fi | over Bluetooth}." (the transport part only when `holder` is known); `running`: "Read only: a program is running on this robot, maybe started by another device. Take over to stop it."
   - Rendered by Site's robot shell under the top bar.
 
 ### web/src/components/connection/AppUpdateBanner.tsx
@@ -702,7 +702,7 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
   - `info()` / `refreshInfo()` results update the known robot (name, model, `lastIp`).
   - `close()` is `manager.disconnect(robotId)`.
 
-- **Controller lease (#131)** in the app's `ConnectionManager`: every `ReplRobotSession` gets `clientId` (the app's id). USB/Bluetooth connects (including downgrade-on-loss and `switch`) call `session.claimControl(opts.takeover === true)` before `info()`, with the same `running` rule as the browser manager (known id → keep the read-only session and skip `info()`; unknown → close and throw `RobotBusyError("A program is running on the robot")`). `ManagedSession` exposes `control` / `onControl` / `claimControl` of its current link (a new link starts `pending`). `takeOver(key): Promise<ControlInfo>` = `claimControl(true)` on the current session (a Wi-Fi link reconnects with `takeover: true`). `RobotSummary.control` mirrors the session and changes are sent as `robots` events.
+- **Controller lease (#131)** in the app's `ConnectionManager`: every `ReplRobotSession` gets `clientId` (the app's id). USB/Bluetooth connects (including downgrade-on-loss and `switch`) call `session.claimControl(opts.takeover === true)` before `info()`, with the same `running` rule as the browser manager (known id → keep the read-only session and skip `info()`; unknown → close and throw `RobotBusyError("A program is running on the robot")`). `ManagedSession` exposes `control` / `onControl` / `claimControl` of its current link (a new link starts `pending`). `takeOver(key): Promise<ControlInfo>` = `claimControl(true)` on the current session (a Wi-Fi link reconnects with `takeover: true`). `RobotSummary.control` mirrors the session and changes are sent as `robots` events. A switch that adopts a running program (`skipInfo`) does not claim: the app already holds the lease; the new session stays `pending` until its first command.
 
 ### app/src/connection/api.ts
 

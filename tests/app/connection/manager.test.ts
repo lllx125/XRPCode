@@ -257,6 +257,68 @@ describe("Wi-Fi lease", () => {
   });
 });
 
+describe("Controller lease (#131)", () => {
+  it("a USB connect claims before info(); the summary shows controller", async () => {
+    const fake = addRobot("usb", "/dev/a");
+    await store.upsert(known(ID));
+    disc.set({ usb: [usbSeen("/dev/a")] });
+    const session = await mgr.connect(ID);
+    expect(session.control.state).toBe("controller");
+    expect(fake.lease).toEqual({ clientId: "app-client", transport: "usb" });
+    const claimAt = fake.commands.findIndex((c) => c.includes("claim"));
+    const infoAt = fake.commands.findIndex((c) => c.includes("config.json"));
+    expect(claimAt).toBeGreaterThanOrEqual(0);
+    expect(claimAt).toBeLessThan(infoAt);
+    expect(mgr.summaries()[0].control).toEqual({ state: "controller", holder: null, reason: null });
+  });
+
+  it("a busy claim shows read_only in the summary; takeOver makes it controller and emits robots", async () => {
+    const fake = addRobot("usb", "/dev/a");
+    fake.lease = { clientId: "other", transport: "wifi" };
+    await store.upsert(known(ID));
+    disc.set({ usb: [usbSeen("/dev/a")] });
+    const session = await mgr.connect(ID);
+    expect(session.control).toEqual({ state: "read_only", holder: "wifi", reason: "busy" });
+    expect(mgr.summaries()[0].control?.state).toBe("read_only");
+
+    events.length = 0;
+    const control = await mgr.takeOver(ID);
+    expect(control.state).toBe("controller");
+    expect(mgr.summaries()[0].control?.state).toBe("controller");
+    expect(events.some((e) => e.type === "robots")).toBe(true);
+    expect(fake.lease?.clientId).toBe("app-client");
+  });
+
+  it("a lease notice from another device flips the summary to read_only/taken_over", async () => {
+    const fake = addRobot("usb", "/dev/a");
+    await store.upsert(known(ID));
+    disc.set({ usb: [usbSeen("/dev/a")] });
+    const session = await mgr.connect(ID);
+    const seen: string[] = [];
+    session.onControl((c) => seen.push(c.state));
+    fake.notice("wifi", "other");
+    await until(() => mgr.summaries()[0].control?.state === "read_only");
+    expect(mgr.summaries()[0].control).toEqual({ state: "read_only", holder: "wifi", reason: "taken_over" });
+    expect(seen).toContain("read_only");
+  });
+
+  it("a Wi-Fi link is controller; takeOver reconnects with takeover", async () => {
+    addRobot("wifi", "10.0.0.5");
+    await store.upsert(known(ID));
+    disc.set({ wifi: wifiMap("10.0.0.5") });
+    const s = await mgr.connect(ID);
+    expect(s.control.state).toBe("controller");
+    // (The fake gives both sockets one transport object, so only the request is checked.)
+    await mgr.takeOver(ID).catch(() => undefined);
+    const { WebSocketTransport } = await import("@xrpcode/core");
+    expect(vi.mocked(WebSocketTransport).mock.calls.at(-1)?.[0]).toMatchObject({ takeover: true, clientId: "app-client" });
+  });
+
+  it("takeOver on a robot that is not connected is a 404", async () => {
+    await expect(mgr.takeOver(ID)).rejects.toMatchObject({ status: 404, code: "not_connected" });
+  });
+});
+
 describe("onSession and disconnect", () => {
   it("fires onSession once per robot and disconnect closes", async () => {
     addRobot("usb", "/dev/a");

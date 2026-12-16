@@ -17,9 +17,11 @@ export interface LayoutPickerProps {
   busy?: boolean;
   /** Hides Edit layout and Add custom panel (robot page without a Code tab). */
   hideEdit?: boolean;
+  /** #131: another device controls the robot; Add custom panel and Edit layout are disabled. */
+  readOnly?: boolean;
 }
 
-export function LayoutPicker({ entries, selection, onSelect, onEdit, onNewFromDefault, canEdit, busy, hideEdit }: LayoutPickerProps) {
+export function LayoutPicker({ entries, selection, onSelect, onEdit, onNewFromDefault, canEdit, busy, hideEdit, readOnly }: LayoutPickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -73,10 +75,12 @@ export function LayoutPicker({ entries, selection, onSelect, onEdit, onNewFromDe
 
   const robotPanelSelected = !!selectedEntry;
   // Disabled items say why in their tooltip.
-  const whyNoEdit = busy
+  const whyNoEdit = readOnly
+    ? t("xrpcode.readOnly.title", "Read only: controlled by another device")
+    : busy
     ? t("xrpcode.control.whyBusy", "Stop the running program first")
     : t("xrpcode.control.whyNoSession", "Connect to a robot first");
-  const editTitle = !robotPanelSelected ? t("xrpcode.control.whyNoPanel", "Pick a panel from the robot first") : !canEdit ? whyNoEdit : undefined;
+  const editTitle = !robotPanelSelected ? t("xrpcode.control.whyNoPanel", "Pick a panel from the robot first") : !canEdit || readOnly ? whyNoEdit : undefined;
 
   return (
     <div ref={root} className="relative min-w-0" onKeyDown={open ? onMenuKey : undefined}>
@@ -103,11 +107,11 @@ export function LayoutPicker({ entries, selection, onSelect, onEdit, onNewFromDe
           {!hideEdit && (
             <>
               <div role="separator" className="my-1 border-t border-line" />
-              <Item action disabled={!canEdit} title={canEdit ? undefined : whyNoEdit} onClick={act(onNewFromDefault)}>
+              <Item action disabled={!canEdit || readOnly} title={canEdit && !readOnly ? undefined : whyNoEdit} onClick={act(onNewFromDefault)}>
                 <Plus size={14} aria-hidden className="shrink-0" />
                 {t("xrpcode.control.customPanel", "Add custom panel")}
               </Item>
-              <Item action disabled={!robotPanelSelected || !canEdit} title={editTitle} onClick={act(onEdit)}>{t("xrpcode.control.editLayout", "Edit layout")}</Item>
+              <Item action disabled={!robotPanelSelected || !canEdit || readOnly} title={editTitle} onClick={act(onEdit)}>{t("xrpcode.control.editLayout", "Edit layout")}</Item>
             </>
           )}
         </div>

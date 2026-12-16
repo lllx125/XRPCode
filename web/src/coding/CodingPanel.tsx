@@ -5,7 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { FolderGit2, Laptop, Play, Save, Square } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import type { FileStatus, WorkspaceInfo } from "@xrpcode/core";
-import { useConnection } from "@/connection/react";
+import { useConnection, useLease } from "@/connection/react";
 import { PowerDialogs } from "@/robot-setup/PowerDialogs";
 import { useTranslation } from "@/site/i18n";
 import type { CurrentRobot } from "@/site/RobotContext";
@@ -93,6 +93,9 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
   const { mode } = useConnection();
   const appMode = mode === "app";
   const { session, robotId, slug } = robot;
+  // #131: another device controls the robot, so nothing here may change or talk to it.
+  const { readOnly } = useLease(robotId);
+  const roTitle = readOnly ? t("xrpcode.readOnly.title", "Read only: controlled by another device") : undefined;
   const robotKey = robotId ?? slug;
   const source = useMemo(() => fileSourceFor(mode, { robotId, session }), [mode, robotId, session]);
 
@@ -143,6 +146,8 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
   // Keep the latest context for handlers registered once (event subscriptions).
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
 
   const guarded = useCallback(async (fn: () => Promise<unknown>) => {
     try {
@@ -160,9 +165,9 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
 
   // Plugins: once after connect.
   useEffect(() => {
-    if (!session) return;
+    if (!session || readOnly) return;
     void session.info().then((info) => pluginManagerFor(session).check(session, info)).catch(() => undefined);
-  }, [session]);
+  }, [session, readOnly]);
 
   // Run state follows the session (XPP-independent): poll via onClose-free API `running`.
   useEffect(() => {
@@ -227,6 +232,7 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
     async (path: string) => {
       const c = ctxRef.current;
       if (!c) return;
+      if (readOnlyRef.current && !appMode) return; // reading a robot file talks to the robot
       if (store().robots[robotKey]?.tabs.some((x) => x.path === path)) return store().setActive(robotKey, path);
       const file = await loadFile(c.source, path);
       store().openFile(robotKey, { path, ...file });
@@ -237,7 +243,7 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
       if (isDraftStale(draft, file.text)) setDialog({ kind: "draft", path, draftText: draft.text, fileText: file.text });
       else store().setText(robotKey, path, draft.text);
     },
-    [robotKey, store],
+    [robotKey, store, appMode],
   );
 
   // `?open=<path>`: open that file (an empty tab if it does not exist yet), then drop the parameter.
@@ -266,23 +272,23 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
   // ---- actions -------------------------------------------------------------------------------
 
   const needTab = (fn: () => void) => (active ? fn() : setNotice("no-activetab"));
-  const save = () => ctx && active && void guarded(() => saveTab(ctx, active.path));
+  const save = () => !readOnly && ctx && active && void guarded(() => saveTab(ctx, active.path));
   const run = () => {
-    if (!ctx) return;
+    if (!ctx || readOnly) return;
     setRunning(true);
     void guarded(() => runFile(ctx, activePath)).finally(() => {
       setRunning(false);
       setRefreshKey((k) => k + 1); // programs may write files
     });
   };
-  const stop = () => session && void guarded(() => session.stop());
+  const stop = () => session && !readOnly && void guarded(() => session.stop());
   const closeMenuThen = (fn: () => void) => () => (setMenu(null), fn());
   const incFont = () => store().setFontSize(store().fontSize + 1);
   const decFont = () => store().setFontSize(store().fontSize - 1);
 
   const convertToPython = () =>
     needTab(() => {
-      if (!ctx || !active || active.kind !== "blocks") return;
+      if (readOnly || !ctx || !active || active.kind !== "blocks") return;
       const dst = active.path.replace(/\.blocks$/, ".py");
       void guarded(async () => {
         await ctx.source.write(dst, encodeText(pythonOnly(active.text)));
@@ -301,7 +307,7 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
 
   const menuItem = (label: string, fn: () => void, disabled = false) => (
     <li key={label}>
-      <button role="menuitem" disabled={disabled} className="w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-brand-soft hover:text-brand disabled:opacity-40" onClick={closeMenuThen(fn)}>
+      <button role="menuitem" disabled={disabled} title={disabled ? roTitle : undefined} className="w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-brand-soft hover:text-brand disabled:opacity-40" onClick={closeMenuThen(fn)}>
         {label}
       </button>
     </li>
@@ -327,14 +333,14 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
           "file",
           t("xrpcode.coding.file", "File"),
           <>
-            {menuItem(t("xrpcode.coding.newFile", "New File") + "…", () => setDialog({ kind: "newFile" }))}
-            {menuItem(t("xrpcode.coding.uploadFiles", "Upload Files") + "…", () => setDialog({ kind: "upload" }))}
+            {menuItem(t("xrpcode.coding.newFile", "New File") + "…", () => setDialog({ kind: "newFile" }), readOnly)}
+            {menuItem(t("xrpcode.coding.uploadFiles", "Upload Files") + "…", () => setDialog({ kind: "upload" }), readOnly)}
             {menuItem(t("xrpcode.coding.exportToPc", "Export to PC"), () => needTab(() => void guarded(() => exportToComputer(source, [active!.path], { slug }))))}
-            {menuItem(t("xrpcode.coding.save", "Save"), () => needTab(save))}
-            {menuItem(t("xrpcode.coding.saveAs", "Save As") + "…", () => needTab(() => setDialog({ kind: "saveAs" })))}
-            {menuItem(t("xrpcode.coding.drivers", "Drivers") + "…", () => setDialog({ kind: "drivers" }))}
-            {menuItem(t("xrpcode.coding.backup", "Back up to ZIP") + "…", () => setDialog({ kind: "backup" }))}
-            {menuItem(t("xrpcode.coding.restore", "Restore from ZIP") + "…", () => setDialog({ kind: "restore" }))}
+            {menuItem(t("xrpcode.coding.save", "Save"), () => needTab(save), readOnly)}
+            {menuItem(t("xrpcode.coding.saveAs", "Save As") + "…", () => needTab(() => setDialog({ kind: "saveAs" })), readOnly)}
+            {menuItem(t("xrpcode.coding.drivers", "Drivers") + "…", () => setDialog({ kind: "drivers" }), readOnly)}
+            {menuItem(t("xrpcode.coding.backup", "Back up to ZIP") + "…", () => setDialog({ kind: "backup" }), readOnly)}
+            {menuItem(t("xrpcode.coding.restore", "Restore from ZIP") + "…", () => setDialog({ kind: "restore" }), readOnly)}
           </>,
         )}
         {dropdown(
@@ -342,23 +348,23 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
           t("xrpcode.coding.view", "View"),
           <>
             {menuItem(t("xrpcode.coding.viewPython", "View Python"), () => needTab(() => active!.kind === "blocks" && setDialog({ kind: "viewPython" })))}
-            {menuItem(t("xrpcode.coding.convertToPython", "Convert to Python"), convertToPython)}
+            {menuItem(t("xrpcode.coding.convertToPython", "Convert to Python"), convertToPython, readOnly)}
             {menuItem(t("xrpcode.coding.increaseFont", "Increase Font"), incFont)}
             {menuItem(t("xrpcode.coding.decreaseFont", "Decrease Font"), decFont)}
           </>,
         )}
         <span className="mx-1 h-5 w-px bg-line" aria-hidden />
-        <button className="btn btn-secondary btn-sm" onClick={save} title="Ctrl+S">
+        <button className="btn btn-secondary btn-sm" onClick={save} disabled={readOnly} title={roTitle ?? "Ctrl+S"}>
           <Save size={14} aria-hidden />
           {t("xrpcode.coding.save", "Save")}
         </button>
         {running ? (
-          <button className="btn btn-danger btn-sm" onClick={stop}>
+          <button className="btn btn-danger btn-sm" onClick={stop} disabled={readOnly} title={roTitle}>
             <Square size={14} aria-hidden />
             {t("xrpcode.coding.stop", "Stop")}
           </button>
         ) : (
-          <button className="btn btn-primary btn-sm" disabled={!session} title={session ? "F5" : t("xrpcode.coding.connectToRun", "Connect the robot to run")} onClick={run}>
+          <button className="btn btn-primary btn-sm" disabled={!session || readOnly} title={roTitle ?? (session ? "F5" : t("xrpcode.coding.connectToRun", "Connect the robot to run"))} onClick={run}>
             <Play size={14} aria-hidden />
             {t("xrpcode.coding.run", "Run")}
           </button>
@@ -383,10 +389,10 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
                 )}
               </button>
             )}
-            <button className="btn btn-secondary btn-sm" onClick={() => void guarded(async () => (await workspaceClient.upload(robotId), loadStatuses(true)))}>
+            <button className="btn btn-secondary btn-sm" disabled={readOnly} title={roTitle} onClick={() => void guarded(async () => (await workspaceClient.upload(robotId), loadStatuses(true)))}>
               {t("xrpcode.coding.uploadAll", "Upload all")}
             </button>
-            <button className="btn btn-secondary btn-sm" onClick={() => void guarded(async () => (await workspaceClient.pull(robotId), setRefreshKey((k) => k + 1), loadStatuses(true)))}>
+            <button className="btn btn-secondary btn-sm" disabled={readOnly} title={roTitle} onClick={() => void guarded(async () => (await workspaceClient.pull(robotId), setRefreshKey((k) => k + 1), loadStatuses(true)))}>
               {t("xrpcode.coding.pull", "Pull")}
             </button>
             <button className="btn btn-secondary btn-sm" onClick={() => setDialog({ kind: "sync", first: false })}>
@@ -411,7 +417,7 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
       )}
 
       {/* Body: tree | (tabs + editor / console) */}
-      <div className="flex min-h-0 flex-1">
+      <div className={"flex min-h-0 flex-1 " + (readOnly ? "opacity-90" : "")}>
         <aside className="shrink-0 overflow-auto bg-surface" style={{ width: clamp(treeWidth, TREE_MIN_PX, TREE_MAX_PX) }}>
           <FileTree
             source={source}
@@ -419,11 +425,12 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
             slug={slug}
             refreshKey={refreshKey}
             session={session}
+            readOnly={readOnly}
             onOpen={(p) => void guarded(() => openPath(p))}
             onRenamed={(o, n) => store().renameTab(robotKey, o, n)}
             onDeleted={(p) => tabs.filter((x) => x.path === p || x.path.startsWith(p + "/")).forEach((x) => store().closeTab(robotKey, x.path))}
-            onUploadOne={appMode && robotId && session ? (p) => void guarded(async () => (await workspaceClient.upload(robotId, [p]), loadStatuses(true))) : undefined}
-            onPullOne={appMode && robotId && session ? (p) => void guarded(async () => (await workspaceClient.pull(robotId, [p]), await reloadFromSource(p), loadStatuses(true))) : undefined}
+            onUploadOne={appMode && robotId && session && !readOnly ? (p) => void guarded(async () => (await workspaceClient.upload(robotId, [p]), loadStatuses(true))) : undefined}
+            onPullOne={appMode && robotId && session && !readOnly ? (p) => void guarded(async () => (await workspaceClient.pull(robotId, [p]), await reloadFromSource(p), loadStatuses(true))) : undefined}
           />
         </aside>
         <Splitter
@@ -437,11 +444,13 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
           <div className="min-h-0 flex-1">
             <Suspense fallback={<p className="p-2 text-muted">{t("xrpcode.coding.loading", "Loading editor…")}</p>}>
               {active?.kind === "blocks" ? (
-                <BlocklyEditor key={active.path} path={active.path} robotKey={robotKey} text={active.text} fontSize={fontSize} onChange={(text) => store().setText(robotKey, active.path, text)} />
+                <div className={"h-full " + (readOnly ? "opacity-60" : "")} inert={readOnly}>
+                  <BlocklyEditor key={active.path} path={active.path} robotKey={robotKey} text={active.text} fontSize={fontSize} onChange={(text) => store().setText(robotKey, active.path, text)} />
+                </div>
               ) : active?.kind === "binary" ? (
                 <p className="p-4 text-muted">{active.note}</p>
               ) : active ? (
-                <PythonEditor key={active.path} path={active.path} text={active.text} language={languageForPath(active.path)} fontSize={fontSize} onSave={save} onRun={run} onChange={(text) => store().setText(robotKey, active.path, text)} />
+                <PythonEditor key={active.path} path={active.path} text={active.text} language={languageForPath(active.path)} fontSize={fontSize} readOnly={readOnly} onSave={save} onRun={run} onChange={(text) => store().setText(robotKey, active.path, text)} />
               ) : (
                 <p className="p-4 text-muted">{t("xrpcode.coding.noTab", "Open a file from the tree, or create one with File > New File.")}</p>
               )}
@@ -455,7 +464,7 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
             onDrag={(d) => setConsoleHeight(clamp(dragStart.current - d, CONSOLE_MIN_PX, consoleMax()))}
           />
           <div className="shrink-0 overflow-hidden" style={{ height: consoleHeight, minHeight: CONSOLE_MIN_PX, maxHeight: "80%" }}>
-            <Suspense fallback={null}><Console robotKey={robotKey} session={session} /></Suspense>
+            <Suspense fallback={null}><Console robotKey={robotKey} session={session} readOnly={readOnly} /></Suspense>
           </div>
         </main>
       </div>

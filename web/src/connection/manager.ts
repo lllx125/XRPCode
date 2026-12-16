@@ -7,6 +7,7 @@
  * page, remembered robots) and enforces the one-active-link rule.
  */
 import {
+  RobotBusyError,
   RobotError,
   RobotMismatchError,
   RobotTimeoutError,
@@ -18,6 +19,7 @@ import {
   normalizeName,
   shortIdFromBleName,
   shortIdFromId,
+  type ControlInfo,
   type RobotInfo,
   type RobotSession,
   type RobotSummary,
@@ -228,7 +230,7 @@ export class BrowserConnectionManager {
           shortId: k?.shortId ?? shortId,
           name: k?.name ?? (shortId ? defaultName(shortId) : null),
           model: k?.model ?? null,
-          control: null, // TODO(#131)
+          control: null, // set from the live link below
           transports: {},
           best: null,
           connection: null,
@@ -256,6 +258,7 @@ export class BrowserConnectionManager {
       s.transports[link.kind] = { available: true, detail: link.kind === "wifi" ? (link.info.wifi.ip ?? "") : (s.transports[link.kind]?.detail ?? link.kind) };
       s.connection = { transport: link.kind, pinned: false, state: link.transport.isOpen ? "connected" : "disconnected" };
       s.running = link.session.running;
+      s.control = link.session.control;
       s.lastSeen = Date.now();
     }
 
@@ -564,11 +567,15 @@ export class BrowserConnectionManager {
     // clicked the same robot): reuse the session. Reopening a Web Serial port that is still
     // open throws "port is already open" (bug #61). A closed session has left `links` already.
     const live = summary.id ? this.links.get(summary.id) : undefined;
-    if (live && live.kind === transport) return live.session;
+    if (live && live.kind === transport) {
+      // Already read-only on this link: Take over claims the lease without reopening it (#131).
+      if (opts.takeover && live.session.control.state === "read_only") await live.session.claimControl(true);
+      return live.session;
+    }
     // Opening a port that `identifyPorts()` is probing would fail: wait for the probe to end.
     if (transport === "usb" && this.identifying) await this.identifying;
     const t = await (this.deps.createTransport ?? this.defaultTransport.bind(this))(summary, transport, opts);
-    return this.adopt(t, summary.id, transport, null, summary.transports[transport]?.detail ?? null);
+    return this.adopt(t, summary.id, transport, null, summary.transports[transport]?.detail ?? null, opts.takeover === true);
   }
 
   /** Common tail of `connect` / `searchUsb` / `searchBluetooth`. */
@@ -578,13 +585,29 @@ export class BrowserConnectionManager {
     kind: TransportKind,
     hardware: unknown,
     detail: string | null,
+    takeover = false,
   ): Promise<RobotSession> {
-    const session = new ReplRobotSession(t, expectedId ? { expectedId } : {});
+    const session = new ReplRobotSession(t, { ...(expectedId ? { expectedId } : {}), clientId: getBrowserClientId(this.storage) });
     let info: RobotInfo;
     try {
+      let fromStatus: RobotInfo | null = null;
+      if (kind === "wifi") {
+        // On the robot page the status already says who we talk to, so the running program is left alone.
+        fromStatus = await this.infoFromStatus();
+      } else {
+        // Claim the controller lease before talking to the robot (#131).
+        const control = await session.claimControl(takeover);
+        if (control.state === "read_only" && control.reason === "running") {
+          // A running program hides the robot's identity: only a robot we already know may
+          // stay connected (read-only) without `info()`.
+          const knownId = expectedId ?? (hardware ? (this.portIds.get(hardware as object) ?? null) : null);
+          const remembered = knownId ? this.known().find((k) => k.id === knownId) : undefined;
+          if (!remembered) throw new RobotBusyError("A program is running on the robot");
+          fromStatus = this.infoFromKnown(remembered);
+        }
+      }
       // `info()` enters the raw REPL and checks the id (RobotMismatchError closes the transport).
-      // On the robot page the status already says who we talk to, so the running program is left alone.
-      info = (kind === "wifi" ? await this.infoFromStatus() : null) ?? (await session.info());
+      info = fromStatus ?? (await session.info());
     } catch (e) {
       await t.close().catch(() => undefined);
       throw e;
@@ -600,6 +623,8 @@ export class BrowserConnectionManager {
     this.links.set(info.id, link);
     if (old) await old.session.close().catch(() => undefined);
 
+    // Lease changes (another device took over, our own claim) reach the robot list.
+    session.onControl(() => this.emit({ type: "changed" }));
     session.onClose(() => {
       if (this.links.get(info.id) === link) this.links.delete(info.id);
       this.emit({ type: "changed" });
@@ -622,6 +647,20 @@ export class BrowserConnectionManager {
     if (kind === "wifi" && t instanceof WebSocketTransport) this.startPolling(t);
     this.emit({ type: "changed" });
     return session;
+  }
+
+  /** Remembered identity of a robot whose REPL is busy (read-only session, no `info()`). */
+  private infoFromKnown(k: KnownRobot): RobotInfo {
+    return {
+      id: k.id,
+      shortId: k.shortId,
+      name: k.name,
+      model: k.model,
+      firmware: "",
+      xrplib: null,
+      service: null,
+      wifi: { configured: false, ssid: null, connected: false, ip: k.lastIp },
+    };
   }
 
   /** `RobotInfo` from the robot service's status (robot page), without touching the REPL. */
@@ -659,6 +698,25 @@ export class BrowserConnectionManager {
     return this.links.get(robotId)?.session ?? null;
   }
 
+  /**
+   * Takes the controller lease (#131). USB/Bluetooth sessions claim with `takeover`; the robot
+   * page's Wi-Fi session reconnects with `takeover: true` (a Wi-Fi session is never read-only).
+   */
+  async takeOver(robotId: string): Promise<ControlInfo> {
+    const link = this.links.get(robotId);
+    if (!link) throw new RobotError("not_found", "The robot is not connected");
+    if (link.kind !== "wifi") {
+      const control = await link.session.claimControl(true);
+      this.emit({ type: "changed" });
+      return control;
+    }
+    const summary = (await this.list()).find((s) => s.id === robotId);
+    if (!summary) throw new RobotError("not_found", "Unknown robot");
+    const t = await (this.deps.createTransport ?? this.defaultTransport.bind(this))(summary, "wifi", { takeover: true });
+    const session = (await this.adopt(t, robotId, "wifi", null, summary.transports.wifi?.detail ?? null, true)) as ReplRobotSession;
+    return session.control;
+  }
+
   /** Closes every link (used when the app takes over). */
   async closeAll(): Promise<void> {
     this.clearRetryTimer();
@@ -682,7 +740,7 @@ export class BrowserConnectionManager {
     for (;;) {
       try {
         const summary = (await this.list()).find((s) => s.id === robotId) ?? {
-          id: robotId, shortId: null, name: null, model: null, transports: {}, best: null, connection: null, running: null, control: null, lastSeen: null, // TODO(#131)
+          id: robotId, shortId: null, name: null, model: null, transports: {}, best: null, connection: null, running: null, control: null, lastSeen: null,
         };
         return await this.connect(summary, kind);
       } catch {

@@ -6,7 +6,7 @@ import { isValidName, type TransportKind } from "@xrpcode/core";
 import { Bluetooth, Pencil, Unplug, Usb, Wifi, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { useSearchParams } from "react-router";
-import { useConnection } from "@/connection/react";
+import { useConnection, useLease } from "@/connection/react";
 import { RobotSetupCard } from "@/robot-setup/RobotSetupCard";
 import { Modal } from "@/site/Modal";
 import { useTranslation } from "@/site/i18n";
@@ -40,6 +40,15 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
     browser,
   } = useConnection();
   const robot = robots.find((r) => r.id === robotId) ?? null;
+  const { readOnly } = useLease(robotId);
+  /** Read only (#131): everything but Disconnect is greyed out and disabled. */
+  const lockProps = readOnly
+    ? {
+        "aria-disabled": true as const,
+        title: t("xrpcode.lease.readOnlyTitle", "Read only: take over to change settings"),
+      }
+    : {};
+  const lockClass = readOnly ? " opacity-50 pointer-events-none select-none" : "";
   const session = sessionFor(robotId);
   const [newName, setNewName] = useState(() => robot?.name ?? "");
   const nameHintId = useId();
@@ -229,7 +238,7 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
       {/* Robot name first (issue #89), then Connection and Wireless mode side by side. */}
       {session && (
-        <section className="card flex flex-col gap-2 p-5">
+        <section className={"card flex flex-col gap-2 p-5" + lockClass} {...lockProps}>
           <div className="flex flex-wrap items-end gap-3">
             {/* A form so pressing Enter in the name field renames (same as the button). */}
             <form
@@ -244,6 +253,7 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
                 <input
                   className="input"
                   value={newName}
+                  disabled={readOnly}
                   aria-invalid={!nameOk}
                   aria-describedby={!nameOk ? nameHintId : undefined}
                   onChange={(e) => setNewName(e.target.value)}
@@ -252,7 +262,7 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
               <button
                 type="submit"
                 className="btn btn-secondary"
-                disabled={!canRename}
+                disabled={!canRename || readOnly}
               >
                 <Pencil aria-hidden className="size-4" />
                 {t("xrpcode.connection.rename", "Rename")}
@@ -280,7 +290,7 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
             </button>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className={"grid grid-cols-3 gap-2" + lockClass} {...lockProps}>
           {KINDS.map((kind) => {
             const b = button(kind);
             const Icon = KIND_ICONS[kind];
@@ -295,7 +305,7 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
                     (isCurrent ? "btn-primary" : "btn-secondary") +
                     (b.enabled ? "" : " pointer-events-none")
                   }
-                  disabled={!b.enabled}
+                  disabled={!b.enabled || readOnly}
                   aria-pressed={isCurrent}
                   aria-description={b.reason || undefined}
                   onClick={b.action}
@@ -313,7 +323,8 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
         {mode === "app" && (
           <button
             type="button"
-            className="self-start text-xs text-brand underline"
+            disabled={readOnly}
+            className={"self-start text-xs text-brand underline" + lockClass}
             onClick={() => void run(() => switchTransport(robotId, null))}
           >
             {t("xrpcode.connection.automaticBest", "Automatic (best available)")}
@@ -321,16 +332,22 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
         )}
       </section>
       {session && (
-        <WirelessModeCard
-          robotId={robotId}
-          session={session}
-          transportKind={current}
-          running={robot?.running === true}
-          onSetupWifi={() => setWifiOpen(true)}
-          onConfig={setWireless}
-        />
+        <div className={lockClass.trim()} {...lockProps}>
+          <WirelessModeCard
+            robotId={robotId}
+            session={session}
+            transportKind={current}
+            running={robot?.running === true}
+            onSetupWifi={() => setWifiOpen(true)}
+            onConfig={setWireless}
+          />
+        </div>
       )}
-      {session && <RobotSetupCard session={session} robotId={robotId} />}
+      {session && (
+        <div className={lockClass.trim()} {...lockProps}>
+          <RobotSetupCard session={session} robotId={robotId} />
+        </div>
+      )}
       {error && (
         <p role="alert" className="banner banner-danger">
           {error}

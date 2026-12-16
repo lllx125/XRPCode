@@ -1,6 +1,7 @@
 // Keyboard and physical-gamepad driving on every robot subpage (XRPWeb parity), plus the
 // sender that talks XPP to the robot. One InputState/ControlSender per session.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLease } from "@/connection/react";
 import { openUpdatePrompt } from "@/robot-setup/UpdatePrompt";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { attachGamepads, type GamepadHandle, type GamepadMap } from "./gamepad-api";
@@ -61,12 +62,24 @@ export function ControlBridge({ robot, children }: { robot: CurrentRobot; childr
   // `session` is the intended key here although the factory does not read it.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const state = useMemo(() => new InputState(), [session]);
+  // #131: without the robot's controller lease no driving input is captured at all.
+  const { readOnly } = useLease(robotId);
 
-  // Sender and physical gamepads live as long as the session.
+  // Physical gamepads: attached while this session is the controller (#131).
   useEffect(() => {
+    if (readOnly) return;
     const pads = attachGamepads(state, setGamepadName);
     pads.setMap(mapRef.current);
     gamepadRef.current = pads;
+    return () => {
+      pads.detach();
+      gamepadRef.current = null;
+      setGamepadName(null);
+    };
+  }, [state, readOnly]);
+
+  // The sender lives as long as the session.
+  useEffect(() => {
     let sender: ControlSender | null = null;
     const offs: Array<() => void> = [];
     if (session) {
@@ -89,8 +102,6 @@ export function ControlBridge({ robot, children }: { robot: CurrentRobot; childr
     return () => {
       offs.forEach((f) => f());
       sender?.dispose();
-      pads.detach();
-      gamepadRef.current = null;
       senderRef.current = null;
       setListening(false);
       setDefinedNames(new Set());
@@ -98,7 +109,8 @@ export function ControlBridge({ robot, children }: { robot: CurrentRobot; childr
   }, [session, state, robotId]);
 
   // Keyboard: re-attached when the layout's key overrides change.
-  useEffect(() => attachKeyboard(state, buildKeyMap(layoutKeys)), [state, layoutKeys]);
+  // Detached while read-only (#131).
+  useEffect(() => (readOnly ? undefined : attachKeyboard(state, buildKeyMap(layoutKeys))), [state, layoutKeys, readOnly]);
 
   const setLayoutGamepad = useCallback((map: GamepadMap) => {
     mapRef.current = map;

@@ -291,6 +291,18 @@ export class AppClient {
     });
   }
 
+  /** Takes the controller lease from another device (#131); any transport. */
+  async takeOver(robotId: string): Promise<ControlInfo> {
+    const control = await appRequest<ControlInfo>(`${BASE}/${encodeURIComponent(robotId)}/take-over`, {
+      method: "POST",
+      timeoutMs: 60_000,
+    });
+    // Keep the cache current until the next `robots` event arrives.
+    const s = this.latest.get(robotId);
+    if (s) this.latest.set(robotId, { ...s, control });
+    return control;
+  }
+
   /** One wrapper per robot id, so every caller shares listeners and the console socket. */
   session(robotId: string): AppRobotSession {
     let s = this.sessions.get(robotId);
@@ -317,13 +329,25 @@ function fromHex(hex: string): Uint8Array {
 
 /** `RobotSession` backed by the app's HTTP API; each method maps to one route of `api.ts`. */
 export class AppRobotSession implements RobotSession {
-  // TODO(#131): placeholder lease support until the website session implements it.
-  readonly control: ControlInfo = { state: "controller", holder: null, reason: null };
-  onControl(_cb: (c: ControlInfo) => void): () => void {
-    return () => undefined; // TODO(#131)
+  /** The app claims the lease by itself; this follows the robot's summary (`pending` until one arrives). */
+  get control(): ControlInfo {
+    return this.client.summaryOf(this.robotId)?.control ?? { state: "pending", holder: null, reason: null };
   }
-  claimControl(_takeover?: boolean): Promise<ControlInfo> {
-    return Promise.resolve(this.control); // TODO(#131)
+  /** Fires whenever the summary's `control` changes (events from the app). */
+  onControl(cb: (c: ControlInfo) => void): () => void {
+    let last = JSON.stringify(this.control);
+    return this.client.subscribe((ev) => {
+      if (ev.type === "closed") return;
+      const now = this.control;
+      const key = JSON.stringify(now);
+      if (key === last) return;
+      last = key;
+      cb(now);
+    });
+  }
+  /** `takeover` calls the app's take-over route; otherwise returns the current state. */
+  claimControl(takeover?: boolean): Promise<ControlInfo> {
+    return takeover ? this.client.takeOver(this.robotId) : Promise.resolve(this.control);
   }
   private readonly base: string;
   private infoCache: Promise<RobotInfo> | null = null;

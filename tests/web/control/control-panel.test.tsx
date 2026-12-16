@@ -3,10 +3,16 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RobotError, utf8Encode } from "@xrpcode/core";
 
+let leaseReadOnly = false;
+vi.mock("@/connection/react", async (orig) => ({
+  ...(await orig<object>()),
+  useLease: () => ({ control: null, readOnly: leaseReadOnly, takeOver: async () => undefined }),
+}));
 vi.mock("@/robot-setup/UpdatePrompt", () => ({ openUpdatePrompt: vi.fn() }));
 vi.mock("@/robot-setup/updates", () => ({ isVersionNewer: () => false }));
 
-import { ControlBridge } from "../../../web/src/control/ControlBridge";
+import { InputState } from "../../../web/src/control/input-state";
+import { ControlBridge, useControl } from "../../../web/src/control/ControlBridge";
 import { ControlPanel } from "../../../web/src/control/ControlPanel";
 
 function session(over: Record<string, unknown> = {}): any {
@@ -39,7 +45,10 @@ function renderPanel(s: any) {
   );
 }
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  leaseReadOnly = false;
+});
 
 describe("ControlPanel", () => {
   it("shows the default gamepad when the robot has no panels (and no program picker)", async () => {
@@ -247,5 +256,43 @@ describe("ControlPanel full screen", () => {
       (globalThis as any).ResizeObserver = RO;
       HTMLElement.prototype.getBoundingClientRect = rect;
     }
+  });
+});
+
+describe("read only (#131)", () => {
+  it("greys and disables the widgets, writes nothing to the InputState, and disables Add custom panel / Edit layout", async () => {
+    leaseReadOnly = true;
+    const s = session();
+    renderPanel(s);
+    const lb = await screen.findByText("LB");
+    expect(screen.getByTestId("panel-canvas").className).toContain("opacity-50");
+    expect(lb.closest("button")).toBeDisabled();
+    fireEvent.pointerDown(lb.closest("button")!, { pointerId: 1 });
+    expect(s.sendXpp).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("Layout"));
+    expect(screen.getByRole("menuitem", { name: "Add custom panel" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Edit layout" })).toBeDisabled();
+  });
+
+  it("ControlBridge feeds the keyboard to the InputState as controller, and not while read-only", async () => {
+    const pressed = async (readOnly: boolean) => {
+      leaseReadOnly = readOnly;
+      const robot = robotOf(session());
+      let probe: InputState | null = null;
+      const Probe = () => ((probe = useControl().state), null);
+      const view = render(
+        <MemoryRouter>
+          <ControlBridge robot={robot}>
+            <Probe />
+          </ControlBridge>
+        </MemoryRouter>,
+      );
+      fireEvent.keyDown(window, { key: "w", code: "KeyW" });
+      const any = probe!.values().some((v) => v !== 0);
+      view.unmount();
+      return any;
+    };
+    expect(await pressed(false)).toBe(true);
+    expect(await pressed(true)).toBe(false);
   });
 });

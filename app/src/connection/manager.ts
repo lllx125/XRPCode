@@ -169,6 +169,8 @@ interface SessionHost {
   infoUpdated(robotId: string, info: RobotInfo): void;
   /** A program started or ended (summaries include `running`). */
   runningChanged(robotId: string): void;
+  /** The lease state of the robot's session changed (#131). */
+  controlChanged(robotId: string): void;
   disconnect(robotId: string): Promise<void>;
 }
 
@@ -186,13 +188,20 @@ interface ActiveRun {
  * without the callers noticing.
  */
 export class ManagedSession implements RobotSession {
-  // TODO(#131): placeholder lease support until the app manager implements it.
-  readonly control: ControlInfo = { state: "controller", holder: null, reason: null };
-  onControl(_cb: (c: ControlInfo) => void): () => void {
-    return () => undefined; // TODO(#131)
+  /** The current link's controller lease state; `pending` while no link is attached (#131). */
+  get control(): ControlInfo {
+    return this.inner?.control ?? { state: "pending", holder: null, reason: null };
   }
-  claimControl(_takeover?: boolean): Promise<ControlInfo> {
-    return Promise.resolve(this.control); // TODO(#131)
+
+  /** Fires on every change of `control`, including when a new link is attached. */
+  onControl(cb: (c: ControlInfo) => void): () => void {
+    return this.controlListeners.add(cb);
+  }
+
+  /** Claims the lease on the current link (`takeover` interrupts a running program, takes it from another device). */
+  async claimControl(takeover = false): Promise<ControlInfo> {
+    await this.waitSwitch();
+    return this.current().claimControl(takeover);
   }
 
   readonly robotId: string;
@@ -208,6 +217,7 @@ export class ManagedSession implements RobotSession {
   private readonly xppListeners = new Emitter<XppMessage>();
   private readonly xppActiveListeners = new Emitter<boolean>();
   private readonly closeListeners = new Emitter<CloseReason>();
+  private readonly controlListeners = new Emitter<ControlInfo>();
 
   /** Pending switch: new calls wait for it. */
   private switching: Deferred<void> | null = null;
@@ -302,10 +312,16 @@ export class ManagedSession implements RobotSession {
       }),
       session.onXpp((m) => this.xppListeners.emit(m)),
       session.onXppActive((a) => this.xppActiveListeners.emit(a)),
+      session.onControl((c) => {
+        this.controlListeners.emit(c);
+        this.host.controlChanged(this.robotId);
+      }),
     ];
     this.detachInner = () => offs.forEach((off) => off());
     // After the listeners, so the Control Panel hears the window open again on the new link.
     if (xppWasActive && this.adoptDetector) session.adoptXpp(true);
+    // The new link has its own lease state (starts `pending`).
+    this.controlListeners.emit(session.control);
   }
 
   /** Drops the inner session (it is closed by the manager). */
@@ -611,7 +627,7 @@ export class ConnectionManager implements SessionHost {
         best: null,
         connection: null,
         running: null,
-        control: null, // TODO(#131)
+        control: null, // set from the open link below
         lastSeen: k?.lastSeen ?? null,
         lastTransport: k?.lastTransport ?? null,
       };
@@ -628,7 +644,7 @@ export class ConnectionManager implements SessionHost {
       shortId,
       name: null,
       model: null,
-      control: null, // TODO(#131)
+      control: null,
       transports: {},
       best: null,
       connection: null,
@@ -693,6 +709,7 @@ export class ConnectionManager implements SessionHost {
       if (e.link) {
         s.transports[e.link.kind] = { available: true, detail: e.link.detail };
         s.running = e.managed.running;
+        s.control = e.managed.control;
       }
     }
 
@@ -744,7 +761,14 @@ export class ConnectionManager implements SessionHost {
       const id = summary.id;
       return this.withLock(id, async () => {
         const entry = this.entry(id);
-        if (entry.link?.kind === kind) return entry.managed;
+        if (entry.link?.kind === kind) {
+          // Already connected read-only: Take over claims the lease on the open link (#131).
+          if (opts.takeover && entry.managed.control.state === "read_only") {
+            await entry.managed.claimControl(true);
+            this.emitRobots();
+          }
+          return entry.managed;
+        }
         await this.replaceLink(entry, kind, { takeover: opts.takeover });
         return entry.managed;
       });
@@ -784,6 +808,24 @@ export class ConnectionManager implements SessionHost {
       entry.link = null;
       await link.session.close().catch(() => undefined);
       this.ended(entry, { code: "user", message: "Disconnected" });
+    });
+  }
+
+  /**
+   * Takes the controller lease of a connected robot (#131), over any transport.
+   * A Wi-Fi link reconnects with `takeover: true` (the robot then closes the other socket).
+   */
+  async takeOver(robotId: string): Promise<ControlInfo> {
+    return this.withLock(robotId, async () => {
+      const entry = this.entries.get(robotId);
+      if (!entry?.link) throw new HttpError(404, "not_connected", "The robot is not connected");
+      if (entry.link.kind === "wifi") {
+        await this.replaceLink(entry, "wifi", { takeover: true });
+      } else {
+        await entry.managed.claimControl(true);
+      }
+      this.emitRobots();
+      return entry.managed.control;
     });
   }
 
@@ -901,10 +943,21 @@ export class ConnectionManager implements SessionHost {
       if (ble) this.discovery.pauseBle(false);
     }
 
-    const session = new ReplRobotSession(transport, { expectedId: opts.expectedId });
+    const session = new ReplRobotSession(transport, { expectedId: opts.expectedId, clientId: this.clientId });
     let info: RobotInfo | null = null;
     try {
-      if (target.kind !== "wifi" && !opts.skipInfo) info = await session.info();
+      if (target.kind !== "wifi" && !opts.skipInfo) {
+        // Claim the controller lease before talking to the robot (#131). Skipped for an adopted
+        // program (`skipInfo`): this app already holds the lease and the program is running.
+        const control = await session.claimControl(opts.takeover === true);
+        const knownId = opts.expectedId ?? (target.kind === "usb" ? target.robotId : null);
+        if (control.state === "read_only" && control.reason === "running") {
+          // Cannot ask a running robot who it is: only a robot we already know may stay read-only.
+          if (!knownId) throw new RobotBusyError("A program is running on the robot");
+        } else {
+          info = await session.info();
+        }
+      }
     } catch (e) {
       await session.close().catch(() => undefined);
       throw e;
@@ -1020,6 +1073,11 @@ export class ConnectionManager implements SessionHost {
       .upsert({ ...prev, name: info.name, model: info.model, lastIp })
       .then(() => this.emitRobots())
       .catch(() => undefined);
+  }
+
+  /** SessionHost: the lease state of a session changed (#131). */
+  controlChanged(_robotId: string): void {
+    this.emitRobots();
   }
 
   /** SessionHost: a program started or ended. */

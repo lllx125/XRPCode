@@ -1,6 +1,6 @@
 // BrowserConnectionManager with FakeRobot transports injected through `deps.createTransport`.
 import type { RobotSummary } from "@xrpcode/core";
-import { RobotMismatchError } from "@xrpcode/core";
+import { RobotBusyError, RobotMismatchError } from "@xrpcode/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserConnectionManager, getBrowserClientId } from "@/connection/manager";
 import type { Environment } from "@/connection/environment";
@@ -46,6 +46,7 @@ const summaryOf = (over: Partial<RobotSummary> = {}): RobotSummary => ({
   best: "usb",
   connection: null,
   running: null,
+  control: null,
   lastSeen: null,
   ...over,
 });
@@ -390,6 +391,83 @@ describe("refreshInfo after a rename", () => {
     expect((await mgr.list())[0].name).toBe("bob");
     expect(events).toContain("changed");
     await mgr.closeAll();
+  });
+});
+
+describe("Controller lease (#131)", () => {
+  it("claims before info(); a granted claim is controller and the summary mirrors it", async () => {
+    const fake = new FakeRobot({ kind: "usb" });
+    const mgr = new BrowserConnectionManager(env(), memoryStorage(), { createTransport: opened(fake) });
+    const session = await mgr.connect(summaryOf(), "usb");
+    expect(session.control.state).toBe("controller");
+    expect(fake.lease?.transport).toBe("usb");
+    expect((await mgr.list())[0].control).toEqual({ state: "controller", holder: null, reason: null });
+    await mgr.closeAll();
+  });
+
+  it("a busy claim connects read-only; takeOver makes it controller and updates the summary", async () => {
+    const fake = new FakeRobot({ kind: "usb" });
+    fake.lease = { clientId: "someone-else", transport: "wifi" };
+    const mgr = new BrowserConnectionManager(env(), memoryStorage(), { createTransport: opened(fake) });
+    const events: string[] = [];
+    mgr.subscribe((e) => events.push(e.type));
+    const session = await mgr.connect(summaryOf(), "usb");
+    expect(session.control).toEqual({ state: "read_only", holder: "wifi", reason: "busy" });
+    expect((await mgr.list())[0].control?.state).toBe("read_only");
+
+    const control = await mgr.takeOver((await mgr.list())[0].id!);
+    expect(control.state).toBe("controller");
+    expect((await mgr.list())[0].control?.state).toBe("controller");
+    expect(events).toContain("changed");
+    await mgr.closeAll();
+  });
+
+  it("connect(summary, {takeover: true}) on a read-only link claims instead of reopening", async () => {
+    const fake = new FakeRobot({ kind: "usb" });
+    fake.lease = { clientId: "someone-else", transport: "bluetooth" };
+    const createTransport = vi.fn(opened(fake));
+    const mgr = new BrowserConnectionManager(env(), memoryStorage(), { createTransport });
+    const first = await mgr.connect(summaryOf(), "usb");
+    const summary = (await mgr.list())[0];
+    const again = await mgr.connect(summary, "usb", { takeover: true });
+    expect(again).toBe(first);
+    expect(createTransport).toHaveBeenCalledTimes(1);
+    expect(first.control.state).toBe("controller");
+    await mgr.closeAll();
+  });
+
+  /** A fake robot whose program was started by another manager (same storage = same client id). */
+  async function runningRobot() {
+    const fake = new FakeRobot({ kind: "usb" });
+    const storage = memoryStorage();
+    const owner = new BrowserConnectionManager(env(), storage, { createTransport: opened(fake) });
+    const ownerSession = await owner.connect(summaryOf(), "usb");
+    fake.setProgram("/loop.py", FakeRobot.programLoop({ intervalMs: 10 }));
+    let out = "";
+    const run = ownerSession.run("/loop.py", (d) => (out += Buffer.from(d).toString()));
+    await vi.waitFor(() => expect(out).toContain("tick 1"));
+    return { fake, storage, id: (await owner.list())[0].id!, ownerSession, run };
+  }
+
+  it("a running program on an unknown robot throws RobotBusyError", async () => {
+    const { fake } = await runningRobot();
+    const unknown = new BrowserConnectionManager(env(), memoryStorage(), { createTransport: async () => fake.transport });
+    await expect(unknown.connect(summaryOf(), "usb")).rejects.toBeInstanceOf(RobotBusyError);
+  });
+
+  it("a running program on a known robot stays connected read-only, without info()", async () => {
+    const { fake, storage, id, ownerSession, run } = await runningRobot();
+    const known = new BrowserConnectionManager(env(), storage, { createTransport: async () => fake.transport });
+    const kept = await known.connect(summaryOf({ id }), "usb");
+    expect(kept.control).toEqual({ state: "read_only", holder: null, reason: "running" });
+    expect((await known.list())[0].id).toBe(id);
+    await ownerSession.stop();
+    await run;
+  });
+
+  it("an unknown transport kind of takeOver on an unconnected robot rejects", async () => {
+    const mgr = new BrowserConnectionManager(env(), memoryStorage());
+    await expect(mgr.takeOver("nope")).rejects.toMatchObject({ code: "not_found" });
   });
 });
 
