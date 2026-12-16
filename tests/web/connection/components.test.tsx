@@ -472,6 +472,69 @@ describe("ConnectionTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     await waitFor(() => expect(conn.disconnect).toHaveBeenCalledWith("bd545c596a4d500a"));
   });
+
+  describe("#120/#139: Connected over card", () => {
+    const sess = () => ({ info: vi.fn(async () => ({ name: "alice", wifi: { ip: null } })), refreshInfo: vi.fn() });
+    const wifiCfgRead = { version: 1, name: null, wifi: { ssid: "Lab", password: "" }, bluetooth_when_wifi: false };
+
+    it("Disconnect sits in the header row; the current transport is pressed; 'Not connected' otherwise", () => {
+      const r = robot({ connection: { transport: "usb", pinned: false, state: "connected" } });
+      conn = base({ robots: [r], sessionFor: () => sess() });
+      inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
+      const disconnect = screen.getByRole("button", { name: "Disconnect" });
+      const heading = screen.getByRole("heading", { name: "Connected over" });
+      expect(heading.parentElement!.contains(disconnect)).toBe(true);
+      expect(screen.getByRole("button", { name: "USB" }).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByRole("button", { name: "Bluetooth" }).getAttribute("aria-pressed")).toBe("false");
+      cleanup();
+      conn = base({ robots: [robot()] });
+      inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
+      expect(screen.getByText("Not connected")).toBeTruthy();
+    });
+
+    it("greys out Bluetooth when the robot is on Wi-Fi, and Wi-Fi when it is not set up", async () => {
+      const r = robot({ connection: { transport: "usb", pinned: false, state: "connected" } });
+      // One stable session object: a new one per render would re-trigger the config read.
+      const stable = sess();
+      conn = base({ robots: [r], sessionFor: () => stable });
+      vi.mocked(readConfig).mockResolvedValueOnce(wifiCfgRead as never);
+      inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Bluetooth" }).parentElement!.title).toBe("Bluetooth is off while the robot is on Wi-Fi"));
+      expect((screen.getByRole("button", { name: "Bluetooth" }) as HTMLButtonElement).disabled).toBe(true);
+      cleanup();
+      // Default mocked config: no network, Bluetooth mode.
+      const stable2 = sess();
+      conn = base({ robots: [r], sessionFor: () => stable2 });
+      inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Open robot page" }).parentElement!.title).toBe("Wi-Fi is not set up"));
+    });
+
+    it("app mode: USB is enabled without a cable; a rejected switch opens the modal and Try again repeats it", async () => {
+      const switchTransport = vi.fn().mockRejectedValue(new Error("No cable"));
+      conn = base({ mode: "app", robots: [robot()], switchTransport });
+      inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
+      const usb = screen.getByRole("button", { name: "USB" }) as HTMLButtonElement;
+      expect(usb.disabled).toBe(false);
+      fireEvent.click(usb);
+      const dialog = await screen.findByRole("dialog", { name: "Couldn't connect over USB" });
+      expect(within(dialog).getByText("No cable")).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(switchTransport).toHaveBeenCalledTimes(2));
+      fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("browser mode: a rejected searchUsb opens the modal, a cancelled chooser does not", async () => {
+      const searchUsb = vi.fn().mockRejectedValueOnce(Object.assign(new Error("cancelled"), { code: "cancelled" })).mockRejectedValueOnce(new Error("Port busy"));
+      conn = base({ robots: [robot()], browser: { ...base().browser, searchUsb } });
+      inRouter(<ConnectionTab robotId="bd545c596a4d500a" />);
+      fireEvent.click(screen.getByRole("button", { name: "USB" }));
+      await waitFor(() => expect(searchUsb).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "USB" }));
+      await screen.findByRole("dialog", { name: "Couldn't connect over USB" });
+    });
+  });
 });
 
 // -- WifiSetupDialog ----------------------------------------------------------
@@ -570,7 +633,7 @@ describe("WirelessModeCard", () => {
     wifi: { ssid: "Lab", password: "", ...(enabled === undefined ? {} : { enabled }) },
     bluetooth_when_wifi: false,
   });
-  const card = (o: { link?: "usb" | "wifi" | "bluetooth" | null; running?: boolean; onSetupWifi?: () => void } = {}) =>
+  const card = (o: { link?: "usb" | "wifi" | "bluetooth" | null; running?: boolean; onSetupWifi?: () => void; onConfig?: (s: unknown) => void } = {}) =>
     render(
       <WirelessModeCard
         robotId="r1"
@@ -578,6 +641,7 @@ describe("WirelessModeCard", () => {
         transportKind={o.link ?? "usb"}
         running={o.running ?? false}
         onSetupWifi={o.onSetupWifi ?? (() => undefined)}
+        onConfig={o.onConfig}
       />,
     );
   const radio = (name: string) => screen.getByRole("radio", { name }) as HTMLButtonElement;
@@ -628,14 +692,70 @@ describe("WirelessModeCard", () => {
     expect(setWifiEnabled).toHaveBeenCalledWith(session, true);
   });
 
-  it("Wi-Fi without a saved network calls onSetupWifi", async () => {
+  it("Wi-Fi without a saved network reads 'Wi-Fi (not set up)' and clicking it calls onSetupWifi (#120)", async () => {
     const onSetupWifi = vi.fn();
     card({ onSetupWifi });
     await screen.findByText("Bluetooth: on");
+    fireEvent.click(radio("Wi-Fi (not set up)"));
+    expect(onSetupWifi).toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(setWifiEnabled).not.toHaveBeenCalled();
+  });
+
+  it("reports the read WirelessState through onConfig (#120)", async () => {
+    const onConfig = vi.fn();
+    vi.mocked(readConfig).mockResolvedValueOnce(wifiCfg() as never);
+    card({ onConfig });
+    await waitFor(() => expect(onConfig).toHaveBeenCalledWith({ mode: "wifi", bluetoothWhenWifi: false, wifiSaved: true }));
+  });
+
+  it("onConfig(null) while a program runs (#120)", () => {
+    const onConfig = vi.fn();
+    card({ running: true, onConfig });
+    expect(onConfig).toHaveBeenCalledWith(null);
+  });
+
+  it("Wi-Fi over USB reconnects over USB with a 45 s timeout and re-reads the config (#119)", async () => {
+    vi.mocked(readConfig).mockResolvedValueOnce(wifiCfg(false) as never);
+    const reconnect = vi.fn(async () => ({}));
+    conn = base({ reconnect });
+    vi.mocked(restart).mockImplementationOnce((async (_s: unknown, after: () => Promise<void>) => after()) as never);
+    card({ link: "usb" });
+    await screen.findByText(/Wi-Fi off \(saved network: Lab\)/);
+    const reads = vi.mocked(readConfig).mock.calls.length;
     fireEvent.click(radio("Wi-Fi"));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await waitFor(() => expect(onSetupWifi).toHaveBeenCalled());
-    expect(setWifiEnabled).not.toHaveBeenCalled();
+    await waitFor(() => expect(reconnect).toHaveBeenCalledWith("r1", 45000, { transport: "usb" }));
+    await waitFor(() => expect(vi.mocked(readConfig).mock.calls.length).toBe(reads + 1));
+  });
+
+  it("Wi-Fi over Bluetooth drops the link and does not reconnect (#119)", async () => {
+    vi.mocked(readConfig).mockResolvedValueOnce(wifiCfg(false) as never);
+    const reconnect = vi.fn();
+    conn = base({ reconnect });
+    vi.mocked(restart).mockImplementationOnce((async (_s: unknown, after: () => Promise<void>) => after()) as never);
+    card({ link: "bluetooth" });
+    await screen.findByText(/Wi-Fi off/);
+    fireEvent.click(radio("Wi-Fi"));
+    expect(screen.getByText(/Bluetooth connection will drop/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(restart).toHaveBeenCalled());
+    expect(reconnect).not.toHaveBeenCalled();
+  });
+
+  it("a failed reconnect shows 'did not come back over USB' and Reconnect retries (#119)", async () => {
+    vi.mocked(readConfig).mockResolvedValueOnce(wifiCfg(false) as never);
+    const reconnect = vi.fn().mockRejectedValueOnce(new Error("timeout")).mockResolvedValueOnce({});
+    conn = base({ reconnect });
+    vi.mocked(restart).mockImplementationOnce((async (_s: unknown, after: () => Promise<void>) => after()) as never);
+    card({ link: "usb" });
+    await screen.findByText(/Wi-Fi off/);
+    fireEvent.click(radio("Wi-Fi"));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("The robot did not come back over USB. Check it is plugged in and on, then click Reconnect.");
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+    await waitFor(() => expect(reconnect).toHaveBeenLastCalledWith("r1", 45000, { transport: "usb" }));
+    await waitFor(() => expect(screen.queryByText(/did not come back/)).toBeNull());
   });
 
   it("while a program runs the control is disabled and the config is not read", () => {

@@ -667,11 +667,14 @@ export class BrowserConnectionManager {
   /**
    * Re-opens the last transport of a robot that reset on purpose, every second
    * until it works. Throws `RobotTimeoutError` after `timeoutMs`.
+   * `transport` (#119) overrides the kind of the last link, e.g. to stay on USB while
+   * the robot also comes back over Wi-Fi.
    */
-  async reconnect(robotId: string, timeoutMs = 20_000): Promise<RobotSession> {
+  async reconnect(robotId: string, timeoutMs = 20_000, transport?: TransportKind): Promise<RobotSession> {
     const deadline = Date.now() + timeoutMs;
     const last = this.links.get(robotId);
-    const kind: TransportKind | undefined = last?.kind ?? this.known().find((k) => k.id === robotId)?.lastTransport;
+    const kind: TransportKind | undefined =
+      transport ?? last?.kind ?? this.known().find((k) => k.id === robotId)?.lastTransport;
     if (!kind) throw new RobotError("not_found", "Unknown robot");
     // The old link is gone or about to be; close it quietly so the port is free.
     if (last) await last.session.close().catch(() => undefined);

@@ -3,15 +3,19 @@
  * Wi-Fi setup and the Robot setup card (see `specs/connection.md` -> "ConnectionTab.tsx").
  */
 import { isValidName, type TransportKind } from "@xrpcode/core";
-import { Bluetooth, Pencil, Usb, Wifi, type LucideIcon } from "lucide-react";
+import { Bluetooth, Pencil, Unplug, Usb, Wifi, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useConnection } from "@/connection/react";
 import { RobotSetupCard } from "@/robot-setup/RobotSetupCard";
+import { Modal } from "@/site/Modal";
 import { useTranslation } from "@/site/i18n";
 import { setName } from "@/xrp-local/robot-config";
 import { WifiSetupDialog } from "./WifiSetupDialog";
-import { WirelessModeCard } from "./WirelessModeCard";
+import { WirelessModeCard, type WirelessState } from "./WirelessModeCard";
+
+/** Display name of each transport. */
+const KIND_NAMES: Record<TransportKind, string> = { usb: "USB", wifi: "Wi-Fi", bluetooth: "Bluetooth" };
 
 const KINDS: TransportKind[] = ["usb", "wifi", "bluetooth"];
 
@@ -43,7 +47,15 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
   const [ip, setIp] = useState<string | null>(null);
+  /** The robot's wireless mode as reported by `<WirelessModeCard>`; null while unknown (#120). */
+  const [wireless, setWireless] = useState<WirelessState | null>(null);
+  /** A failed transport switch, shown in a modal with Try again / Close (#120). */
+  const [switchError, setSwitchError] = useState<{ kind: TransportKind; message: string; retry: () => void } | null>(null);
 
+  // The wireless card only exists with a session; without one the wireless state is unknown.
+  useEffect(() => {
+    if (!session) setWireless(null);
+  }, [session]);
   useEffect(() => {
     setNewName(robot?.name ?? "");
   }, [robot?.name]);
@@ -84,11 +96,30 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
     }
   };
 
+  /**
+   * Runs a transport switch. A failure opens the error modal (Try again repeats `fn`);
+   * the user cancelling a chooser does nothing (#120).
+   */
+  const switchTo = async (kind: TransportKind, fn: () => Promise<unknown>) => {
+    setSwitchError(null);
+    try {
+      await fn();
+      await refresh();
+    } catch (e) {
+      const cancelled = (e as { code?: string }).code === "cancelled" || (e as { name?: string }).name === "NotFoundError";
+      if (cancelled) return;
+      setSwitchError({ kind, message: e instanceof Error ? e.message : String(e), retry: () => void switchTo(kind, fn) });
+    }
+  };
+
   /** A Wi-Fi address is known from the robot's info or from its summary (app discovery). */
   const wifiKnown = !!ip || !!robot?.transports.wifi?.detail;
 
   /** Why a method cannot be used right now (the hover tooltip of a greyed-out button). */
   const unavailableReason = (kind: TransportKind): string => {
+    // The robot's wireless mode rules come first (#120).
+    const wirelessReason = wirelessBlock(kind);
+    if (wirelessReason) return wirelessReason;
     if (kind === "wifi" && !wifiKnown)
       return t("xrpcode.connection.wifiNotSetUp", "Wi-Fi is not set up");
     if (mode === "browser" && kind !== "wifi") {
@@ -109,6 +140,20 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
   };
 
   /**
+   * Why the robot's wireless mode rules out `kind` right now, or "" (#120). The current link is
+   * never blocked: it is plainly working.
+   */
+  const wirelessBlock = (kind: TransportKind): string => {
+    if (!wireless || kind === "usb" || kind === current) return "";
+    if (kind === "bluetooth" && wireless.mode === "wifi" && !wireless.bluetoothWhenWifi)
+      return t("xrpcode.connection.btOffOnWifi", "Bluetooth is off while the robot is on Wi-Fi");
+    if (kind === "wifi" && !wireless.wifiSaved) return t("xrpcode.connection.wifiNotSetUp", "Wi-Fi is not set up");
+    if (kind === "wifi" && wireless.mode === "bluetooth")
+      return t("xrpcode.connection.wifiOffBtMode", "Wi-Fi is off (wireless mode is Bluetooth)");
+    return "";
+  };
+
+  /**
    * Label, enabled flag, reason (tooltip) and click action of one transport button.
    * Clicking a method connects or reconnects over it right away (bug #59).
    */
@@ -120,21 +165,25 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
     reason: string;
     action: () => void;
   } => {
-    const names = { usb: "USB", wifi: "Wi-Fi", bluetooth: "Bluetooth" };
+    const names = KIND_NAMES;
+    const blocked = wirelessBlock(kind) !== "";
     if (mode === "app") {
-      const available = robot?.transports[kind]?.available === true;
+      // USB is always enabled: clicking it tries the cable and reports a failure in a modal (#120).
+      const available = kind === "usb" || robot?.transports[kind]?.available === true;
+      const enabled = available && !blocked;
       return {
         label: names[kind],
-        enabled: available,
-        reason: available ? "" : unavailableReason(kind),
-        action: () => void run(() => switchTransport(robotId, kind)),
+        enabled,
+        reason: enabled ? "" : unavailableReason(kind),
+        action: () => void switchTo(kind, () => switchTransport(robotId, kind)),
       };
     }
     if (kind === "wifi") {
+      const enabled = !!ip && !blocked;
       return {
         label: t("xrpcode.connection.openRobotPage", "Open robot page"),
-        enabled: !!ip,
-        reason: ip ? "" : unavailableReason(kind),
+        enabled,
+        reason: enabled ? "" : unavailableReason(kind),
         action: () => ip && browser?.openRobotPage(ip),
       };
     }
@@ -143,10 +192,10 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
     const granted = robot?.transports[kind]?.available === true;
     return {
       label: names[kind],
-      enabled: supported,
-      reason: supported ? "" : unavailableReason(kind),
+      enabled: supported && !blocked,
+      reason: supported && !blocked ? "" : unavailableReason(kind),
       action: () =>
-        void run(() =>
+        void switchTo(kind, () =>
           robot && granted
             ? connect(robot, { transport: kind })
             : kind === "usb"
@@ -209,74 +258,99 @@ export function ConnectionTab({ robotId }: { robotId: string }) {
           )}
         </section>
       )}
-      <div className="grid gap-6 md:grid-cols-2">
-        <section className="card flex flex-col gap-4 p-5">
-          <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold">
-            {t("xrpcode.connection.currentTransport", "Connected over")}:{" "}
-            {current ?? t("xrpcode.connection.none", "not connected")}
-          </h2>
-          <div className="flex flex-wrap gap-2">
-            {KINDS.map((kind) => {
-              const b = button(kind);
-              const Icon = KIND_ICONS[kind];
-              return (
-                // The tooltip sits on a wrapper: browsers show no tooltip for a disabled button,
-                // so the button ignores the pointer and the hover lands on the span.
-                <span
-                  key={kind}
-                  title={b.reason || undefined}
-                  className="inline-flex"
+      {/* Connected over, with Wireless mode stacked below it (one column at every width, #120). */}
+      <section className="card flex flex-col gap-3 p-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-medium text-muted">{t("xrpcode.connection.currentTransport", "Connected over")}</h2>
+          {(session || current !== null) && (
+            <button type="button" className="btn btn-ghost btn-sm text-danger" onClick={() => void run(() => disconnect(robotId))}>
+              <Unplug aria-hidden className="size-4" />
+              {t("xrpcode.connection.disconnect", "Disconnect")}
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          {KINDS.map((kind) => {
+            const b = button(kind);
+            const Icon = KIND_ICONS[kind];
+            const isCurrent = current === kind;
+            return (
+              // The tooltip sits on a wrapper: browsers show no tooltip for a disabled button,
+              // so the button ignores the pointer and the hover lands on the span.
+              <span key={kind} title={b.reason || undefined} className="flex">
+                <button
+                  className={
+                    "btn w-full justify-center " +
+                    (isCurrent ? "bg-brand text-brand-fg" : "btn-secondary") +
+                    (b.enabled ? "" : " pointer-events-none")
+                  }
+                  disabled={!b.enabled}
+                  aria-pressed={isCurrent}
+                  aria-description={b.reason || undefined}
+                  onClick={b.action}
                 >
-                  <button
-                    className={
-                      "btn " +
-                      (current === kind ? "btn-primary" : "btn-secondary") +
-                      (b.enabled ? "" : " pointer-events-none")
-                    }
-                    disabled={!b.enabled}
-                    aria-description={b.reason || undefined}
-                    onClick={b.action}
-                  >
-                    <Icon aria-hidden className="size-4" />
-                    {b.label}
-                  </button>
-                </span>
-              );
-            })}
-            {mode === "app" && (
-              <button
-                className="btn btn-ghost"
-                onClick={() => void run(() => switchTransport(robotId, null))}
-              >
-                {t("xrpcode.connection.automatic", "Automatic")}
-              </button>
-            )}
-            {(session || current !== null) && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => void run(() => disconnect(robotId))}
-              >
-                {t("xrpcode.connection.disconnect", "Disconnect")}
-              </button>
-            )}
-          </div>
-        </section>
-        {session && (
-          <WirelessModeCard
-            robotId={robotId}
-            session={session}
-            transportKind={current}
-            running={robot?.running === true}
-            onSetupWifi={() => setWifiOpen(true)}
-          />
+                  <Icon aria-hidden className="size-4" />
+                  {b.label}
+                  {isCurrent && <span aria-hidden className="size-2 rounded-full bg-success" />}
+                </button>
+              </span>
+            );
+          })}
+        </div>
+        {current === null && !session && (
+          <p className="text-sm text-muted">{t("xrpcode.connection.notConnected", "Not connected")}</p>
         )}
-      </div>
+        {mode === "app" && (
+          <button
+            type="button"
+            className="self-start text-xs text-brand underline"
+            onClick={() => void run(() => switchTransport(robotId, null))}
+          >
+            {t("xrpcode.connection.automaticBest", "Automatic (best available)")}
+          </button>
+        )}
+      </section>
+      {session && (
+        <WirelessModeCard
+          robotId={robotId}
+          session={session}
+          transportKind={current}
+          running={robot?.running === true}
+          onSetupWifi={() => setWifiOpen(true)}
+          onConfig={setWireless}
+        />
+      )}
       {session && <RobotSetupCard session={session} robotId={robotId} />}
       {error && (
         <p role="alert" className="banner banner-danger">
           {error}
         </p>
+      )}
+      {switchError && (
+        <Modal
+          title={t("xrpcode.connection.switchFailedTitle", "Couldn't connect over {{kind}}", { kind: KIND_NAMES[switchError.kind] })}
+          onClose={() => setSwitchError(null)}
+        >
+          <div className="flex flex-col gap-3">
+            <p className="text-sm">{switchError.message}</p>
+            {switchError.kind === "usb" && (
+              <p className="text-sm text-muted">
+                {t(
+                  "xrpcode.connection.switchFailedUsb",
+                  "Plug the robot in with a USB cable and make sure no other program is using it, then try again.",
+                )}
+              </p>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className="btn btn-secondary" onClick={() => setSwitchError(null)}>
+                {t("xrpcode.connection.close", "Close")}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={switchError.retry}>
+                {t("xrpcode.connection.tryAgain", "Try again")}
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
       {wifiOpen && session && (
         <WifiSetupDialog session={session} onClose={() => setWifiOpen(false)} />

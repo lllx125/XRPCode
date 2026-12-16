@@ -355,6 +355,26 @@ describe("connect", () => {
   });
 });
 
+describe("reconnect (#119)", () => {
+  it("uses the given transport instead of the last link's kind", async () => {
+    // The robot is first linked over Wi-Fi; reconnect(..., "usb") must open USB.
+    const wifi = new FakeRobot({ kind: "wifi" });
+    const usb = new FakeRobot({ id: wifi.id, kind: "usb" });
+    const robots = [wifi, usb];
+    const kinds: string[] = [];
+    const mgr = new BrowserConnectionManager(env(), memoryStorage(), {
+      createTransport: (_summary, kind) => {
+        kinds.push(kind);
+        return opened(robots.shift()!)();
+      },
+    });
+    await mgr.connect(summaryOf({ id: wifi.id, transports: { wifi: { available: true, detail: "10.0.0.5" } }, best: "wifi" }), "wifi");
+    await mgr.reconnect(wifi.id, 5000, "usb");
+    expect(kinds[kinds.length - 1]).toBe("usb");
+    await mgr.closeAll();
+  });
+});
+
 describe("refreshInfo after a rename", () => {
   it("updates the listed name and fires a changed event", async () => {
     const a = new FakeRobot({ kind: "usb" });

@@ -41,7 +41,7 @@ export interface ConnectionValue {
   disconnect(robotId: string): Promise<void>;
   switchTransport(robotId: string, transport: TransportKind | null): Promise<void>;
   /** Waits for a robot that reset on purpose and connects it again. Throws `RobotTimeoutError`. */
-  reconnect(robotId: string, timeoutMs?: number): Promise<RobotSession>;
+  reconnect(robotId: string, timeoutMs?: number, opts?: { transport?: TransportKind }): Promise<RobotSession>;
   /** The session of a connected robot (`null` when not connected). */
   sessionFor(robotId: string): RobotSession | null;
   /** The browser-side manager (choosers, robot pages); `null` in app mode. */
@@ -202,16 +202,19 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   );
 
   const reconnect = useCallback(
-    async (robotId: string, timeoutMs = 20_000): Promise<RobotSession> => {
-      if (modeRef.current !== "app") return manager.reconnect(robotId, timeoutMs);
+    async (robotId: string, timeoutMs = 20_000, opts: { transport?: TransportKind } = {}): Promise<RobotSession> => {
+      if (modeRef.current !== "app") return manager.reconnect(robotId, timeoutMs, opts.transport);
       const deadline = Date.now() + timeoutMs;
       for (;;) {
         const list = await client.robots().catch(() => [] as RobotSummary[]);
         const summary = list.find((r) => r.id === robotId);
-        // Back when some transport sees it again and the old link is gone.
-        if (summary?.best && summary.connection === null) {
+        // Back when the wanted transport (any transport if none is pinned, #119) sees it
+        // again and the old link is gone. A pinned transport never falls back to another one.
+        const wanted = opts.transport;
+        const back = wanted ? summary?.transports[wanted]?.available === true : !!summary?.best;
+        if (summary && back && summary.connection === null) {
           try {
-            return await connect(summary);
+            return await connect(summary, wanted ? { transport: wanted } : {});
           } catch {
             /* still booting: retry */
           }
