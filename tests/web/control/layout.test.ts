@@ -74,6 +74,15 @@ describe("DEFAULT_LAYOUT", () => {
   it("reaches all 18 inputs", () => {
     expect([...layoutInputs(DEFAULT_LAYOUT)].sort()).toEqual([...INPUTS].sort());
   });
+
+  it("has no overlaps and uses the #134 sizes", () => {
+    const r = parseLayout(JSON.stringify(DEFAULT_LAYOUT)) as any;
+    expect(r.warnings).toEqual([]);
+    for (const w of DEFAULT_LAYOUT.widgets) {
+      if (w.type === "joystick") expect(w.w).toBe(3);
+      if (w.type === "dpad" || w.type === "abxy") expect([w.w, w.h]).toEqual([3, 3]);
+    }
+  });
 });
 
 // Named inputs, slider range, button icon and the gamepad map (issue #97).
