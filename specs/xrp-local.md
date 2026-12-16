@@ -9,7 +9,7 @@ The module provides:
 - **Run state**: tells the service whether user code is running, so the Wi-Fi interrupt message stops it.
 - **Installer and config helpers** (`web/src/xrp-local/`): `installServiceFiles`, `readConfig` / `writeConfig` / `setName`, `scanWifi` / `setupWifi`. All run over any `RobotSession` (USB, Bluetooth or Wi-Fi, browser or app-backed), so there is one implementation and no installer in the app (decision 2026-11-20, issue #26).
 
-Out of scope: the client side of the protocol (Connection), the UI bundle served to phones (issue #5), the Control Panel layout file format (Control Panel), the Digital Twin file format (Digital Twin; its only robot file is `/lib/xrpcode/twin.json`).
+Out of scope: the client side of the protocol (Connection), the UI bundle served to phones (issue #5), the Control Panel layout file format (Control Panel), the Digital Twin file formats (Digital Twin; its robot files are `/lib/xrpcode/twin.json` and `/lib/xrpcode/model.glb`).
 
 Background measurements this design relies on are in `docs/xrpcode-official-issues/wifi-and-firmware.md` (W1–W4, O1) and `bluetooth.md` (B1–B6).
 
@@ -245,7 +245,8 @@ Defined here; written only by `robot-config.ts`, read by `config.py` at boot. Th
 | `/lib/xrpcode/config.json` | XRP local (`robot-config.ts` writes, `config.py` reads) | kept on update |
 | `/lib/xrpcode/user_boot.py` | user's former `/boot.py` | kept on update |
 | `/lib/xrpcode/boot_error.txt`, `last_wifi_error.txt` | XRP local | diagnostics |
-| `/lib/xrpcode/twin.json` | Digital Twin | small (≤ 8 KB) wiring notes only; models and thumbnails are not stored on the robot; kept on update |
+| `/lib/xrpcode/twin.json` | Digital Twin | small (≤ 8 KB) wiring notes and the model reference; thumbnails are not stored on the robot; kept on update |
+| `/lib/xrpcode/model.glb` | Digital Twin | the robot's custom 3D model (≤ 1 MiB, shrunk at import to fit free flash, #141); kept on update and on uninstall |
 | `/control_panel.json` (legacy), `/panels/*.json` | user / Control Panel | kept on update |
 
 The official library update (and ours, Robot setup's `installLibrary`) deletes and rewrites only `/lib/XRPLib`, `/lib/ble`, `/lib/phew` (and `/lib/AgXRPLib`) and writes the official `/main.py` project files, so everything here survives it. A UF2 reflash that wipes the filesystem removes it (not tested).
@@ -264,7 +265,7 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
   3. Write every file of `SERVICE_FILES` except `/boot.py` and `VERSION` with `writeFile` (atomic per file, see Connection).
   4. Write `/boot.py`, then `/lib/xrpcode/VERSION` last, so an interrupted install is detected as outdated (`info().svc` stays old or `null`) and redone.
   - Progress counts bytes. Over Bluetooth the ~25 KB of files take about a minute; the caller shows progress.
-- `uninstallServiceFiles(session)`: removes `/boot.py` if it contains `xrpcode-boot`, renames `user_boot.py` back to `/boot.py`, removes `/lib/xrpcode/*.py` and `VERSION`. Keeps `config.json`, `twin.json`.
+- `uninstallServiceFiles(session)`: removes `/boot.py` if it contains `xrpcode-boot`, renames `user_boot.py` back to `/boot.py`, removes `/lib/xrpcode/*.py` and `VERSION`. Keeps `config.json`, `twin.json`, `model.glb`.
 
 ### web/src/xrp-local/robot-config.ts
 
