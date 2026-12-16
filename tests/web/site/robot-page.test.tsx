@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useSyncExternalStore } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -121,9 +121,91 @@ describe("robot-page bundle", () => {
     expect(connect).toHaveBeenCalledWith(offline);
 
     await act(async () => {
-      current = { robots: [robot], robot, session: {} as any, state: "connected" };
+      current = { robots: [robot], robot, session: { onClose: () => () => undefined } as any, state: "connected" };
       listeners.forEach((l) => l());
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  /** Drives `useRobot` through a mutable store so tests can flip state/session mid-test. */
+  function driveRobot(connect: ReturnType<typeof vi.fn>) {
+    const live = { robots: [robot], robot, session: null as any, state: "connected" };
+    const store = { current: live as any };
+    const listeners = new Set<() => void>();
+    useConnection.mockReturnValue({ mode: "robotPage", robots: [robot], connect } as any);
+    useRobot.mockImplementation(() =>
+      useSyncExternalStore((cb) => (listeners.add(cb), () => listeners.delete(cb)), () => store.current),
+    );
+    return {
+      /** Replaces the robot view; `session: null` + `disconnected` models a closed session. */
+      set: async (next: { session: any; state: string }) =>
+        act(async () => {
+          store.current = { robots: [robot], robot, ...next };
+          listeners.forEach((l) => l());
+        }),
+    };
+  }
+  const closableSession = () => {
+    const cbs: Array<(r: { code: string; message: string }) => void> = [];
+    return {
+      session: { onClose: (cb: any) => (cbs.push(cb), () => cbs.splice(cbs.indexOf(cb), 1)) },
+      close: (code: string) => cbs.forEach((cb) => cb({ code, message: code })),
+    };
+  };
+
+  it("re-opens the modal and retries after an unintended drop (#143)", async () => {
+    const connect = vi.fn(async () => ({}));
+    const h = driveRobot(connect);
+    const s = closableSession();
+    window.location.hash = "";
+    render(<RobotPageApp />);
+    await h.set({ session: s.session, state: "connected" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => s.close("device_lost"));
+    await h.set({ session: null, state: "disconnected" });
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await waitFor(() => expect(connect).toHaveBeenCalledWith(robot));
+  });
+
+  it("shows no modal and does not retry after a user disconnect (#143)", async () => {
+    const connect = vi.fn(async () => ({}));
+    const h = driveRobot(connect);
+    const s = closableSession();
+    window.location.hash = "";
+    render(<RobotPageApp />);
+    await h.set({ session: s.session, state: "connected" });
+    await act(async () => s.close("user"));
+    await h.set({ session: null, state: "disconnected" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it("busy: shows Take over, which reconnects with takeover (#143)", async () => {
+    const offline = { ...robot, connection: null };
+    const busy = Object.assign(new Error("busy"), { code: "busy" });
+    const connect = vi.fn().mockRejectedValueOnce(busy).mockResolvedValue({});
+    useConnection.mockReturnValue({ mode: "robotPage", robots: [offline], connect } as any);
+    useRobot.mockReturnValue({ robots: [offline], robot: offline, session: null, state: "disconnected" });
+    window.location.hash = "";
+    render(<RobotPageApp />);
+    expect((await screen.findByRole("alert")).textContent).toContain("alice is being controlled by another device.");
+    expect(connect).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+    expect(connect).toHaveBeenLastCalledWith(offline, { takeover: true });
+  });
+
+  it("taken_over close: shows Take over and does not auto-retry (#143)", async () => {
+    const connect = vi.fn(async () => ({}));
+    const h = driveRobot(connect);
+    const s = closableSession();
+    window.location.hash = "";
+    render(<RobotPageApp />);
+    await h.set({ session: s.session, state: "connected" });
+    await act(async () => s.close("taken_over"));
+    await h.set({ session: null, state: "disconnected" });
+    expect((await screen.findByRole("alert")).textContent).toContain("alice was taken over by another device.");
+    expect(connect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+    expect(connect).toHaveBeenCalledWith(robot, { takeover: true });
   });
 });

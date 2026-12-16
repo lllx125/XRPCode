@@ -1,14 +1,15 @@
 // Entry of the robot-page bundle: the reduced shell phones load from the robot over
 // Wi-Fi (specs/site.md -> "Robot-page bundle"). Control and Connection are always included;
 // laptops and tablets also get the Code tab (issue #87), loaded lazily.
-import { formatSlug, type RobotSummary } from "@xrpcode/core";
-import { CircleAlert, Loader2 } from "lucide-react";
+import { formatSlug, type RobotSession, type RobotSummary } from "@xrpcode/core";
+import { Loader2 } from "lucide-react";
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { createHashRouter, Navigate, Outlet, RouterProvider } from "react-router";
 import { AgentView } from "@/app/routes/agent";
+import { ConnectingModal, type ConnectProblem } from "./ConnectingModal";
 import { ConnectionTab } from "@/components/connection/ConnectionTab";
 import { detectEnvironment } from "@/connection/environment";
 import { ROBOT_PAGE_LOADED } from "@/connection/open-wifi";
@@ -18,7 +19,6 @@ import { ControlPanel } from "@/control/ControlPanel";
 import { UpdatePrompt } from "@/robot-setup/UpdatePrompt";
 import { setAssetOrigin } from "@/site/asset-url";
 import i18n from "@/site/i18n";
-import { Modal } from "@/site/Modal";
 import { RobotContext, useCurrentRobot } from "@/site/RobotContext";
 import { isPhone, SUBPAGES } from "@/site/routes";
 import type { CurrentRobot } from "@/site/RobotContext";
@@ -39,40 +39,116 @@ const HasFullTabsContext = createContext(false);
 const CodingPanel = lazy(() => import("@/coding/CodingPanel"));
 const DigitalTwin = lazy(() => import("@/twin/DigitalTwin").then((m) => ({ default: m.DigitalTwin })));
 
+/**
+ * Connects the page to its single robot and keeps retrying (#140, #143, specs/site.md).
+ *
+ * - Connects on first open, and again each time the connection falls from "connected" (unintended drop).
+ * - Never retries after: a user disconnect (`close` reason `user`), `RobotBusyError`, a `taken_over`
+ *   close, a connect error, or while the modal is dismissed. Those wait for the user (Try again / Take over).
+ * - Everything resets on the next successful connect.
+ *
+ * The user disconnects through the Connection tab, which lives in another module, so the page learns
+ * about it from the session's close reason (`{code: "user"}`) instead of wrapping `disconnect`.
+ */
+function useAutoConnect(
+  first: RobotSummary | null,
+  session: RobotSession | null,
+  state: string,
+  connect: (summary: RobotSummary, opts?: { takeover?: boolean }) => Promise<unknown>,
+) {
+  const [problem, setProblem] = useState<ConnectProblem | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const [userDisconnected, setUserDisconnected] = useState(false);
+  // Refs mirror the state the connect effect reads, so a close that fires in the same tick as the
+  // state change is seen before the retry decision.
+  const blocked = useRef(false); // userDisconnected, busy, taken over or errored: do not auto-retry
+  const wantConnect = useRef(true); // an attempt is due (first open or after a drop)
+  const inFlight = useRef(false); // at most one attempt at a time
+  const prevState = useRef(state);
+
+  const attempt = useCallback(
+    (target: RobotSummary, takeover = false) => {
+      inFlight.current = true;
+      blocked.current = false;
+      wantConnect.current = false;
+      setProblem(null);
+      setUserDisconnected(false);
+      const done = takeover ? connect(target, { takeover: true }) : connect(target);
+      done
+        .catch((e) => {
+          blocked.current = true;
+          const busy = (e as { code?: string } | null)?.code === "busy";
+          setProblem(busy ? { kind: "busy" } : { kind: "error", message: e instanceof Error ? e.message : String(e) });
+        })
+        .finally(() => {
+          inFlight.current = false;
+        });
+    },
+    [connect],
+  );
+
+  // Learn why the session ended: the user's Disconnect or another device taking over.
+  useEffect(() => {
+    if (!session) return;
+    return session.onClose((reason) => {
+      if (reason.code === "user") {
+        blocked.current = true;
+        setUserDisconnected(true);
+      } else if (reason.code === "taken_over") {
+        blocked.current = true;
+        setProblem({ kind: "takenOver" });
+      }
+    });
+  }, [session]);
+
+  // Track connected <-> dropped transitions (must run before the connect effect below).
+  useEffect(() => {
+    if (state === "connected" || session) {
+      // Success: forget every earlier problem, dismissal and user disconnect.
+      blocked.current = false;
+      wantConnect.current = false;
+      setProblem(null);
+      setDismissed(false);
+      setUserDisconnected(false);
+    } else if (prevState.current === "connected") {
+      // Unintended drop (or a user disconnect, which `blocked` already covers): re-open the modal and retry.
+      wantConnect.current = true;
+      setDismissed(false);
+    }
+    prevState.current = state;
+  }, [state, session]);
+
+  // The robot serves this page, so there is exactly one robot: connect once it is listed.
+  useEffect(() => {
+    if (!wantConnect.current || blocked.current || inFlight.current || dismissed || !first) return;
+    if (state === "connected" || session) return;
+    if (first.connection !== null && state !== "disconnected") return;
+    attempt(first);
+  }, [first, session, state, dismissed, attempt, problem, userDisconnected]);
+
+  return {
+    problem,
+    dismissed,
+    userDisconnected,
+    tryAgain: () => first && attempt(first),
+    takeOver: () => first && attempt(first, true),
+    dismiss: () => setDismissed(true),
+  };
+}
+
 /** Layout: connects to the (single) robot automatically, then top bar + subpage. */
 function RobotPageLayout() {
-  const { t } = useTranslation();
   const hasFullTabs = useContext(HasFullTabsContext);
   const { robots, connect } = useConnection();
   const first = robots[0] ?? null;
   const slug = first?.name && first.shortId ? formatSlug(first.name, first.shortId) : "";
   const { robot, session, state } = useRobot(slug);
-  const [connectPending, setConnectPending] = useState(true);
-  const [connectError, setConnectError] = useState<string | null>(null);
-  const autoTried = useRef<string | null>(null);
-
-  const attemptConnect = useCallback(
-    (target: RobotSummary) => {
-      setConnectError(null);
-      setConnectPending(true);
-      void connect(target).catch((e) => {
-        setConnectError(e instanceof Error ? e.message : String(e));
-      });
-    },
-    [connect],
+  const { problem, dismissed, userDisconnected, tryAgain, takeOver, dismiss } = useAutoConnect(
+    first,
+    session,
+    state,
+    connect,
   );
-
-  // The robot serves this page, so there is exactly one robot: connect once it is listed (#140).
-  useEffect(() => {
-    if (state === "connected" || session) {
-      setConnectPending(false);
-      setConnectError(null);
-      return;
-    }
-    if (!first || first.connection !== null || autoTried.current === first.id) return;
-    autoTried.current = first.id;
-    attemptConnect(first);
-  }, [first, session, state, attemptConnect]);
 
   // Tell the site tab that opened this page ("Open over Wi-Fi", Connection's open-wifi.ts)
   // that the robot answered. Once only; "*" is fine since the message carries only the
@@ -107,41 +183,14 @@ function RobotPageLayout() {
           <div className="min-h-0 flex-1 overflow-auto">
             <Outlet />
           </div>
-          {connectPending && state !== "connected" && (
-            <Modal
-              title={
-                connectError
-                  ? t("xrpcode.robot.connectingFailedTitle", "Couldn't connect")
-                  : t("xrpcode.robot.connectingTitle", "Connecting to robot")
-              }
-              onClose={() => setConnectPending(false)}
-            >
-              {connectError ? (
-                <div role="alert" className="flex items-start gap-3 text-sm">
-                  <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-danger" />
-                  <p className="min-w-0 flex-1">{connectError}</p>
-                </div>
-              ) : (
-                <div role="status" className="flex items-center gap-3 text-sm">
-                  <Loader2 aria-hidden className="size-5 shrink-0 animate-spin text-brand" />
-                  <p className="font-medium">
-                    {t("xrpcode.connection.wifiOpening", "Connecting to {{name}}…", {
-                      name: first?.name ?? "XRP",
-                    })}
-                  </p>
-                </div>
-              )}
-              <div className="mt-6 flex justify-end gap-2">
-                {connectError && first && (
-                  <button type="button" className="btn btn-primary" onClick={() => attemptConnect(first)}>
-                    {t("xrpcode.connection.tryAgain", "Try again")}
-                  </button>
-                )}
-                <button type="button" className="btn btn-secondary" onClick={() => setConnectPending(false)}>
-                  {t("xrpcode.connection.close", "Close")}
-                </button>
-              </div>
-            </Modal>
+          {state !== "connected" && !userDisconnected && !dismissed && (
+            <ConnectingModal
+              name={first?.name ?? null}
+              problem={problem}
+              onTryAgain={tryAgain}
+              onTakeOver={takeOver}
+              onClose={dismiss}
+            />
           )}
         </div>
       </ControlBridge>
