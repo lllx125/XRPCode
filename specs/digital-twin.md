@@ -212,6 +212,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 ### web/src/twin/RobotModel.tsx
 
 - Props: `chassis` (from `twin.chassis`), `model`, `custom`, `boardSelected`, `gizmoMode`, `onSelectBoard()`, `onBoardChange(placement)`, `onBoard(board)`.
+- **Stable identities (#155).** `useCustomModel(robot, model)` (exported here) returns a memoized object: the same object until one of its fields changes (`useMemo` over `status`, `scene`, `progress`, `error`, `notice`, `saving`, `retry`); `useRobotModel` likewise memoizes `{ ...state, retry }` (`retry` a `useCallback`). `RobotModel`'s `customRoot` memo depends on `custom.scene` (and `useCustom`, `model.sha256`, `model.transform`, `board`), never on the whole `custom` object. Why: `customRoot` re-running clones the scene and re-runs the board layout effects, which call `onBoard`; `DigitalTwin`'s `onBoard` bumps `placementVersion`, re-rendering `DigitalTwin`, so an unstable dependency is an endless render loop (the tab hangs as soon as a motor is selected). `DigitalTwin`'s `onBoard` bumps `placementVersion` only when it is called with a board (as now); a layout effect calls `onBoard` only when its own dependencies changed.
 - Standard (`chassis: "standard"`, also the fallback for `custom` while the custom model is missing or loading): `useGLTF("/models/xrp/xrp.glb")`, every node shown.
 - No chassis (`chassis: "none"`): the same clone with every top-level node except `board` hidden and `board.position` set to `[0, 0, 0]` (centered at the world origin; `portEnds`, motors and wires follow from `board.localToWorld`). `BOARD_VIEW` (exported) holds the camera settings `Scene` uses for this view.
 - Custom (`chassis: "custom"` and `useRobotModel` status `ready`): renders the custom GLB with `model.transform`'s scale and rotation, **always on the ground**: after scale and rotation its bounding box is measured and the y position is set so the lowest point is at y = 0 (`model.transform.position` x and z are used; its y is ignored), plus the `board` node of `xrp.glb` placed at `model.board`, so connectors and notes still work on a custom chassis. The board placement (`board.position` / `board.rotation` from `model.board`) is applied in a `useLayoutEffect` (before paint and before the parent's next read) that then calls `onBoard(board)` again and R3F's `invalidate()` (the canvas renders on demand, so without it a changed placement, e.g. after **Replace file**, is not drawn until the next interaction, #113). Clicking the board (any of its meshes; the connector lights stop the event) calls `onSelectBoard`; while `boardSelected`, a `TransformControls` gizmo (`gizmoMode`: translate or rotate) moves it and `onBoardChange` saves the placement on release.
@@ -316,6 +317,8 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 - Site: `web/package.json` script `twin-assets` and its dev dependencies.
 
 ## Tests
+
+- `tests/web/twin/robot-model.test.tsx` (#155): `useCustomModel` returns the same object across re-renders when nothing changed (renderHook + rerender, mocked `useRobotModel`/`loadGlb`); rendering `RobotModel` with a ready custom model inside a test `Canvas` stub calls `onBoard` a bounded number of times (≤ 3) across 5 parent re-renders with fresh-but-equal props.
 
 ### tests/web/twin/twin-file.test.ts
 
