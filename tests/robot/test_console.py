@@ -113,3 +113,51 @@ def test_http_route_and_bad_request():
     assert s.out.endswith(b"/a") and s.closed
     s2 = FakeSock(); c2 = httpd.Conn(s2); s2.inbox.append(b"junk\r\n\r\n"); c2._on_readable(None)
     assert s2.out.startswith(b"HTTP/1.1 400")
+
+
+@pytest.fixture
+def stdout(capsys):
+    """Reads what console.announce wrote to stdout."""
+    class Out:
+        def getvalue(self):
+            return capsys.readouterr().out
+    return Out()
+
+
+def test_usb_claim_busy_and_takeover(fresh, stdout):
+    s, _ = connect("w1")
+    assert console.claim("u1", "usb", False) == '{"r": "busy", "t": "wifi"}'
+    assert console.claim("u1", "usb", True) == '{"r": "taken_over", "t": "usb"}'
+    assert close_code(s.out) == 4002 and s.closed
+    assert stdout.getvalue() == "\x1b]xrp;lease;usb;u1\x07"
+    assert console.current_lease()["transport"] == "usb"
+    assert fresh._session is None
+
+
+def test_wifi_vs_usb_holder(fresh, stdout):
+    assert console.claim("u1", "usb", False) == '{"r": "granted", "t": "usb"}'
+    s, _ = connect("w1")
+    assert close_code(s.out) == 4001
+    s2, _ = connect("w1", takeover=1)
+    assert not s2.closed and console.current_lease()["transport"] == "wifi"
+    assert stdout.getvalue() == "\x1b]xrp;lease;wifi;w1\x07"
+
+
+def test_release_rules_and_detach(fresh, stdout):
+    console.claim("u1", "usb", False)
+    console.release("other")
+    assert console.current_lease()["client_id"] == "u1"
+    console.release("u1")
+    assert console.current_lease() is None
+    # a Wi-Fi holder is not released by release()
+    s, c = connect("w1")
+    console.release("w1")
+    assert console.current_lease()["client_id"] == "w1"
+    # a detached socket does not release a lease USB took over (same id)
+    console.claim("w1", "usb", True)
+    fresh._detach(c.handler)
+    assert console.current_lease()["transport"] == "usb"
+
+
+def test_claim_invalid_id(fresh):
+    assert console.claim("bad id", "usb", False) == '{"r":"busy","t":null}'

@@ -1,7 +1,9 @@
 """WsConsole: the os.dupterm stream backed by the console WebSocket."""
 
 import io
+import json
 import os
+import sys
 import time
 
 from xrpcode import httpd
@@ -138,7 +140,12 @@ class WsConsole(io.IOBase):
         if self._session is session:
             self._session = None
             self._out = b""
-            _lease_state.release(session.client_id)
+            # Only a Wi-Fi lease belongs to a socket: if USB/Bluetooth took the
+            # lease over (same or other id), this socket must not release it.
+            cur = _lease_state.current(_ms())
+            if cur is not None and cur["client_id"] == session.client_id \
+                    and cur["transport"] == "wifi":
+                _lease_state.release(session.client_id)
 
     def _finish(self, session, code, reason):
         """Close a session with a close frame."""
@@ -159,7 +166,7 @@ class WsConsole(io.IOBase):
             conn.send(ws.close_frame(1008, "bad client id"))
             conn.close_when_sent()
             return
-        res = _lease_state.request(cid, req.query.get("takeover") == "1", _ms())
+        res = _lease_state.request(cid, req.query.get("takeover") == "1", _ms(), "wifi")
         if res == "busy":
             sess.dead = True
             conn.send(ws.close_frame(4001, "busy"))
@@ -175,6 +182,8 @@ class WsConsole(io.IOBase):
             old.conn.close_when_sent()
         self._session = sess
         self._out = b""
+        if res == "taken_over":
+            announce("wifi", cid)  # tell a USB/Bluetooth terminal it lost control
 
 
 def install():
@@ -197,6 +206,41 @@ def accept(conn, req):
         return None
     _console.accept(conn, req)
     return None
+
+
+def announce(transport, client_id):
+    """Write the lease-change notice (an OSC escape) to stdout (USB + wireless console)."""
+    try:
+        sys.stdout.write("\x1b]xrp;lease;%s;%s\x07" % (transport, client_id))
+    except Exception:
+        pass
+
+
+def claim(client_id, transport, takeover):
+    """Claim the lease over USB/Bluetooth (REPL snippet). Returns a JSON string."""
+    if not _lease.valid_client_id(client_id):
+        return '{"r":"busy","t":null}'
+    res = _lease_state.request(client_id, bool(takeover), _ms(), transport)
+    if res == "taken_over":
+        if _lease_state.previous_transport == "wifi" and _console is not None:
+            old = _console._session
+            if old is not None:
+                # Detach first so the old socket does not release the new lease.
+                old.dead = True
+                _console._session = None
+                _console._out = b""
+                old.conn.send(ws.close_frame(4002, "taken_over"))
+                old.conn.close_when_sent()
+        announce(transport, client_id)
+    cur = _lease_state.current(_ms())
+    return json.dumps({"r": res, "t": cur["transport"] if cur else None})
+
+
+def release(client_id):
+    """Release the lease if client_id holds it over USB or Bluetooth."""
+    cur = _lease_state.current(_ms())
+    if cur is not None and cur["client_id"] == client_id and cur["transport"] != "wifi":
+        _lease_state.release(client_id)
 
 
 def current_lease():
