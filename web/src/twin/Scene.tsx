@@ -4,7 +4,7 @@ import { forwardRef, useImperativeHandle, useEffect, useRef, type ReactNode } fr
 import * as THREE from "three";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { renderThumbnail } from "./thumbnail";
+import { renderThumbnail, SQUARE_SIZE } from "./thumbnail";
 import { BOARD_VIEW } from "./RobotModel";
 
 /**
@@ -47,6 +47,37 @@ export interface SceneHandle {
   capture(from?: "default" | "view"): Promise<Blob>;
 }
 
+/** The camera fields `viewCaptureCamera` reads (a real PerspectiveCamera satisfies it). */
+interface CameraLike {
+  isPerspectiveCamera?: boolean;
+  fov: number;
+  zoom: number;
+  near: number;
+  far: number;
+  position: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+}
+
+/**
+ * Square capture camera for "Set cover photo" (#115): a copy of the user's camera whose vertical
+ * `fov` is adjusted so the square shows the central square of the viewport (what `object-cover`
+ * on a square card shows). `aspect` is the viewport's width / height. The check is
+ * `isPerspectiveCamera`, never `instanceof` (fails with two bundled copies of three, #100);
+ * returns null for any other camera.
+ */
+export function viewCaptureCamera(camera: CameraLike, aspect: number): THREE.PerspectiveCamera | null {
+  if (!camera.isPerspectiveCamera) return null;
+  // Wider than tall: the square spans the full height, so fov is unchanged. Taller than
+  // wide: the square spans the full width, so the vertical fov shrinks by the aspect.
+  const fov = aspect >= 1 ? camera.fov : (2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * aspect) * 180) / Math.PI;
+  const cam = new THREE.PerspectiveCamera(fov, 1, camera.near, camera.far);
+  cam.zoom = camera.zoom;
+  cam.position.copy(camera.position);
+  cam.quaternion.copy(camera.quaternion);
+  cam.updateProjectionMatrix();
+  return cam;
+}
+
 /** Lives inside the canvas: frames the view and exposes `capture` through the ref. */
 const Bridge = forwardRef<SceneHandle, { view: SceneView }>(function Bridge({ view }, ref) {
   const { gl, scene, camera, controls, invalidate, size } = useThree();
@@ -68,13 +99,10 @@ const Bridge = forwardRef<SceneHandle, { view: SceneView }>(function Bridge({ vi
     ref,
     () => ({
       async capture(from = "default") {
-        const cam = new THREE.PerspectiveCamera(35, 320 / 240, 0.005, 20);
-        if (from === "view" && camera instanceof THREE.PerspectiveCamera) {
-          cam.fov = camera.fov;
-          cam.position.copy(camera.position);
-          cam.quaternion.copy(camera.quaternion);
-          cam.updateProjectionMatrix();
-        } else {
+        let cam = from === "view" ? viewCaptureCamera(camera as unknown as CameraLike, size.width / Math.max(size.height, 1)) : null;
+        const square = !!cam;
+        if (!cam) {
+          cam = new THREE.PerspectiveCamera(35, 320 / 240, 0.005, 20);
           cam.position.set(...viewCamera(view, 0.45));
           cam.lookAt(...VIEWS[view].target);
         }
@@ -88,14 +116,14 @@ const Bridge = forwardRef<SceneHandle, { view: SceneView }>(function Bridge({ vi
           }
         });
         try {
-          return await renderThumbnail(gl, scene, cam);
+          return await renderThumbnail(gl, scene, cam, square ? SQUARE_SIZE : undefined);
         } finally {
           hidden.forEach((o) => (o.visible = true));
           invalidate();
         }
       },
     }),
-    [gl, scene, camera, invalidate, view],
+    [gl, scene, camera, invalidate, view, size],
   );
   return null;
 });

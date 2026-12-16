@@ -70,9 +70,19 @@ export function wireStart(connectorLocal: THREE.Vector3, position: Vec3, rotatio
   return connectorLocal.clone().applyMatrix4(m);
 }
 
-/** The motor's "back" (local −X, away from the shaft) in world coordinates: where its wire leaves. */
-function wireDirection(rotation: Vec3): THREE.Vector3 {
-  return new THREE.Vector3(-1, 0, 0).applyEuler(new THREE.Euler(...rotation));
+/**
+ * Local direction (motor frame, shaft along +X) in which each motor type's wire leaves (#137):
+ * "xrp-motor": out of the connector housing's -X end face (#101); "n20": out of the back of
+ * the can, opposite the shaft. Both are -X.
+ */
+export const MOTOR_WIRE_DIR: Record<MotorType, Vec3> = {
+  "xrp-motor": [-1, 0, 0],
+  n20: [-1, 0, 0],
+};
+
+/** World direction a motor's wire leaves in: its type's local wire direction rotated by the motor's rotation. */
+export function wireDirection(type: MotorType, rotation: Vec3): THREE.Vector3 {
+  return new THREE.Vector3(...MOTOR_WIRE_DIR[type]).applyEuler(new THREE.Euler(...rotation));
 }
 
 interface MotorProps {
@@ -115,7 +125,7 @@ function MotorModel(props: MotorProps) {
   const rotation = live?.rotation ?? motor.rotation;
 
   const start = useMemo(() => wireStart(connectorLocal, position, rotation), [connectorLocal, position, rotation]);
-  const startDir = useMemo(() => wireDirection(rotation), [rotation]);
+  const startDir = useMemo(() => wireDirection(motor.type, rotation), [motor.type, rotation]);
   useEffect(() => {
     onConnector({ position: start.toArray() as Vec3, direction: startDir.toArray() as Vec3 });
   }, [start, startDir]); // eslint-disable-line react-hooks/exhaustive-deps

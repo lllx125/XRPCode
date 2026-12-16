@@ -331,13 +331,21 @@ export async function buildTwinAssets(options = {}) {
       continue;
     }
 
-    // The light goes where the plug goes in: the top of the part by default, or the
-    // middle of its +z side for edge-facing jacks (USB-C, battery).
+    // The light goes where the plug goes in: the top of the part by default, or the middle
+    // of one of its sides ("+z", "-z", "+x", "-x") for edge-facing jacks (USB-C, battery).
     const face = entry.face ?? "top";
-    if (face !== "top" && face !== "+z") throw new Error(`Connector "${entry.id}": unknown face "${face}"`);
-    const cx = (b.min[0] + b.max[0]) / 2;
-    const cy = face === "+z" ? (b.min[1] + b.max[1]) / 2 : b.max[1];
-    const cz = face === "+z" ? b.max[2] : (b.min[2] + b.max[2]) / 2;
+    const cxMid = (b.min[0] + b.max[0]) / 2;
+    const cyMid = (b.min[1] + b.max[1]) / 2;
+    const czMid = (b.min[2] + b.max[2]) / 2;
+    const FACES = {
+      top: { position: [cxMid, b.max[1], czMid], normal: [0, 1, 0] },
+      "+z": { position: [cxMid, cyMid, b.max[2]], normal: [0, 0, 1] },
+      "-z": { position: [cxMid, cyMid, b.min[2]], normal: [0, 0, -1] },
+      "+x": { position: [b.max[0], cyMid, czMid], normal: [1, 0, 0] },
+      "-x": { position: [b.min[0], cyMid, czMid], normal: [-1, 0, 0] },
+    };
+    if (!Object.hasOwn(FACES, face)) throw new Error(`Connector "${entry.id}": unknown face "${face}"`);
+    const [cx, cy, cz] = FACES[face].position;
 
     const seen = new Set();
     const pins = [];
@@ -360,7 +368,7 @@ export async function buildTwinAssets(options = {}) {
       ...(entry.servoIndex !== undefined ? { servoIndex: entry.servoIndex } : {}),
       pins,
       position: [round01mm(cx), round01mm(cy), round01mm(cz)],
-      normal: face === "+z" ? [0, 0, 1] : [0, 1, 0],
+      normal: FACES[face].normal,
     });
   }
 

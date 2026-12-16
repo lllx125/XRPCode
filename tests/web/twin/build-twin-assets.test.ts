@@ -301,6 +301,28 @@ describe("Digital Twin asset build tools", () => {
     expect(summary3mf.nodes.find((n) => n.name === "frame").triangles).toBe(24);
     expect(summary3mf.nodes.find((n) => n.name === "wheel_l").triangles).toBe(24);
 
+    // Side faces (#137): "-x" puts the light at the node's min x with normal [-1, 0, 0].
+    const faceConnectorsPath = path.join(fixRoot, "face-connectors.json");
+    await writeFile(
+      faceConnectorsPath,
+      JSON.stringify([
+        { ref: "J16", id: "west", label: "West", kind: "io", face: "-x", boards: ["xrp-2350"] },
+        { ref: "J16", id: "south", label: "South", kind: "io", face: "-z", boards: ["xrp-2350"] },
+        { ref: "J16", id: "east", label: "East", kind: "io", face: "+x", boards: ["xrp-2350"] },
+      ]),
+    );
+    const outFaces = path.join(tmpDir, "out-faces");
+    await buildTwinAssets({ rootDir: fixRoot, outDir: outFaces, assemblyPath, connectorsPath: faceConnectorsPath, pcbPath, log: false });
+    const faceMap = JSON.parse(await readFile(path.join(outFaces, "xrp/board-map.json"), "utf8"));
+    const faceById = Object.fromEntries(faceMap.boards["xrp-2350"].connectors.map((c) => [c.id, c]));
+    // J16 box is [10, 6, 4] mm centered at [-0.02, 0.003, -0.01] m.
+    expect(faceById.west.normal).toEqual([-1, 0, 0]);
+    expect(faceById.west.position[0]).toBeCloseTo(-0.025, 6);
+    expect(faceById.east.normal).toEqual([1, 0, 0]);
+    expect(faceById.east.position[0]).toBeCloseTo(-0.015, 6);
+    expect(faceById.south.normal).toEqual([0, 0, -1]);
+    expect(faceById.south.position[2]).toBeCloseTo(-0.012, 6);
+
     // Missing connector ref fails the build
     const badConnectorsPath = path.join(fixRoot, "bad-connectors.json");
     await writeFile(
@@ -321,6 +343,14 @@ describe("Digital Twin asset build tools", () => {
 
   const committedGlb = path.join(REPO_ROOT, "web/public/models/xrp/xrp.glb");
   const committedMap = path.join(REPO_ROOT, "web/public/models/xrp/board-map.json");
+
+  it.skipIf(!existsSync(committedMap))("committed board map: unit normals, edge jacks face +z, the rest face up (#137)", async () => {
+    const boardMap = JSON.parse(await readFile(committedMap, "utf8"));
+    for (const conn of boardMap.boards["xrp-2350"].connectors) {
+      expect(Math.hypot(...conn.normal)).toBeCloseTo(1, 6);
+      expect(conn.normal).toEqual(conn.id === "power" || conn.id === "usb" ? [0, 0, 1] : [0, 1, 0]);
+    }
+  });
 
   it.skipIf(!existsSync(committedGlb))("committed assets have board node, valid connectors, and <= 3 MB", async () => {
     const fileStat = await stat(committedGlb);

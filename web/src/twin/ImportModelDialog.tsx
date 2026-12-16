@@ -8,7 +8,7 @@ import { Modal } from "@/site/Modal";
 import { modelStore, sha256Hex } from "./model-store";
 import { loadGlb } from "./RobotModel";
 import type { ConvertResult, WorkerMessage } from "./model-import.worker";
-import type { TwinModel, Vec3 } from "./twin-file";
+import { DEFAULT_BOARD_PLACEMENT, type TwinModel, type Vec3 } from "./twin-file";
 
 const UNITS = { mm: 0.001, cm: 0.01, m: 1, inch: 0.0254 } as const;
 type Unit = keyof typeof UNITS;
@@ -141,7 +141,8 @@ export function ImportModelDialog({ robotId, onSaved, onClose }: Props) {
         name: file.name,
         bytes: result.glb.length,
         transform,
-        board: { position: [0, 0.06, 0], rotation: [0, 0, 0] },
+        // Every save resets the board, even when the file is unchanged (#113).
+        board: { position: [...DEFAULT_BOARD_PLACEMENT.position], rotation: [...DEFAULT_BOARD_PLACEMENT.rotation] },
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

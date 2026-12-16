@@ -1,6 +1,7 @@
 // The robot's 3D model: the standard XRP, or a custom model plus the XRP board.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import * as THREE from "three";
+import { useThree } from "@react-three/fiber";
 import { useGLTF, TransformControls } from "@react-three/drei";
 import { snapRotation } from "./Motors";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -132,25 +133,31 @@ export function RobotModel({ chassis, model, custom, boardSelected, gizmoMode = 
     return root;
   }, [useCustom, model?.sha256, model?.transform, custom, board]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
+  // The canvas renders on demand, so a placement change must ask for a new frame (#113).
+  const invalidate = useThree((state) => state.invalidate);
+
+  // Attach the board to the custom root (or keep it in the standard scene) and hand it to the
+  // parent. A layout effect so the placement is in place before paint and before the parent's
+  // next read of the board's world matrix.
+  useLayoutEffect(() => {
     if (!board) return;
-    if (customRoot && model) {
-      // Detach from the standard scene, attach to the custom root at the saved placement.
-      customRoot.add(board);
-      board.position.set(...model.board.position);
-      board.rotation.set(...model.board.rotation);
-    }
+    if (customRoot) customRoot.add(board); // detach from the standard scene
     onBoard(board);
     return () => onBoard(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board, customRoot]);
 
-  // Keep the board in sync when only the placement changes (for example after the gizmo).
-  useEffect(() => {
-    if (customRoot && model && board) {
-      board.position.set(...model.board.position);
-      board.rotation.set(...model.board.rotation);
-    }
+  // Apply the saved placement whenever it changes (gizmo release, or Replace file resetting it).
+  // Afterwards tell the parent again (it recomputes connector positions from the board's new
+  // world matrix) and request a frame: without `invalidate()` the change is not drawn until
+  // the next interaction (#113).
+  useLayoutEffect(() => {
+    if (!customRoot || !model || !board) return;
+    board.position.set(...model.board.position);
+    board.rotation.set(...model.board.rotation);
+    board.updateMatrixWorld(true);
+    onBoard(board);
+    invalidate();
   }, [customRoot, model?.board, board]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (customRoot && board) {

@@ -80,6 +80,7 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
   const [hint, setHint] = useState<string | null>(null);
   const [coverSaved, setCoverSaved] = useState(false);
   const [board, setBoard] = useState<THREE.Object3D | null>(null);
+  const [placementVersion, setPlacementVersion] = useState(0);
   const [mounted, setMounted] = useState(false);
   const scene = useRef<SceneHandle>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -112,7 +113,9 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
   useEffect(() => () => clearTimeout(hintTimer.current), []);
 
   // World position and normal of every connector, recomputed when the board moves.
-  const boardPlacement = JSON.stringify([twin.chassis, twin.model?.board, custom.status]);
+  // `placementVersion` is bumped by RobotModel's `onBoard` each time it (re)places the board, so
+  // the ports follow a reset board in the same frame (#113).
+  const boardPlacement = JSON.stringify([twin.chassis, twin.model?.board, custom.status, placementVersion]);
   const portEnds = useMemo(() => {
     const ends = new Map<string, WireEnd>();
     if (!board) return ends;
@@ -134,9 +137,11 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
     if (!robotId || !board || hasManualCover(robotId)) return;
     let live = true;
     const t = setTimeout(async () => {
+      if (hasManualCover(robotId)) return; // a cover was set during the 3 s wait (#115)
       try {
         const blob = await scene.current?.capture();
-        if (live && blob) await saveThumbnail(robotId, blob);
+        // Re-check right before storing: Set cover photo may have been clicked meanwhile (#115).
+        if (live && blob && !hasManualCover(robotId)) await saveThumbnail(robotId, blob);
       } catch {
         /* a missing thumbnail is not an error for the user */
       }
@@ -293,7 +298,10 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
                 boardSelected={selection?.kind === "board"}
                 gizmoMode={gizmoMode}
                 onSelectBoard={() => selectMovable("board", "board")}
-                onBoard={setBoard}
+                onBoard={(b) => {
+                  setBoard(b);
+                  if (b) setPlacementVersion((v) => v + 1);
+                }}
                 onBoardChange={(b) => update((t) => (t.model ? { ...t, model: { ...t.model, board: b } } : t))}
               />
               {board && connectors && createPortal(
@@ -492,6 +500,8 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
           robotId={robotId}
           onClose={() => setImporting(false)}
           onSaved={(model: TwinModel) => {
+            // Clear the selection first, then select the (reset) board on the new model (#113).
+            clearAll();
             update((t: TwinFile) => ({ ...t, model, chassis: "custom" }));
             setImporting(false);
             // Let the user place the board on the new chassis right away.

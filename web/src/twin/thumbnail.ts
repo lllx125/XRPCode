@@ -3,15 +3,18 @@ import * as THREE from "three";
 import { modelStore, MAX_THUMBNAIL_BYTES } from "./model-store";
 import { THUMBNAIL_SAVED_EVENT } from "./ThumbnailProvider";
 
-const WIDTH = 320;
-const HEIGHT = 240;
+const DEFAULT_WIDTH = 320;
+const DEFAULT_HEIGHT = 240;
+/** Size of the square "Set cover photo" capture (#115). */
+export const SQUARE_SIZE = { width: 256, height: 256 };
 
 /**
- * Renders `scene` from `camera` at 320 x 240 on a transparent background into an
+ * Renders `scene` from `camera` at 320 x 240 (or `size`) on a transparent background into an
  * offscreen render target and encodes it as WebP (quality 0.8), or PNG when the
  * browser cannot encode WebP.
  */
-export async function renderThumbnail(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<Blob> {
+export async function renderThumbnail(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, size: { width: number; height: number } = { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT }): Promise<Blob> {
+  const { width: WIDTH, height: HEIGHT } = size;
   const target = new THREE.WebGLRenderTarget(WIDTH, HEIGHT, { samples: 4 });
   const prevTarget = gl.getRenderTarget();
   const prevClear = gl.getClearAlpha();

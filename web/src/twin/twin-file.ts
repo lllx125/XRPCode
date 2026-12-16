@@ -31,6 +31,9 @@ export interface TwinMotor {
   rotation: Vec3;
 }
 
+/** Where the XRP board sits on a freshly imported custom chassis (#113); every save resets to this. */
+export const DEFAULT_BOARD_PLACEMENT: { position: Vec3; rotation: Vec3 } = { position: [0, 0.06, 0], rotation: [0, 0, 0] };
+
 export interface TwinModel {
   sha256: string;
   name: string;

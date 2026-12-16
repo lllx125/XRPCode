@@ -1,6 +1,6 @@
 // Default camera distance per canvas shape (specs/digital-twin.md -> "tests/web/twin/scene.test.ts").
 import { describe, expect, it } from "vitest";
-import { fitDistance } from "@/twin/Scene";
+import { fitDistance, viewCaptureCamera } from "@/twin/Scene";
 
 describe("fitDistance", () => {
   it("keeps 0.5 m on wide canvases and backs off on portrait phones", () => {
@@ -101,5 +101,57 @@ describe("origin alignment (#105)", () => {
     expect(center.x).toBeCloseTo(0, 9);
     expect(center.z).toBeCloseTo(0, 9);
     expect(out.min.y).toBeCloseTo(0, 9);
+  });
+});
+
+// "Set cover photo" captures a square copy of the user's camera (#115).
+describe("viewCaptureCamera (#115)", () => {
+  async function fakeCamera() {
+    const THREE = await import("three");
+    // A plain object: only `isPerspectiveCamera` identifies it (no `instanceof`, #100).
+    return {
+      isPerspectiveCamera: true,
+      fov: 35,
+      zoom: 2,
+      near: 0.005,
+      far: 20,
+      position: new THREE.Vector3(1, 2, 3),
+      quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.1, 0.2, 0.3)),
+    };
+  }
+
+  it("copies the view, is square, and keeps fov on wide viewports", async () => {
+    const src = await fakeCamera();
+    const cam = viewCaptureCamera(src, 1.6)!;
+    expect(cam.aspect).toBe(1);
+    expect(cam.fov).toBe(35);
+    expect(cam.zoom).toBe(2);
+    expect([cam.near, cam.far]).toEqual([0.005, 20]);
+    expect(cam.position.toArray()).toEqual([1, 2, 3]);
+    expect(cam.quaternion.equals(src.quaternion)).toBe(true);
+  });
+
+  it("narrows the vertical fov on tall viewports", async () => {
+    const cam = viewCaptureCamera(await fakeCamera(), 0.5)!;
+    const expected = (2 * Math.atan(Math.tan((17.5 * Math.PI) / 180) * 0.5) * 180) / Math.PI;
+    expect(cam.fov).toBeCloseTo(expected, 9);
+  });
+
+  it("returns null for a non-perspective camera", async () => {
+    const src = { ...(await fakeCamera()), isPerspectiveCamera: false };
+    expect(viewCaptureCamera(src, 1)).toBeNull();
+  });
+});
+
+// The wire leaves each motor type along its local wire direction (#137).
+describe("wireDirection (#137)", () => {
+  it("rotates the type's local wire direction by the motor rotation", async () => {
+    const { wireDirection } = await import("@/twin/Motors");
+    const a = wireDirection("xrp-motor", [0, Math.PI / 2, 0]);
+    expect([a.x, a.y, a.z].map((v) => Math.round(v * 1e9) / 1e9 + 0)).toEqual([0, 0, 1]);
+    const b = wireDirection("n20", [0, 0, 0]);
+    expect(b.x).toBeCloseTo(-1, 9);
+    expect(b.y).toBeCloseTo(0, 9);
+    expect(b.z).toBeCloseTo(0, 9);
   });
 });
