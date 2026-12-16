@@ -22,3 +22,5 @@ web/.react-router/
 # Playwright output
 test-results/
 playwright-report/
+.vercel
+.env*
