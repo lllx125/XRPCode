@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { cutEventText, type AgentEvent, type ApprovalDecision, type Chat } from "@xrpcode/core";
 import { dataDir } from "../../paths.js";
 import { getApiKey } from "../secrets.js";
@@ -38,6 +38,16 @@ interface ChatEnv {
   mcpUrl: string;
 }
 
+/**
+ * The SDK's `query()`, loaded on first use with a dynamic `import()` (#166): the SDK is ESM-only
+ * and external to the CommonJS app bundle, so a static import would become `require()`, which
+ * Electron's Node refuses for ES modules, and the app would not start at all.
+ */
+async function* lazyQuery(args: { prompt: string; options: Options }): AsyncGenerator<Json> {
+  const sdk = await import("@anthropic-ai/claude-agent-sdk");
+  yield* sdk.query(args) as AsyncIterable<Json>;
+}
+
 export class ClaudeProvider implements AgentProvider {
   readonly id = "claude" as const;
   readonly label = "Claude";
@@ -48,7 +58,7 @@ export class ClaudeProvider implements AgentProvider {
 
   constructor(
     private readonly deps: ClaudeDeps = {
-      query: (a) => query(a) as never,
+      query: (a) => lazyQuery(a),
       getApiKey,
       extraOptions: electronAsNode,
     },

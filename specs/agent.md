@@ -207,7 +207,7 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 
 ### app/src/agent/providers/claude.ts
 
-- `class ClaudeProvider implements AgentProvider` using `query()` from `@anthropic-ai/claude-agent-sdk`, one `query` per turn:
+- `class ClaudeProvider implements AgentProvider` using `query()` from `@anthropic-ai/claude-agent-sdk`, one `query` per turn. The default `deps.query` loads the SDK with a dynamic `import()` on first use (#166): the SDK is ESM-only and external to the CommonJS bundle, so a static (value) import compiles to `require()` and the app fails to start; only `import type` may be static:
   - `status()`: `installed: true` (the SDK bundles the CLI); `signedIn` = an API key is stored (`secrets.getApiKey()`).
   - `startChat`: no process yet; returns `""` (the SDK session id is learned from the first turn's init message and stored as `chat.providerSession`).
   - `send(chat, text, emit)`: `query({prompt: text, options})` with `options = {cwd, resume: chat.providerSession || undefined, abortController, settingSources: ["project"] (loads the repo's `CLAUDE.md` and `.claude/` settings; user settings stay out), systemPrompt: {type: "preset", preset: "claude_code", append: instructions}, mcpServers: {xrpcode: {type: "http", url: mcpUrl}}, allowedTools: ["mcp__xrpcode"], permissionMode: "default", canUseTool, includePartialMessages: true, env: {PATH, ANTHROPIC_API_KEY: key, CLAUDE_CONFIG_DIR: dataDir() + "/agent/claude-config"}}`; iterates the messages:
@@ -301,6 +301,10 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 - For each CLI: installed/registered status, **Add XRPCode to Codex** / **Add XRPCode to Claude Code** (register), **Remove**, and the copyable command. Notes that the app must be running while the CLI uses the tools, and the robot's linked project folder (`workspaceClient.info(robotId).path`, copy button), so the user can `cd` there before starting the CLI.
 
 ## Tests
+
+### tests/app/agent/bundle-esm.test.ts
+
+- #166: runs the app's esbuild `build` command into a temp file; the bundle contains `import("@anthropic-ai/claude-agent-sdk")` and no `require("@anthropic-ai/claude-agent-sdk")`.
 
 All app tests run in the Vitest `app` project with `electron` mocked (`safeStorage`, `shell`).
 
