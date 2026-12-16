@@ -8,7 +8,7 @@ v1 ships **unsigned** (decision 2026-11-20, issue #4). Windows SmartScreen and m
 
 ## Relevant code
 
-- `app/package.json` (package `@xrpcode/app`, `main: dist/main.js`, scripts `build` (esbuild bundle of `src/main.ts`, `@xrpcode/core` included, native modules external), `dev` (`electron .` after build), `dist` (`electron-builder`); dependencies pinned in the lockfile)
+- `app/package.json` (package `@xrpcode/app`, `main: dist/main.js`, `@xrpcode/core` a devDependency only because the bundle inlines it (electron-builder refuses production deps outside `app/`), scripts `build` (esbuild bundle of `src/main.ts`, `@xrpcode/core` included, native modules external), `dev` (`electron .` after build), `dist` (`electron-builder`); dependencies pinned in the lockfile)
 - `app/tsconfig.json`
 - `app/electron-builder.yml` (installer config; `icon: assets/icon-512.png` for the Windows/macOS app icon)
 - `app/src/main.ts` (Electron entry: single instance, URL scheme, login item, tray, server start/stop)

@@ -71,9 +71,6 @@ importers:
       '@stoprocent/noble':
         specifier: ^2.8.0
         version: 2.8.0
-      '@xrpcode/core':
-        specifier: workspace:^
-        version: link:../core
       cross-spawn:
         specifier: ^8.0.0
         version: 8.0.0
@@ -96,6 +93,9 @@ importers:
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
+      '@xrpcode/core':
+        specifier: workspace:^
+        version: link:../core
       electron:
         specifier: ^33.0.0
         version: 33.4.11

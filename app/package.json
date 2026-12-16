@@ -1,6 +1,6 @@
 {
   "name": "@xrpcode/app",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "xrpVibe desktop app (background Electron app hosting the local API)",
   "author": "Cornell Cup Robotics",
@@ -16,7 +16,6 @@
     "@fastify/websocket": "^11.0.0",
     "@modelcontextprotocol/sdk": "^1",
     "@stoprocent/noble": "^2.8.0",
-    "@xrpcode/core": "workspace:^",
     "cross-spawn": "^8.0.0",
     "fastify": "^5.0.0",
     "pino": "^9.0.0",
@@ -26,6 +25,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@xrpcode/core": "workspace:^",
     "electron": "^33.0.0",
     "electron-builder": "^25.0.0",
     "esbuild": "^0.25.0",
