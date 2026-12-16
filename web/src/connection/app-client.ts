@@ -11,6 +11,7 @@ import {
   encodeXpp,
   robotErrorFromJson,
   type CloseReason,
+  type ControlInfo,
   type DirEntry,
   type ExecResult,
   type RobotInfo,
@@ -316,6 +317,14 @@ function fromHex(hex: string): Uint8Array {
 
 /** `RobotSession` backed by the app's HTTP API; each method maps to one route of `api.ts`. */
 export class AppRobotSession implements RobotSession {
+  // TODO(#131): placeholder lease support until the website session implements it.
+  readonly control: ControlInfo = { state: "controller", holder: null, reason: null };
+  onControl(_cb: (c: ControlInfo) => void): () => void {
+    return () => undefined; // TODO(#131)
+  }
+  claimControl(_takeover?: boolean): Promise<ControlInfo> {
+    return Promise.resolve(this.control); // TODO(#131)
+  }
   private readonly base: string;
   private infoCache: Promise<RobotInfo> | null = null;
   private socket: AppSocket | null = null;

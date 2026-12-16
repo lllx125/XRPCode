@@ -2,6 +2,7 @@
 // (specs/connection.md → Tests → console-filter.test.ts).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  LeaseNoticeFilter,
   ReplRobotSession,
   XppFilter,
   encodeXpp,
@@ -195,5 +196,55 @@ describe("session XPP channel", () => {
       .filter((p) => Buffer.from(p).toString("latin1") === "\r\x03").length;
     expect(interrupts).toBeGreaterThanOrEqual(2);
     expect(interrupts).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("LeaseNoticeFilter (#131)", () => {
+  const notice = "\x1b]xrp;lease;wifi;client-1\x07";
+  const str = (b: Uint8Array) => Buffer.from(b).toString("latin1");
+
+  it("removes and decodes a notice between console text", () => {
+    const f = new LeaseNoticeFilter();
+    const r = f.push(text("ab" + notice + "cd"));
+    expect(str(r.bytes)).toBe("abcd");
+    expect(r.notices).toEqual([{ transport: "wifi", clientId: "client-1" }]);
+    expect(f.holding).toBe(false);
+  });
+
+  it("finds a notice split at every byte position", () => {
+    const all = text("ab" + notice + "cd");
+    for (let cut = 0; cut <= all.length; cut++) {
+      const f = new LeaseNoticeFilter();
+      const a = f.push(all.slice(0, cut));
+      const b = f.push(all.slice(cut));
+      expect(str(cat(a.bytes, b.bytes))).toBe("abcd");
+      expect([...a.notices, ...b.notices]).toEqual([{ transport: "wifi", clientId: "client-1" }]);
+    }
+  });
+
+  it("passes ESC ] followed by other text through unchanged", () => {
+    const f = new LeaseNoticeFilter();
+    const input = "x\x1b]0;title\x07y\x1b[31mz";
+    const r = f.push(text(input));
+    expect(str(r.bytes)).toBe(input);
+    expect(r.notices).toEqual([]);
+    expect(f.holding).toBe(false);
+  });
+
+  it("releases 96 bytes without BEL unchanged", () => {
+    const f = new LeaseNoticeFilter();
+    const input = "\x1b]xrp;lease;usb;" + "a".repeat(96);
+    const r = f.push(text(input));
+    expect(str(cat(r.bytes, f.flush()))).toBe(input);
+    expect(r.notices).toEqual([]);
+  });
+
+  it("holds a partial notice and flush releases it", () => {
+    const f = new LeaseNoticeFilter();
+    const r = f.push(text("a\x1b]xrp;le"));
+    expect(str(r.bytes)).toBe("a");
+    expect(f.holding).toBe(true);
+    expect(str(f.flush())).toBe("\x1b]xrp;le");
+    expect(f.holding).toBe(false);
   });
 });

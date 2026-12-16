@@ -43,7 +43,12 @@ export function parseRobotStatus(json: unknown): RobotStatus | null {
     wifi: { ssid: str(wifi.ssid), ip: str(wifi.ip), rssi: num(wifi.rssi) },
     controller:
       controller && str(controller.client_id) !== null
-        ? { clientId: str(controller.client_id) as string, sinceMs: num(controller.since_ms) ?? 0 }
+        ? {
+            clientId: str(controller.client_id) as string,
+            sinceMs: num(controller.since_ms) ?? 0,
+            // Older services only reported Wi-Fi holders (#131).
+            transport: controller.transport === "usb" || controller.transport === "bluetooth" ? controller.transport : "wifi",
+          }
         : null,
     running: typeof json.running === "boolean" ? json.running : null,
     uptimeMs: num(json.uptime_ms) ?? 0,

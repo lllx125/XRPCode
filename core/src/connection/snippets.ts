@@ -15,6 +15,8 @@
  *  - Indentation is one space to keep uploads small (Bluetooth is slow).
  */
 
+import { RobotError } from "./types";
+
 /** Separator between a snippet's fixed template and its argument call. */
 export const SNIPPET_CALL_MARKER = "\n_x(*";
 
@@ -221,3 +223,48 @@ export const SNIPPET_IDENTIFY = String.raw`def _x():
   time.sleep_ms(250)
  l.off()
 _x()`;
+
+const LEASE_CLAIM = String.raw`def _x(i,t,k):
+ try:
+  from xrpcode import console as _c
+  print(_c.claim(i,t,k))
+ except ImportError:print('{"r":"none","t":null}')`;
+
+/**
+ * Claims the controller lease of the robot service (#131). Prints one JSON
+ * line `{"r": "granted" | "replaced_same" | "taken_over" | "busy" | "none",
+ * "t": <holder transport> | null}`; `none` when XRP local is not installed.
+ */
+export function SNIPPET_LEASE_CLAIM(clientId: string, transport: "usb" | "bluetooth", takeover: boolean): string {
+  return snippetCall(LEASE_CLAIM, [clientId, transport, takeover ? 1 : 0]);
+}
+
+/** Result of `SNIPPET_LEASE_CLAIM`. */
+export interface LeaseClaim {
+  r: "granted" | "replaced_same" | "taken_over" | "busy" | "none";
+  t: "usb" | "wifi" | "bluetooth" | null;
+}
+
+/** Parses the output of `SNIPPET_LEASE_CLAIM`; anything else throws `RobotError("protocol")`. */
+export function parseLeaseClaim(stdout: string): LeaseClaim {
+  try {
+    const v = JSON.parse(stdout.trim().split(/\r?\n/).pop() ?? "");
+    const results = ["granted", "replaced_same", "taken_over", "busy", "none"];
+    const kinds = ["usb", "wifi", "bluetooth"];
+    if (v && results.includes(v.r) && (v.t === null || kinds.includes(v.t))) return { r: v.r, t: v.t };
+  } catch {
+    // fall through
+  }
+  throw new RobotError("protocol", "Invalid lease claim reply: " + stdout.slice(0, 200));
+}
+
+const LEASE_RELEASE = String.raw`def _x(i):
+ try:
+  from xrpcode import console as _c
+  _c.release(i)
+ except ImportError:pass`;
+
+/** Releases the controller lease if `clientId` holds it; prints nothing (#131). */
+export function SNIPPET_LEASE_RELEASE(clientId: string): string {
+  return snippetCall(LEASE_RELEASE, [clientId]);
+}

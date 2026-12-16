@@ -51,6 +51,8 @@ import {
   BaseTransport,
   SNIPPET_IDENTIFY,
   SNIPPET_INFO,
+  SNIPPET_LEASE_CLAIM,
+  SNIPPET_LEASE_RELEASE,
   SNIPPET_RESET_BOT,
   XppFilter,
   base64Decode,
@@ -120,6 +122,8 @@ export interface FakeRobotOptions {
   missBanners?: number;
   /** Delay of each write piece in ms (default 0: one microtask). */
   writeDelayMs?: number;
+  /** `false`: the robot has no XRP local service, so lease claims print `none` (#131). */
+  service?: boolean;
 }
 
 /** What a code handler returns: stdout text, or both streams. */
@@ -326,6 +330,10 @@ export class FakeRobot {
   identifyCount = 0;
   /** Number of robot resets (Bluetooth stop). */
   resetCount = 0;
+  /** The controller lease holder (#131), like XRP local's `Lease`. */
+  lease: { clientId: string; transport: TransportKind } | null = null;
+  /** False when the fake simulates a robot without the service (claims print `none`). */
+  readonly service: boolean;
 
   // REPL state ---------------------------------------------------------------
   private mode: "friendly" | "raw" = "friendly";
@@ -349,6 +357,7 @@ export class FakeRobot {
     this.wifi = opts.wifi ?? { connected: false, ip: null };
     this.missBanners = opts.missBanners ?? 0;
     this.writeDelayMs = opts.writeDelayMs ?? 0;
+    this.service = opts.service ?? true;
     for (const [path, content] of Object.entries(opts.files ?? {})) this.writeFile(path, content);
     this.transport = new FakeTransport(this, this.kind, opts.host ?? "10.0.0.2");
   }
@@ -586,6 +595,24 @@ export class FakeRobot {
     }
     const copy = bytes.slice();
     this.outChain = this.outChain.then(() => this.transport.deliver(copy));
+  }
+
+  /** Emits a lease notice (`ESC ] xrp;lease;<transport>;<client id> BEL`) into the console output (#131). */
+  notice(transport: TransportKind, clientId: string): void {
+    this.out(`\x1b]xrp;lease;${transport};${clientId}\x07`);
+  }
+
+  /** `SNIPPET_LEASE_CLAIM`: same results as XRP local's `Lease.claim`; a takeover writes a notice. */
+  claimLease(clientId: string, transport: TransportKind, takeover: boolean): string {
+    const reply = (r: string, t: TransportKind | null) => JSON.stringify({ r, t });
+    if (!this.service) return reply("none", null);
+    const holder = this.lease;
+    if (holder && holder.clientId !== clientId && !takeover) return reply("busy", holder.transport);
+    this.lease = { clientId, transport };
+    if (!holder) return reply("granted", null);
+    if (holder.clientId === clientId) return reply("replaced_same", null);
+    this.notice(transport, clientId);
+    return reply("taken_over", null);
   }
 
   /** Robot → client XPP frame: console stream (USB/Wi-Fi) or `XPP.tx` (Bluetooth). */
@@ -914,6 +941,16 @@ const BUILTIN_TEMPLATES = new Map<string, Builtin>([
   [templateOf(snippetRemove("/")), (r, a) => r.fsRemove(s(a[0]))],
   [templateOf(snippetMkdir("/")), (r, a) => r.fsMkdir(s(a[0]))],
   [templateOf(snippetRun("/")), (r, a, ctx) => r.runProgram(s(a[0]), ctx)],
+  [
+    templateOf(SNIPPET_LEASE_CLAIM("x", "usb", false)),
+    (r, a) => r.claimLease(s(a[0]), s(a[1]) as TransportKind, n(a[2]) === 1),
+  ],
+  [
+    templateOf(SNIPPET_LEASE_RELEASE("x")),
+    (r, a) => {
+      if (r.lease?.clientId === s(a[0])) r.lease = null;
+    },
+  ],
 ]);
 
 // ---------------------------------------------------------------------------

@@ -99,7 +99,8 @@ export interface RobotStatus {
   xrplib: string | null;
   service: string | null;
   wifi: { ssid: string | null; ip: string | null; rssi: number | null };
-  controller: { clientId: string; sinceMs: number } | null;
+  /** Lease holder on any transport (#131), `null` when nobody holds the lease. */
+  controller: { clientId: string; sinceMs: number; transport: TransportKind } | null;
   /** `null` while the console is on Bluetooth. */
   running: boolean | null;
   uptimeMs: number;
@@ -117,6 +118,25 @@ export interface ExecResult {
   stderr: string;
 }
 
+/**
+ * Controller lease state of a session (#131): `pending` = not claimed yet
+ * (USB/Bluetooth before the first command), `controller` = may control the
+ * robot, `read_only` = another client controls it.
+ */
+export type ControlState = "pending" | "controller" | "read_only";
+
+export interface ControlInfo {
+  state: ControlState;
+  /** The lease holder's transport when known (`read_only` only). */
+  holder: TransportKind | null;
+  /**
+   * `busy`: another client holds the lease (the REPL is idle); `taken_over`:
+   * another client took over this session; `running`: a program runs and
+   * this session cannot tell who started it.
+   */
+  reason: "busy" | "taken_over" | "running" | null;
+}
+
 export type ConnectionState = "connecting" | "connected" | "switching" | "disconnected";
 
 /** One robot as listed by the Connection Panel (website and app). */
@@ -131,6 +151,8 @@ export interface RobotSummary {
   best: TransportKind | null;
   connection: { transport: TransportKind; pinned: boolean; state: ConnectionState } | null;
   running: boolean | null;
+  /** The connected session's controller lease state, `null` when not connected (#131). */
+  control: ControlInfo | null;
   /** True when the last USB probe could not open the port (held by another tab or program). */
   portBusy?: boolean;
   /** True while a USB port is queued or being probed to identify its robot. */
@@ -172,7 +194,7 @@ export class RobotError extends Error {
   }
 }
 
-/** A program is running, or another client holds the Wi-Fi lease. */
+/** A program is running, or another client holds the controller lease (#131). */
 export class RobotBusyError extends RobotError {
   constructor(message = "The robot is busy") {
     super("busy", message);

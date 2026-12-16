@@ -22,6 +22,7 @@ import {
   utf8Decode,
   type CloseReason,
   type ConnectionState,
+  type ControlInfo,
   type DirEntry,
   type ExecResult,
   type RobotInfo,
@@ -185,6 +186,15 @@ interface ActiveRun {
  * without the callers noticing.
  */
 export class ManagedSession implements RobotSession {
+  // TODO(#131): placeholder lease support until the app manager implements it.
+  readonly control: ControlInfo = { state: "controller", holder: null, reason: null };
+  onControl(_cb: (c: ControlInfo) => void): () => void {
+    return () => undefined; // TODO(#131)
+  }
+  claimControl(_takeover?: boolean): Promise<ControlInfo> {
+    return Promise.resolve(this.control); // TODO(#131)
+  }
+
   readonly robotId: string;
   private readonly host: SessionHost;
 
@@ -601,6 +611,7 @@ export class ConnectionManager implements SessionHost {
         best: null,
         connection: null,
         running: null,
+        control: null, // TODO(#131)
         lastSeen: k?.lastSeen ?? null,
         lastTransport: k?.lastTransport ?? null,
       };
@@ -617,6 +628,7 @@ export class ConnectionManager implements SessionHost {
       shortId,
       name: null,
       model: null,
+      control: null, // TODO(#131)
       transports: {},
       best: null,
       connection: null,

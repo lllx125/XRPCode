@@ -228,6 +228,7 @@ export class BrowserConnectionManager {
           shortId: k?.shortId ?? shortId,
           name: k?.name ?? (shortId ? defaultName(shortId) : null),
           model: k?.model ?? null,
+          control: null, // TODO(#131)
           transports: {},
           best: null,
           connection: null,
@@ -681,7 +682,7 @@ export class BrowserConnectionManager {
     for (;;) {
       try {
         const summary = (await this.list()).find((s) => s.id === robotId) ?? {
-          id: robotId, shortId: null, name: null, model: null, transports: {}, best: null, connection: null, running: null, lastSeen: null,
+          id: robotId, shortId: null, name: null, model: null, transports: {}, best: null, connection: null, running: null, control: null, lastSeen: null, // TODO(#131)
         };
         return await this.connect(summary, kind);
       } catch {

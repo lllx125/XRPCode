@@ -6,6 +6,7 @@ import {
   RobotError,
   RobotMismatchError,
   SNIPPET_INFO,
+  SNIPPET_LEASE_RELEASE,
   SNIPPET_RESET_BOT,
   STOPPED_BY_RESET,
   TransportClosedError,
@@ -18,7 +19,7 @@ import {
 } from "../../../core/src/index";
 import { BLE_STOP_MESSAGE, FakeRobot, type FakeRobotOptions } from "./fake-robot";
 
-async function setup(opts: FakeRobotOptions = {}, sessionOpts: { expectedId?: string } = {}) {
+async function setup(opts: FakeRobotOptions = {}, sessionOpts: { expectedId?: string; clientId?: string } = {}) {
   const fake = new FakeRobot(opts);
   await fake.transport.open();
   const session = new ReplRobotSession(fake.transport, sessionOpts);
@@ -300,5 +301,103 @@ describe("Bluetooth output limit", () => {
     expect(r.stdout).toBe("x".repeat(150) + "\r\n"); // 152 bytes fit in one 182-byte packet
     const long = await session.exec("print('y'*400)");
     expect(long.stdout.length).toBeLessThan(402);
+  });
+});
+
+describe("controller lease (#131)", () => {
+  const isClaim = (c: string) => c.includes("_c.claim(");
+
+  it("claims before the first command; granted gives controller", async () => {
+    const { fake, session } = await setup({}, { clientId: "me" });
+    expect(session.control.state).toBe("pending");
+    const seen: string[] = [];
+    session.onControl((c) => seen.push(c.state));
+    await session.info();
+    expect(fake.commands.findIndex(isClaim)).toBeLessThan(fake.commands.indexOf(SNIPPET_INFO));
+    expect(session.control).toEqual({ state: "controller", holder: null, reason: null });
+    expect(fake.lease).toEqual({ clientId: "me", transport: "usb" });
+    expect(seen).toEqual(["controller"]);
+  });
+
+  it("another holder gives read_only/busy; commands reject, info still works", async () => {
+    const { fake, session } = await setup({}, { clientId: "me" });
+    fake.lease = { clientId: "other", transport: "wifi" };
+    expect(await session.claimControl()).toEqual({ state: "read_only", holder: "wifi", reason: "busy" });
+    const count = fake.commands.length;
+    const written = fake.received.length;
+    await expect(session.listDir("/")).rejects.toBeInstanceOf(RobotBusyError);
+    await expect(session.run("/x.py", () => undefined)).rejects.toBeInstanceOf(RobotBusyError);
+    await expect(session.consoleWrite(utf8Encode("x"))).rejects.toBeInstanceOf(RobotBusyError);
+    await expect(session.stop()).rejects.toBeInstanceOf(RobotBusyError);
+    expect(fake.commands.length).toBe(count);
+    expect(fake.received.length).toBe(written);
+    expect((await session.info()).id).toBe("bd545c596a4d500a");
+  });
+
+  it("takeover claims the lease", async () => {
+    const { fake, session } = await setup({}, { clientId: "me" });
+    fake.lease = { clientId: "other", transport: "wifi" };
+    await session.claimControl();
+    expect(await session.claimControl(true)).toEqual({ state: "controller", holder: null, reason: null });
+    expect(fake.lease?.clientId).toBe("me");
+    await expect(session.listDir("/")).resolves.toBeDefined();
+  });
+
+  it("a notice with another id during run() makes it read-only; its own id is ignored", async () => {
+    const { fake, session } = await setup({}, { clientId: "me" });
+    await session.claimControl();
+    const out: string[] = [];
+    session.onConsole((d) => out.push(Buffer.from(d).toString()));
+    const { run } = await startLoop(fake, session);
+    fake.notice("usb", "me");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(session.control.state).toBe("controller");
+    fake.notice("wifi", "other");
+    const result = await run;
+    expect(result.stderr).toBe("taken over by another device");
+    expect(session.running).toBe(false);
+    expect(session.control).toEqual({ state: "read_only", holder: "wifi", reason: "taken_over" });
+    expect(out.join("")).not.toContain("xrp;lease");
+  });
+
+  it("a running program without a prompt gives read_only/running after only CR", async () => {
+    const { fake, session } = await setup();
+    await startLoop(fake, session);
+    const other = new ReplRobotSession(fake.transport, { clientId: "me" });
+    const before = fake.received.length;
+    expect(await other.claimControl()).toEqual({ state: "read_only", holder: null, reason: "running" });
+    expect(fake.received.slice(before).map((b) => Buffer.from(b).toString())).toEqual(["\r"]);
+    expect(fake.commands.some(isClaim)).toBe(false);
+    await session.stop();
+  });
+
+  it("claimControl(true) interrupts a foreign program, then claims", async () => {
+    const { fake, session } = await setup();
+    const { run } = await startLoop(fake, session);
+    const other = new ReplRobotSession(fake.transport, { clientId: "me" });
+    await other.claimControl();
+    expect(other.control.reason).toBe("running");
+    expect(await other.claimControl(true)).toEqual({ state: "controller", holder: null, reason: null });
+    await run;
+    expect(fake.lease?.clientId).toBe("me");
+  });
+
+  it("a robot without the service counts as controller", async () => {
+    const { session } = await setup({ service: false }, { clientId: "me" });
+    expect((await session.claimControl()).state).toBe("controller");
+  });
+
+  it("close() as controller releases the lease", async () => {
+    const { fake, session } = await setup({}, { clientId: "me" });
+    await session.claimControl();
+    expect(fake.lease).not.toBeNull();
+    await session.close();
+    expect(fake.commands.some((c) => c.startsWith(SNIPPET_LEASE_RELEASE("x").split("\n_x(")[0]))).toBe(true);
+    expect(fake.lease).toBeNull();
+  });
+
+  it("a Wi-Fi session starts as controller", async () => {
+    const { session } = await setup({ kind: "wifi" }, { clientId: "me" });
+    expect(session.control).toEqual({ state: "controller", holder: null, reason: null });
   });
 });
