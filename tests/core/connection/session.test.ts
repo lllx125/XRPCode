@@ -6,6 +6,7 @@ import {
   RobotError,
   RobotMismatchError,
   SNIPPET_INFO,
+  SNIPPET_LEASE_CLAIM,
   SNIPPET_LEASE_RELEASE,
   SNIPPET_RESET_BOT,
   STOPPED_BY_RESET,
@@ -385,6 +386,12 @@ describe("controller lease (#131)", () => {
   it("a robot without the service counts as controller", async () => {
     const { session } = await setup({ service: false }, { clientId: "me" });
     expect((await session.claimControl()).state).toBe("controller");
+  });
+
+  it("an older XRP local (console without claim/release) counts as none (#153)", () => {
+    // The fake cannot model a missing attribute, so assert the snippets catch it.
+    expect(SNIPPET_LEASE_CLAIM("me", "usb", false)).toContain("(ImportError,AttributeError)");
+    expect(SNIPPET_LEASE_RELEASE("me")).toContain("(ImportError,AttributeError)");
   });
 
   it("close() as controller releases the lease", async () => {

@@ -277,8 +277,8 @@ MicroPython source strings used by the session. Each prints compact lines (one J
 - `snippetRun(path)`: first the official memory clean-up from XRPWeb `executeLines` (delete every module from `sys.modules` except `ble`, `ble.*`, `XRPLib*` **and `xrpcode*`** (our robot service), delete user globals, `gc.collect()`), so a second run does not run out of memory and edited imported files are reloaded; then `exec(compile(open(path).read(), path, "exec"))` wrapped in `try`/`finally` that runs the reset-bot code.
 - `SNIPPET_IDENTIFY`: blinks `Pin("LED")` 6 times over 3 s.
 
-- `SNIPPET_LEASE_CLAIM(clientId: string, transport: "usb" | "bluetooth", takeover: boolean)` (#131): `try: from xrpcode import console as _c` / `print(_c.claim(<id>, <transport>, <0|1>))` / `except ImportError: print('{"r":"none","t":null}')`. Written in the `snippetCall` form like the other snippets. Prints one JSON line `{"r": "granted" | "replaced_same" | "taken_over" | "busy" | "none", "t": <holder transport> | null}`. `parseLeaseClaim(stdout)` returns it (anything else → `RobotError("protocol")`).
-- `SNIPPET_LEASE_RELEASE(clientId: string)`: `console.release(<id>)` inside the same `try/except ImportError: pass`; prints nothing.
+- `SNIPPET_LEASE_CLAIM(clientId: string, transport: "usb" | "bluetooth", takeover: boolean)` (#131): `try: from xrpcode import console as _c` / `print(_c.claim(<id>, <transport>, <0|1>))` / `except (ImportError, AttributeError): print('{"r":"none","t":null}')` (an older XRP local has `console` but no `claim`, #153). Written in the `snippetCall` form like the other snippets. Prints one JSON line `{"r": "granted" | "replaced_same" | "taken_over" | "busy" | "none", "t": <holder transport> | null}`. `parseLeaseClaim(stdout)` returns it (anything else → `RobotError("protocol")`).
+- `SNIPPET_LEASE_RELEASE(clientId: string)`: `console.release(<id>)` inside the same `try/except (ImportError, AttributeError): pass`; prints nothing.
 
 ### core/src/connection/xpp.ts
 

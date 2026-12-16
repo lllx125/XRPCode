@@ -228,7 +228,7 @@ const LEASE_CLAIM = String.raw`def _x(i,t,k):
  try:
   from xrpcode import console as _c
   print(_c.claim(i,t,k))
- except ImportError:print('{"r":"none","t":null}')`;
+ except (ImportError,AttributeError):print('{"r":"none","t":null}')`;
 
 /**
  * Claims the controller lease of the robot service (#131). Prints one JSON
@@ -262,7 +262,7 @@ const LEASE_RELEASE = String.raw`def _x(i):
  try:
   from xrpcode import console as _c
   _c.release(i)
- except ImportError:pass`;
+ except (ImportError,AttributeError):pass`;
 
 /** Releases the controller lease if `clientId` holds it; prints nothing (#131). */
 export function SNIPPET_LEASE_RELEASE(clientId: string): string {
