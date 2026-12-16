@@ -3,6 +3,7 @@
 import { BookOpen, Download } from "lucide-react";
 import { Link } from "react-router";
 import { useConnection } from "@/connection/react";
+import { CupLogoLink } from "@/site/CupLogo";
 import { useTranslation } from "@/site/i18n";
 import { isPhone } from "@/site/routes";
 import { ThemeToggle } from "@/site/theme";
@@ -35,6 +36,8 @@ export function SiteHeader() {
             <BookOpen size={18} aria-hidden />
           </Link>
           <ThemeToggle />
+          {/* Cornell Cup Robotics logo: hidden on phones (#128, #144). */}
+          {!isPhone() && <CupLogoLink />}
         </div>
       </div>
     </header>

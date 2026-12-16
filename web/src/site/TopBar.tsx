@@ -2,6 +2,7 @@ import { BookOpen, Bot, Cable, Code, Download, Gamepad2, Lock, Sparkles, Square 
 import type { ComponentType } from "react";
 import { Link, NavLink } from "react-router";
 import { useControl } from "@/control/ControlBridge";
+import { CupLogoLink } from "./CupLogo";
 import { useTranslation } from "./i18n";
 import type { CurrentRobot } from "./RobotContext";
 import { useMediaQuery } from "./media";
@@ -179,6 +180,8 @@ export function TopBar({
           </Link>
         )}
         <ThemeToggle />
+        {/* Cornell Cup Robotics logo: laptops/tablets only, hidden on phones (#144). */}
+        {!narrow && <CupLogoLink />}
       </div>
     </header>
   );

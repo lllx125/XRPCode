@@ -13,6 +13,7 @@ vi.mock("@/vendor/xrpweb/locales/es/es.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/en/blockly.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/es/blockly.json", () => ({ default: {} }));
 
+import { SiteHeader } from "../../../web/src/site/SiteHeader";
 import { TopBar } from "../../../web/src/site/TopBar";
 import { ThemeProvider } from "../../../web/src/site/theme";
 import { useControl } from "./mock-modules";
@@ -125,13 +126,39 @@ describe("TopBar", () => {
     expect(await screen.findByTestId("gamepad-indicator")).toHaveAttribute("title", "Gamepad: Xbox");
   });
 
-  it("shows the icon-only Docs link and removes the Cornell Cup logo link (#128)", async () => {
+  it("shows the icon-only Docs link (#128)", async () => {
     const { unmount } = renderBar(robot(false));
     const docs = await screen.findByRole("link", { name: "Docs" });
     expect(docs).toHaveAttribute("href", "/docs");
     expect(docs.textContent).toBe("");
-    expect(screen.queryByRole("link", { name: "Cornell Cup Robotics home page" })).toBeNull();
     unmount();
+  });
+
+  it("shows the Cup logo link on desktop and hides it on phones, in TopBar and SiteHeader (#144)", async () => {
+    const name = "Cornell Cup Robotics home page";
+    const header = () => (
+      <MemoryRouter>
+        <ThemeProvider>
+          <SiteHeader />
+        </ThemeProvider>
+      </MemoryRouter>
+    );
+    // Desktop: both bars show the link to CUP_HOME_URL.
+    const bar = renderBar(robot(false));
+    expect(await screen.findByRole("link", { name })).toHaveAttribute("href", "https://cornellcuprobotics.com");
+    bar.unmount();
+    const site = render(header());
+    expect(await screen.findByRole("link", { name })).toHaveAttribute("href", "https://cornellcuprobotics.com");
+    site.unmount();
+    // Phone: absent from both.
+    mockWidth(true);
+    const phoneBar = renderBar(robot(false));
+    await screen.findByTestId("status-chip");
+    expect(screen.queryByRole("link", { name })).toBeNull();
+    phoneBar.unmount();
+    render(header());
+    await screen.findByRole("link", { name: "Docs" });
+    expect(screen.queryByRole("link", { name })).toBeNull();
   });
 
   it("has no Help or Settings button", async () => {
