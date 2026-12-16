@@ -16,7 +16,7 @@ import { MotorContextMenu } from "./MotorContextMenu";
 import { ImportModelDialog } from "./ImportModelDialog";
 import { LiveWire, Motors, type WireEnd } from "./Motors";
 import { NoteCards } from "./NoteCards";
-import { RobotModel, useCustomModel } from "./RobotModel";
+import { RobotModel, customModelBanner, useCustomModel } from "./RobotModel";
 import { StatusPanel } from "./StatusPanel";
 import { saveThumbnail } from "./thumbnail";
 import { MAX_MOTORS, type Chassis, type MotorType, type TwinFile, type TwinModel, type TwinMotor, type Vec3 } from "./twin-file";
@@ -86,7 +86,7 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
   const root = useRef<HTMLDivElement>(null);
   /** Where each motor's wire starts (reported by Motors), for the live wire. */
   const motorEnds = useRef(new Map<string, WireEnd>());
-  const custom = useCustomModel(robotId, twin.model);
+  const custom = useCustomModel(robot, twin.model);
 
   useEffect(() => setMounted(true), []);
   useEffect(() => {
@@ -266,7 +266,11 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
 
   const selectedConnector = selection?.kind === "connector" ? byId.get(selection.id) : undefined;
   const menuMotor = menu ? twin.motors.find((m) => m.id === menu.motorId) : undefined;
-  const missingModel = twin.chassis === "custom" && !!twin.model && custom.status === "missing";
+  // Why the custom model is not drawn (loading, offline, not on the robot...), if it is not (#141).
+  const modelBanner =
+    twin.chassis === "custom" && twin.model
+      ? customModelBanner(custom, twin.model, robot.summary?.connection?.transport === "bluetooth")
+      : null;
   // While wiring, every port the motor may take glows: free ones and its own.
   const freePorts = useMemo(
     () => (wiring ? new Set((connectors ?? []).filter((c) => !usedPorts.has(c.id) || twin.motors.find((m) => m.port === c.id)?.id === wiring.motorId).map((c) => c.id)) : undefined),
@@ -275,7 +279,9 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
   const labelOf = (portId: string | null) => (portId ? (byId.get(portId)?.label ?? portId) : null);
 
   // The chip at the bottom: wiring instructions, a temporary hint, or the gizmo mode.
-  const chip = wiring
+  const chip = custom.saving
+    ? "Saving model to robot…"
+    : wiring
     ? hint ?? "Click a port on the board to connect"
     : hint ?? (selection?.kind === "motor" || selection?.kind === "board"
         ? gizmoMode === "translate"
@@ -427,15 +433,20 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
       )}
       </div>
 
-      {(error || mapError || noMap || missingModel || readOnly) && (
+      {(error || mapError || noMap || modelBanner || readOnly) && (
         <div role="status" className="pointer-events-auto w-full sm:max-w-md space-y-2 text-left sm:text-center text-xs sm:text-sm [&>p]:max-sm:py-1.5">
           {readOnly && <p className="banner banner-brand rounded-xl border backdrop-blur-md">Connect once to customize this robot.</p>}
           {error && <p className="banner banner-danger rounded-xl border backdrop-blur-md">{error}</p>}
           {mapError && <p className="banner banner-danger rounded-xl border backdrop-blur-md">Could not load the connector map.</p>}
           {noMap && <p className="banner rounded-xl border backdrop-blur-md">No connector map for this board yet.</p>}
-          {missingModel && (
+          {modelBanner && (
             <p className="banner banner-warning rounded-xl border backdrop-blur-md">
-              This robot's custom model ({twin.model!.name}) is on another computer. Import it here to see it.
+              {modelBanner}
+              {custom.status === "error" && (
+                <button type="button" className="btn btn-secondary btn-sm ml-2" onClick={custom.retry}>
+                  Try again
+                </button>
+              )}
             </p>
           )}
         </div>
@@ -497,7 +508,8 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
       )}
       {importing && robotId && (
         <ImportModelDialog
-          robotId={robotId}
+          robot={robot}
+          currentModelBytes={twin.model?.bytes ?? 0}
           onClose={() => setImporting(false)}
           onSaved={(model: TwinModel) => {
             // Clear the selection first, then select the (reset) board on the new model (#113).

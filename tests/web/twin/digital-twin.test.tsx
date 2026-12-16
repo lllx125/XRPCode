@@ -174,13 +174,13 @@ describe("DigitalTwin", () => {
     expect(JSON.parse(localStorage.getItem("xrpcode.twin.rid")!).chassis).toBe("none");
   });
 
-  it("shows the banner when the custom model is not stored on this computer", async () => {
+  it("shows the banner when the custom model is not on the robot or cached (#141)", async () => {
     cacheTwin({
       chassis: "custom",
       model: { sha256: "ff", name: "my-xrp.glb", bytes: 1, transform: { scale: 1, rotation: [0, 0, 0], position: [0, 0, 0] }, board: { position: [0, 0, 0], rotation: [0, 0, 0] } },
     });
     render(<DigitalTwin robot={robot()} />);
-    expect(await screen.findByText(/my-xrp\.glb\) is on another computer/)).toBeInTheDocument();
+    expect(await screen.findByText(/my-xrp\.glb\) is not on the robot/)).toBeInTheDocument();
   });
 
   it("is read-only without a robot id", async () => {

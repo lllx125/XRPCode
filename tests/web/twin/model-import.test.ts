@@ -73,6 +73,14 @@ describe("convertModel", () => {
     expect(r.trianglesAfter).toBeLessThanOrEqual(150_000);
   }, 60_000);
 
+  it("shrinks to fit maxBytes (#141) and refuses when even 2 000 triangles do not fit", async () => {
+    const data = gridStl(317); // 200 978 triangles
+    const r = await convertModel("big.stl", data.slice(0), undefined, { maxBytes: 200_000 });
+    expect(r.glb.length).toBeLessThanOrEqual(200_000);
+    expect(r.trianglesAfter).toBeLessThan(150_000);
+    await expect(convertModel("big.stl", data.slice(0), undefined, { maxBytes: 1_000 })).rejects.toThrow(/too large for the robot/);
+  }, 120_000);
+
   it("keeps the node count of a two-node GLB", async () => {
     const doc = new Document();
     const buf = doc.createBuffer();

@@ -1,11 +1,13 @@
 // Import one custom 3D model: convert in a worker, align (units, up axis, rotation,
-// always on the ground), preview, and store it in IndexedDB.
+// always on the ground), preview, and save it on the robot (#141), with a copy in IndexedDB.
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { Modal } from "@/site/Modal";
-import { modelStore, sha256Hex } from "./model-store";
+import type { CurrentRobot } from "@/site/RobotContext";
+import { formatBytes, modelStore, sha256Hex } from "./model-store";
+import { bluetoothMinutes, MAX_ROBOT_MODEL_BYTES, robotModelBudget, uploadRobotModel } from "./robot-model-file";
 import { loadGlb } from "./RobotModel";
 import type { ConvertResult, WorkerMessage } from "./model-import.worker";
 import { DEFAULT_BOARD_PLACEMENT, type TwinModel, type Vec3 } from "./twin-file";
@@ -48,11 +50,11 @@ export function alignTransform(
 }
 
 /** Runs the conversion in a Worker; 3MF needs `DOMParser`, so it runs on the main thread. */
-async function convert(file: File, onProgress: (s: string) => void): Promise<ConvertResult> {
+async function convert(file: File, onProgress: (s: string) => void, maxBytes: number): Promise<ConvertResult> {
   const data = await file.arrayBuffer();
   if (file.name.toLowerCase().endsWith(".3mf")) {
     const { convertModel } = await import("./model-import.worker");
-    return convertModel(file.name, data, onProgress);
+    return convertModel(file.name, data, onProgress, { maxBytes });
   }
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./model-import.worker.ts", import.meta.url), { type: "module" });
@@ -68,7 +70,7 @@ async function convert(file: File, onProgress: (s: string) => void): Promise<Con
       worker.terminate();
       reject(new Error(e.message));
     };
-    worker.postMessage({ fileName: file.name, data }, [data]);
+    worker.postMessage({ fileName: file.name, data, maxBytes }, [data]);
   });
 }
 
@@ -97,12 +99,21 @@ function Preview({ glb, transform }: { glb: Uint8Array; transform: TwinModel["tr
 }
 
 interface Props {
-  robotId: string;
+  robot: CurrentRobot;
+  /** Size of the model.glb on the robot now (0 if none): the new file replaces it. */
+  currentModelBytes?: number;
   onSaved(model: TwinModel): void;
   onClose(): void;
 }
 
-export function ImportModelDialog({ robotId, onSaved, onClose }: Props) {
+export function ImportModelDialog({ robot, currentModelBytes = 0, onSaved, onClose }: Props) {
+  const { robotId, session } = robot;
+  const running = !!(robot.summary?.running ?? session?.running);
+  const bluetooth = robot.summary?.connection?.transport === "bluetooth";
+  /** Bytes the robot can take for the model, measured when the dialog opens (null: unknown). */
+  const [budget, setBudget] = useState<number | null>(null);
+  /** Upload progress 0..1 while saving, null otherwise. */
+  const [saving, setSaving] = useState<number | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -111,6 +122,19 @@ export function ImportModelDialog({ robotId, onSaved, onClose }: Props) {
   const [upAxis, setUpAxis] = useState<"y" | "z">("y");
   const [quarterTurns, setQuarterTurns] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+
+  // Measure the robot's free space once a session that is not running is available.
+  useEffect(() => {
+    if (!session || running) return;
+    let live = true;
+    robotModelBudget(session, currentModelBytes).then(
+      (b) => live && setBudget(b),
+      () => {}, // unknown: the conversion falls back to the 1 MiB cap
+    );
+    return () => {
+      live = false;
+    };
+  }, [session, running, currentModelBytes]);
 
   const transform = useMemo(
     () => (result ? alignTransform(result.bbox, { unit, upAxis, quarterTurns, sitOnGround: true }) : null),
@@ -123,7 +147,7 @@ export function ImportModelDialog({ robotId, onSaved, onClose }: Props) {
     setError(null);
     setResult(null);
     try {
-      setResult(await convert(f, setProgress));
+      setResult(await convert(f, setProgress, budget ?? MAX_ROBOT_MODEL_BYTES));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -131,11 +155,15 @@ export function ImportModelDialog({ robotId, onSaved, onClose }: Props) {
     }
   }
 
+  /** Upload to the robot, cache locally, and only then tell the page (so twin.json never points at a missing file). */
   async function save() {
-    if (!result || !file || !transform) return;
+    if (!result || !file || !transform || !session || !robotId) return;
+    setError(null);
+    setSaving(0);
     try {
       const sha256 = await sha256Hex(result.glb);
-      await modelStore.putModel(robotId, sha256, result.glb); // replaces the previous model of this robot
+      await uploadRobotModel(session, result.glb, (done, total) => setSaving(total > 0 ? done / total : 0));
+      await modelStore.putModel(robotId, sha256, result.glb); // replaces the previous cached model of this robot
       onSaved({
         sha256,
         name: file.name,
@@ -146,8 +174,11 @@ export function ImportModelDialog({ robotId, onSaved, onClose }: Props) {
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      setSaving(null);
     }
   }
+
+  const canSave = !!result && !!session && !running && !!robotId && saving === null;
 
   const kb = (n: number) => `${(n / 1024).toFixed(0)} KB`;
   return (
@@ -161,6 +192,11 @@ export function ImportModelDialog({ robotId, onSaved, onClose }: Props) {
         onChange={(e) => pick(e.target.files?.[0])}
       />
       {progress && <p className="mt-2 text-sm text-muted">{progress}...</p>}
+      {saving !== null && (
+        <p className="mt-2 text-sm text-muted">
+          Saving to the robot… {Math.round(saving * 100)}%{bluetooth && result ? ` (about ${bluetoothMinutes(result.glb.length)} min)` : ""}
+        </p>
+      )}
       {error && <p role="alert" className="mt-2 banner banner-danger rounded-lg border text-sm">{error}</p>}
       {result && transform && file && (
         <>
@@ -169,6 +205,7 @@ export function ImportModelDialog({ robotId, onSaved, onClose }: Props) {
           </div>
           <p className="mt-2 text-xs text-muted">
             {kb(file.size)} to {kb(result.glb.length)}; {result.trianglesBefore.toLocaleString()} to {result.trianglesAfter.toLocaleString()} triangles
+            {budget !== null && ` · ${kb(result.glb.length)} of ${formatBytes(budget)} available on the robot`}
           </p>
           <div className="mt-2 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
             <label className="label flex items-center gap-2">
@@ -196,7 +233,13 @@ export function ImportModelDialog({ robotId, onSaved, onClose }: Props) {
         <button type="button" className="btn btn-secondary" onClick={onClose}>
           Cancel
         </button>
-        <button type="button" disabled={!result} className="btn btn-primary" onClick={save}>
+        <button
+          type="button"
+          disabled={!canSave}
+          title={session && !running ? undefined : "Connect the robot (and stop any program) to save the model to it"}
+          className="btn btn-primary"
+          onClick={save}
+        >
           Save
         </button>
       </div>

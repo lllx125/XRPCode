@@ -1,5 +1,6 @@
-// Custom 3D models and thumbnails live in the browser's IndexedDB, keyed by robot id
-// (never on the robot: minimal robot rule). See specs/digital-twin.md -> model-store.ts.
+// Local IndexedDB storage, keyed by robot id: thumbnails, and (since #141) only a cache of the
+// custom model, whose master copy is /lib/xrpcode/model.glb on the robot (robot-model-file.ts).
+// See specs/digital-twin.md -> model-store.ts.
 
 export const MAX_MODEL_BYTES = 20 * 1024 * 1024;
 export const MAX_THUMBNAIL_BYTES = 200 * 1024;
@@ -8,6 +9,12 @@ const DB_NAME = "xrpcode";
 const DB_VERSION = 1;
 const MODELS = "twinModels";
 const THUMBS = "twinThumbnails";
+
+/** "412 KB", "3.2 MB": sizes in banners and the import dialog (1 MiB prints as "1 MB"). */
+export function formatBytes(n: number): string {
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
+  return `${Math.round(n / 1024)} KB`;
+}
 
 export interface StoredModel {
   sha256: string;

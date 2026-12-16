@@ -7,7 +7,9 @@ import { snapRotation } from "./Motors";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "meshoptimizer";
 import { siteAssetUrl } from "@/site/asset-url";
-import { modelStore } from "./model-store";
+import type { CurrentRobot } from "@/site/RobotContext";
+import { formatBytes } from "./model-store";
+import { bluetoothMinutes, MAX_ROBOT_MODEL_BYTES, useRobotModel, type RobotModelStatus } from "./robot-model-file";
 import type { Chassis, TwinModel, Vec3 } from "./twin-file";
 
 export const STANDARD_MODEL_URL = "/models/xrp/xrp.glb";
@@ -43,38 +45,81 @@ export function loadGlb(bytes: Uint8Array): Promise<THREE.Group> {
   return new Promise((resolve, reject) => loader.parse(copy, "", (g) => resolve(g.scene), reject));
 }
 
-export type CustomModelState =
-  | { status: "none" }
-  | { status: "loading" }
-  | { status: "missing" } // set in twin.json but not stored in this browser
-  | { status: "ready"; scene: THREE.Group };
+/**
+ * What the page knows about the custom model: the `useRobotModel` status (cache, robot
+ * download, ...) plus the parsed three.js scene once the bytes are `ready` (#141).
+ */
+export interface CustomModelState {
+  status: RobotModelStatus;
+  /** The parsed model; set only when `status` is `ready`. */
+  scene: THREE.Group | null;
+  /** Download progress 0..1 while `downloading`. */
+  progress: number;
+  error: string | null;
+  /** "Only on this computer" notice for a legacy model that does not fit the robot. */
+  notice: string | null;
+  /** A legacy model is being copied to the robot in the background. */
+  saving: boolean;
+  retry(): void;
+}
 
-/** Loads the custom model of `robotId` from IndexedDB when `model` is set. */
-export function useCustomModel(robotId: string | null, model: TwinModel | null): CustomModelState {
-  const [state, setState] = useState<CustomModelState>({ status: model ? "loading" : "none" });
-  const sha = model?.sha256 ?? null;
+/** Gets the custom model of `robot` (cache or robot file, see `useRobotModel`) and parses it. */
+export function useCustomModel(robot: CurrentRobot, model: TwinModel | null): CustomModelState {
+  const file = useRobotModel(robot, model);
+  const [parsed, setParsed] = useState<{ bytes: Uint8Array; scene: THREE.Group } | null>(null);
+  const [parseError, setParseError] = useState<{ bytes: Uint8Array; message: string } | null>(null);
   useEffect(() => {
-    if (!robotId || !sha) {
-      setState({ status: "none" });
-      return;
-    }
+    const bytes = file.bytes;
+    if (!bytes) return;
     let cancelled = false;
-    setState({ status: "loading" });
-    (async () => {
-      try {
-        const stored = await modelStore.getModel(robotId);
-        if (!stored || stored.sha256 !== sha) return !cancelled && setState({ status: "missing" });
-        const scene = await loadGlb(stored.bytes);
-        if (!cancelled) setState({ status: "ready", scene });
-      } catch {
-        if (!cancelled) setState({ status: "missing" });
-      }
-    })();
+    loadGlb(bytes).then(
+      (scene) => !cancelled && setParsed({ bytes, scene }),
+      (e) => !cancelled && setParseError({ bytes, message: e instanceof Error ? e.message : String(e) }),
+    );
     return () => {
       cancelled = true;
     };
-  }, [robotId, sha]);
-  return state;
+  }, [file.bytes]);
+
+  const scene = file.bytes && parsed?.bytes === file.bytes ? parsed.scene : null;
+  const failed = file.bytes && parseError?.bytes === file.bytes ? parseError.message : null;
+  // `ready` bytes are still being parsed for a moment: show them as a finished download.
+  const status: RobotModelStatus = failed ? "error" : file.status === "ready" && !scene ? "downloading" : file.status;
+  return {
+    status,
+    scene: status === "ready" ? scene : null,
+    progress: file.status === "ready" ? 1 : file.progress,
+    error: failed ?? file.error,
+    notice: file.notice,
+    saving: file.saving,
+    retry: file.retry,
+  };
+}
+
+/**
+ * The banner shown while the custom model is not drawn (#141), or null when there is nothing
+ * to say. `bluetooth` adds the slow-link estimate to the download message.
+ */
+export function customModelBanner(custom: CustomModelState, model: TwinModel, bluetooth: boolean): string | null {
+  const size = formatBytes(model.bytes);
+  switch (custom.status) {
+    case "downloading": {
+      const slow = bluetooth ? ` (Bluetooth is slow: about ${bluetoothMinutes(model.bytes)} min)` : "";
+      return `Loading the custom model from the robot… ${Math.round(custom.progress * 100)}%${slow}`;
+    }
+    case "offline":
+      return `Connect to the robot to load its custom model (${model.name}).`;
+    case "busy":
+      return "Stop the program to load the custom model.";
+    case "missing":
+      return `This robot's custom model (${model.name}) is not on the robot. Import it again.`;
+    case "too-large":
+      return `This custom model (${model.name}, ${size}) is too large to store on the robot (at most ${formatBytes(MAX_ROBOT_MODEL_BYTES)}). Import it again to shrink it.`;
+    case "error":
+      return custom.error ?? "Could not load the custom model.";
+    default:
+      return custom.notice; // ready: only the "only on this computer" notice, if any
+  }
 }
 
 /**
@@ -111,7 +156,7 @@ export function RobotModel({ chassis, model, custom, boardSelected, gizmoMode = 
   const gltf = useGLTF(siteAssetUrl(STANDARD_MODEL_URL));
   // The custom robot is shown only when chosen and loaded; otherwise the standard model
   // (also while a custom model is loading or stored on another computer).
-  const useCustom = chassis === "custom" && !!model && custom.status === "ready";
+  const useCustom = chassis === "custom" && !!model && custom.status === "ready" && !!custom.scene;
   // Clone so edits (board placement) never touch the cached GLTF shared by the page. The
   // custom case moves the board out of the clone, so switching mode needs a fresh clone.
   const standard = useMemo(
@@ -125,7 +170,7 @@ export function RobotModel({ chassis, model, custom, boardSelected, gizmoMode = 
 
   // For a custom model the board is moved out of the standard chassis and placed per twin.json.
   const customRoot = useMemo(() => {
-    if (!useCustom || !model || custom.status !== "ready" || !board) return null;
+    if (!useCustom || !model || !custom.scene || !board) return null;
     const root = new THREE.Group();
     const scene = custom.scene.clone(true);
     groundChassis(scene, model.transform);
