@@ -81,7 +81,8 @@ function NoteCard({ note, port, connector, dark, readOnly, onSelect, onMove }: N
   /** The press in progress: where it started (client px) and the drag plane through the card. */
   const drag = useRef<{ x: number; y: number; moved: boolean; plane: THREE.Plane } | null>(null);
 
-  // The wire leaves the card toward the port and enters the port along its normal.
+  // The note's position is the anchor dot under the card; the wire leaves the anchor toward the
+  // port and enters the port along its normal, so it ends exactly at the dot.
   const curve = useMemo(() => {
     const from = new THREE.Vector3(...position);
     const to = new THREE.Vector3(...port.position);
@@ -133,17 +134,16 @@ function NoteCard({ note, port, connector, dark, readOnly, onSelect, onMove }: N
   return (
     <>
       <GlowingWire curve={curve} dark={dark} />
-      {/* Html keeps the card a flat 2D element that always faces the camera; the low z-index
+      {/* Html (not centered) puts its origin at the anchor; the wrapper below lifts the card
+          above it. It stays a flat 2D element that always faces the camera; the low z-index
           range keeps it under the page's toolbar and panels. */}
-      <Html center position={position} zIndexRange={[20, 0]}>
+      <Html position={position} zIndexRange={[20, 0]}>
         <div
           role="button"
           tabIndex={0}
           aria-label={`Note: ${note.text}`}
-          className={
-            "flex flex-col items-start select-none " +
-            (readOnly ? "cursor-pointer" : live ? "cursor-grabbing" : "cursor-grab")
-          }
+          style={{ transform: "translate(-50%, calc(-100% - 6px))" }}
+          className={"relative select-none " + (readOnly ? "cursor-pointer" : live ? "cursor-grabbing" : "cursor-grab")}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -154,24 +154,45 @@ function NoteCard({ note, port, connector, dark, readOnly, onSelect, onMove }: N
             }
           }}
         >
-          {portLabel && (
-            <span
-              className="max-w-[13rem] truncate rounded-t-md border-2 border-b-0 px-2 py-0.5 text-[10px] font-semibold leading-tight text-neutral-950"
-              style={color ? { backgroundColor: color, borderColor: color } : undefined}
-            >
-              {portLabel}
-            </span>
-          )}
           <div
-            style={color ? { borderColor: color } : undefined}
+            data-testid="note-card"
+            style={
+              color
+                ? { borderColor: color, boxShadow: `0 0 0 3px color-mix(in srgb, ${color} 18%, transparent)` }
+                : undefined
+            }
             className={
-              "w-max max-w-[14rem] whitespace-pre-wrap break-words rounded-xl border-2 bg-surface/90 px-2.5 py-1.5 text-xs text-fg shadow-pop backdrop-blur-md " +
-              (portLabel ? "rounded-tl-none" : "border-line")
+              "w-max min-w-[6rem] max-w-[14rem] overflow-hidden rounded-xl border-[1.5px] bg-surface/95 text-fg shadow-pop backdrop-blur-md " +
+              (color ? "" : "border-line")
             }
           >
-            {note.text}
-            {note.link && <Link2 size={12} className="ml-1 inline align-[-2px] text-muted" aria-hidden />}
+            {portLabel && color && (
+              <div
+                data-testid="note-header"
+                className="flex items-center gap-1.5 px-2.5 py-1"
+                style={{ backgroundColor: `color-mix(in srgb, ${color} 15%, transparent)` }}
+              >
+                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />
+                <span className="truncate text-[10px] font-semibold uppercase tracking-wide text-fg/80">{portLabel}</span>
+              </div>
+            )}
+            <div className="whitespace-pre-wrap break-words px-2.5 py-1.5 text-xs leading-snug">
+              {note.text}
+              {note.link && <Link2 size={12} className="ml-1 inline align-[-2px] text-muted" aria-hidden />}
+            </div>
           </div>
+          {/* Stem and anchor dot: the dot's center is the note's position, where the wire ends. */}
+          <span
+            aria-hidden
+            className="absolute left-1/2 top-full h-[6px] w-px -translate-x-1/2"
+            style={{ backgroundColor: color ?? "var(--color-line, currentColor)" }}
+          />
+          <span
+            data-testid="note-anchor"
+            aria-hidden
+            className={"absolute left-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-surface" + (color ? "" : " bg-line")}
+            style={{ top: "calc(100% + 6px)", ...(color ? { backgroundColor: color } : {}) }}
+          />
         </div>
       </Html>
     </>
