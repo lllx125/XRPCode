@@ -106,6 +106,12 @@ describe("ControlPanel", () => {
     expect(screen.queryByRole("menuitemradio", { name: "None" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Reload panels" })).toBeNull();
     expect(screen.getByRole("menuitemradio", { name: "Default gamepad" })).toBeInTheDocument();
+    // #150: one separator only (above the actions), Add custom panel before Edit layout.
+    const menu = screen.getByRole("menu");
+    expect(menu.querySelectorAll('[role="separator"]').length).toBe(1);
+    expect(Array.from(menu.children).map((c) => c.getAttribute("role") === "separator" ? "|" : c.textContent)).toEqual([
+      "Default gamepad", ...Array(menu.children.length - 4).fill("Arm"), "|", "Add custom panel", "Edit layout",
+    ]);
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Default gamepad" }));
     expect(await screen.findByText("LB")).toBeInTheDocument();
     expect(localStorage.getItem("xrpcode.control.selected.rid")).toBe("default");
@@ -138,13 +144,13 @@ describe("ControlPanel", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/readout/);
   });
 
-  it("Custom panel writes /panels/<slug>.json from default, selects it and opens it in Code; an existing file asks first", async () => {
+  it("Add custom panel writes /panels/<slug>.json from default, selects it and opens it in Code; an existing file asks first", async () => {
     const s = session({ mkdir: vi.fn(async () => {}) });
     renderPanel(s);
     await screen.findByText("LB");
     const prompt = vi.spyOn(window, "prompt").mockReturnValue("My Arm");
     fireEvent.click(screen.getByRole("button", { name: "Layout" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Custom panel" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add custom panel" }));
     await waitFor(() => expect(s.writeFile).toHaveBeenCalledTimes(1));
     const [path, bytes] = s.writeFile.mock.calls[0];
     expect(path).toMatch(/^\/panels\/.+\.json$/);

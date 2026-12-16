@@ -1,7 +1,7 @@
 // The layout dropdown of the Control Panel header (issue #97, #136): Default gamepad, the robot's
 // panels, and the editing actions. See specs/control-panel.md.
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, Plus, TriangleAlert } from "lucide-react";
 import { useTranslation } from "@/site/i18n";
 import type { PanelEntry, Selection } from "./registry";
 
@@ -15,7 +15,7 @@ export interface LayoutPickerProps {
   canEdit: boolean;
   /** A program is running: robot commands (writing files) are refused. */
   busy?: boolean;
-  /** Hides Edit layout and Custom panel (robot page without a Code tab). */
+  /** Hides Edit layout and Add custom panel (robot page without a Code tab). */
   hideEdit?: boolean;
 }
 
@@ -94,7 +94,6 @@ export function LayoutPicker({ entries, selection, onSelect, onEdit, onNewFromDe
       {open && (
         <div ref={menu} role="menu" className="card absolute left-0 top-full mt-1 z-20 w-64 max-h-80 overflow-auto p-1 shadow-pop text-left">
           <Item checked={selection === "default"} onClick={() => pick("default")}>{t("xrpcode.control.layoutDefault", "Default gamepad")}</Item>
-          {entries.length > 0 && <div role="separator" className="my-1 border-t border-line" />}
           {entries.map((e) => (
             <Item key={e.path} checked={selection === e.path} title={e.error ?? e.path} onClick={() => pick(e.path)}>
               <span className="truncate">{e.title}</span>
@@ -104,8 +103,11 @@ export function LayoutPicker({ entries, selection, onSelect, onEdit, onNewFromDe
           {!hideEdit && (
             <>
               <div role="separator" className="my-1 border-t border-line" />
+              <Item action disabled={!canEdit} title={canEdit ? undefined : whyNoEdit} onClick={act(onNewFromDefault)}>
+                <Plus size={14} aria-hidden className="shrink-0" />
+                {t("xrpcode.control.customPanel", "Add custom panel")}
+              </Item>
               <Item action disabled={!robotPanelSelected || !canEdit} title={editTitle} onClick={act(onEdit)}>{t("xrpcode.control.editLayout", "Edit layout")}</Item>
-              <Item action disabled={!canEdit} title={canEdit ? undefined : whyNoEdit} onClick={act(onNewFromDefault)}>{t("xrpcode.control.customPanel", "Custom panel")}</Item>
             </>
           )}
         </div>
