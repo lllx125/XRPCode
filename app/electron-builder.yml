@@ -1,5 +1,6 @@
 appId: edu.cornell.cuprobotics.xrpcode
 productName: xrpVibe
+electronVersion: "33.4.11"
 # App / installer icon (the brand icon, see specs/site.md -> "Brand icon").
 icon: assets/icon-512.png
 directories:
