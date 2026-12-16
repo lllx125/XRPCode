@@ -256,6 +256,7 @@ Defined here; written only by `robot-config.ts`, read by `config.py` at boot. Th
 | `/lib/xrpcode/twin.json` | Digital Twin | small (≤ 8 KB) wiring notes and the model reference; thumbnails are not stored on the robot; kept on update |
 | `/lib/xrpcode/model.glb` | Digital Twin | the robot's custom 3D model (≤ 1 MiB, shrunk at import to fit free flash, #141); kept on update and on uninstall |
 | `/control_panel.json` (legacy), `/panels/*.json` | user / Control Panel | kept on update |
+| `/lib/xrpcode/repo.json` | Coding Panel repo mode (#157) | the robot's GitHub repo link and last synced commit; kept on update and on uninstall |
 
 The official library update (and ours, Robot setup's `installLibrary`) deletes and rewrites only `/lib/XRPLib`, `/lib/ble`, `/lib/phew` (and `/lib/AgXRPLib`) (Robot setup skips any `/main.py` entry, #156), so everything here survives it. The official XRPCode rewrites `/main.py` on every Run with its own launcher; `ensureStartLauncher` converts it back on the next connect (below). A UF2 reflash that wipes the filesystem removes it (not tested).
 

@@ -11,6 +11,7 @@ Decisions (2026-11-20, issues #12 and #20):
   - Sync state lives in the app's data folder, not in the repo, so the repo stays clean.
   - No Git on the robot (minimal robot rule) and no robot ↔ GitHub link: Git stays on the laptop. Deleting on the robot only happens through an explicit "Delete on robot". A 3-way text merge is not in v1 (conflicts: keep mine / use robot, with a diff).
 - **Browser mode** (no app): the editor edits robot files directly; unsaved edits are kept as drafts in IndexedDB.
+- **Repo mode** (issue #157): any robot (browser or app mode) can be linked to a **GitHub repository**, so many robots run the same code. The link (URL, branch, subfolder, last synced commit, the files Sync wrote) is stored on the robot in `/lib/xrpcode/repo.json`. On connect the panel checks whether the robot has the branch's latest commit; **Sync** copies the repo's files onto the robot. It only copies files: no Git runs in the browser or on the robot. **Without the app: public repositories only, GitHub → robot only**, through GitHub's public REST API (no sign-in, no token, no server). **Push and private repositories need the app**: the robot's linked project folder is a Git clone, and the app runs the user's own `git` (their existing credentials) to pull, commit and push. XRPCode never stores a GitHub token.
 - **No coding on phones** (decision 2026-11-20, issue #23): the panel targets computers and tablets. Phones drive the program already running (the start file, #156).
 - **Robot-page mode** (decision 2026-12-12, issue #87): on laptops and tablets the robot-served page (Site, "Robot-page bundle") includes the panel as its `#/code` tab, loaded lazily, in **browser mode** over the Wi-Fi session. The page's origin is the robot (`http://<robot>`), so every site asset and worker is loaded from the site origin given with `setAssetOrigin` (below): assets with CORS, workers through `crossOriginWorker`. Nothing else differs from browser mode.
 - **Reuse XRPWeb** (`Open-STEM/XRPWeb`, GPL-3.0): the Monaco editor with the in-browser Pyright language server and its stub bundles, the Blockly 12 blocks / Python generators / toolbox / locales, the block plugin system, the drivers catalog. Files that work unchanged are vendored unchanged (only import paths are rewritten); files tied to XRPWeb's managers (`AppMgr`, `EditorMgr`, `CommandToXRPMgr`) are ported: their logic is kept, the glue is ours.
@@ -58,19 +59,26 @@ Website (`web/src/coding/`):
 - `web/src/coding/run.ts` (`runFile`: power check, save all, upload, run the open file)
 - `web/src/coding/StartNotice.tsx` (one-time notice after `ensureStartLauncher` converted the robot, issue #156)
 - `web/src/coding/xrpweb-url.ts` (`xrpwebAssetUrl`, `setAssetOrigin`, `assetOrigin`)
+- `web/src/coding/repo/github.ts` (public GitHub REST API: parse a repo URL, branch head, file tree, raw file download; #157)
+- `web/src/coding/repo/sha1.ts` (pure SHA-1 and Git blob hashes; works where `crypto.subtle` is missing, e.g. the robot page over plain HTTP; #157)
+- `web/src/coding/repo/repo-sync.ts` (`/lib/xrpcode/repo.json`, connect-time check, Sync plan and apply; #157)
+- `web/src/coding/repo/RepoBar.tsx`, `web/src/coding/repo/RepoDialogs.tsx` (toolbar chip, Link repo dialog, Sync dialog, app-mode Commit & push dialog; #157)
 - `web/src/coding/monaco/cross-origin-worker.ts` (`crossOriginWorker`, issue #87)
 - `web/scripts/vendor-xrpweb.mjs`
 
 Shared (`core/src/workspace/`, part of `@xrpcode/core`):
 
 - `core/src/workspace/types.ts` (`SyncState`, `FileStatus`, `SyncResult`, `WorkspaceEvent`, `syncState()`: the types and the state rule used by both the app and the website)
+- `core/src/workspace/ignore-match.ts` (`createIgnoreMatcher`: the built-in ignore rules and the `.xrpignore` pattern matcher, shared by the app's `IgnoreRules` and repo Sync; #157)
+- `core/src/workspace/git-types.ts` (`GitStatus`; #157)
 
 Local app (`app/src/workspace/`, TypeScript):
 
 - `app/src/workspace/snippets.ts` (robot walk and hash snippets)
 - `app/src/workspace/syncdb.ts` (`SyncDb`: one robot's sync state in the data folder)
 - `app/src/workspace/links.ts` (`LinkStore`: robot → project folder registry)
-- `app/src/workspace/ignore.ts` (`IgnoreRules`: built-in ignores and `.xrpignore`)
+- `app/src/workspace/ignore.ts` (`IgnoreRules`: built-in ignores and `.xrpignore`, matching delegated to core's `createIgnoreMatcher`)
+- `app/src/workspace/git.ts` (runs the user's `git` in a linked folder: status, pull, commit & push, clone; #157)
 - `app/src/workspace/workspace.ts` (`Workspace`: one robot's view of its linked folder)
 - `app/src/workspace/manager.ts` (`WorkspaceManager`)
 - `app/src/workspace/api.ts` (`workspaceRoutes`)
@@ -323,6 +331,85 @@ Replaces XRPWeb's Google Drive backup (user decision: no Drive).
 
 - Shows local vs robot side by side with a Monaco diff editor (`monaco.editor.createDiffEditor`, read-only; robot content fetched with `session.readFile` only when the dialog opens). Actions: **Keep mine** (`upload(robotId, [path], force=true)`), **Use robot version** (`pull(robotId, [path])` and reload the tab), **Cancel**.
 
+### Repo mode (#157)
+
+#### web/src/coding/repo/sha1.ts
+
+- `sha1Hex(data: Uint8Array): string`: pure TypeScript SHA-1 (FIPS 180-4), lowercase hex. Never uses `crypto.subtle` (missing in insecure contexts such as `http://<robot-ip>`, bug #154).
+- `gitBlobSha(data: Uint8Array): string`: `sha1Hex("blob " + data.length + "\0" + data)` (the id GitHub's tree API reports for a file).
+
+#### web/src/coding/repo/github.ts
+
+All requests go to `https://api.github.com` with `Accept: application/vnd.github+json` and `X-GitHub-Api-Version: 2022-11-28`, without credentials (GitHub allows these CORS requests); raw files come from `https://raw.githubusercontent.com`. Unauthenticated limit: 60 API requests per hour per IP address.
+
+- `interface RepoRef { owner: string; repo: string; branch: string | null; root: string }` (`root` = subfolder inside the repo, no leading/trailing `/`, `""` = whole repo).
+- `parseRepoUrl(input: string): RepoRef | null`: trims; accepts `https://github.com/<o>/<r>`, with or without `https://`, `www.`, a trailing `/` or `.git`, `git@github.com:<o>/<r>.git`, `<o>/<r>`, and `https://github.com/<o>/<r>/tree/<branch>/<sub/dir>` (branch = the first segment after `tree`; root = the rest). Owner/repo must match `[A-Za-z0-9_.-]+`. Anything else → `null`.
+- `class GitHubError extends Error { code: "not_found" | "rate_limited" | "too_large" | "network" | "http"; resetAt?: number }`. A `404` (missing or private repository/branch) → `not_found`; a `403`/`429` with `x-ratelimit-remaining: 0` → `rate_limited` with `resetAt` = `x-ratelimit-reset` × 1000; a fetch rejection → `network`; other non-2xx → `http`.
+- `getRepo(owner, repo): Promise<{defaultBranch: string; private: boolean}>`: `GET /repos/{o}/{r}`.
+- `getBranchHead(owner, repo, branch): Promise<string>`: `GET /repos/{o}/{r}/commits/{branch}` with `Accept: application/vnd.github.sha` → the commit SHA (response text, trimmed). Results are cached in memory per `owner/repo/branch` for 60 s, so checking a classroom of robots costs one request a minute (`clearHeadCache()` for tests; Sync passes `fresh = true` to bypass the cache).
+- `getTree(owner, repo, sha): Promise<{path: string; sha: string; size: number}[]>`: `GET /repos/{o}/{r}/git/trees/{sha}?recursive=1`, blob entries only (`type === "blob"`); `truncated: true` → `too_large`.
+- `getRawFile(owner, repo, sha, path): Promise<Uint8Array>`: `GET https://raw.githubusercontent.com/{o}/{r}/{sha}/{path}` (each path segment `encodeURIComponent`-ed); `404` → `not_found`.
+- `githubErrorMessage(e: unknown): string`: `not_found` → "Repository or branch not found. Without the XRPVibe app only public repositories work."; `rate_limited` → "GitHub's limit for this network was reached. Try again after <local time of resetAt, HH:MM>."; `too_large` → "This repository is too large to sync."; `network` → "Could not reach GitHub. Check the internet connection."; otherwise "GitHub error (<status>)."
+
+#### web/src/coding/repo/repo-sync.ts
+
+- `REPO_FILE = "/lib/xrpcode/repo.json"` (inside XRP local's system folder: read-only in the tree, never synced or backed up, kept on service updates).
+- `interface RepoLink { version: 1; url: string; owner: string; repo: string; branch: string; root: string; commit: string | null; files: Record<string, string> }`: `url` as the user typed it (normalized to `https://github.com/<o>/<r>`), `commit` = last synced commit (null right after linking), `files` = robot path → Git blob SHA of every file the last Sync wrote or found identical. Unknown keys are kept.
+- `readRepoLink(session): Promise<RepoLink | null>`: one `readFile(REPO_FILE)`; missing file → `null`; invalid JSON or a missing `owner`/`repo`/`branch` → `null` (treated as custom code). `writeRepoLink(session, link)`: `mkdir("/lib/xrpcode")` then `writeFile` (2-space JSON). `unlinkRepo(session)`: removes `REPO_FILE` (robot files stay).
+- `robotPathFor(link, repoPath): string | null`: `repoPath` must be inside `root` (or `root` is `""`); returns `"/" + repoPath.slice(root ? root.length + 1 : 0)`; outside the root → `null`.
+- `type RepoCheck = {state: "custom"} | {state: "up_to_date"; link: RepoLink; head: string} | {state: "update_available"; link: RepoLink; head: string} | {state: "error"; link: RepoLink; message: string}`.
+- `checkRepo(session): Promise<RepoCheck>`: `readRepoLink`; `null` → `custom`; else `getBranchHead` (cached) and compare with `link.commit`. GitHub errors → `error` with `githubErrorMessage`. Never reads other robot files (minimal robot rule).
+- `interface SyncPlan { link: RepoLink; head: string; writes: {path: string; repoPath: string; sha: string}[]; deletes: string[]; overwrites: string[]; skipped: {path: string; reason: "system" | "too_large"}[]; files: Record<string, string> }`.
+- `planSync(session, link): Promise<SyncPlan>`:
+  1. `head = getBranchHead(..., fresh = true)`, `tree = getTree(head)`.
+  2. Candidate files: tree blobs whose `robotPathFor` is not `null`; relative to the root, dropped when `createIgnoreMatcher(xrpignore)` ignores them (`xrpignore` = the root's `.xrpignore` fetched with `getRawFile` when the tree has it, else `null`). A robot path that `isSystemPath` (e.g. a repo `main.py` → `/main.py`, the boot launcher) → `skipped: system`; a blob over 1 MB → `skipped: too_large`.
+  3. For every candidate and every path in `link.files`, read the robot file if it exists (one `listDir` per folder involved, then `readFile`), and hash it with `gitBlobSha`.
+  4. `writes` = candidates whose robot hash differs from the tree SHA (or missing on the robot). `overwrites` = the subset whose robot file exists and was **not** what the last Sync wrote (`link.files[path]` missing or different from the robot hash): files edited on the robot since the last sync, or robot files that never came from the repo.
+  5. `deletes` = paths in `link.files` that are no longer candidates and whose robot file still has the hash Sync wrote (an edited one is kept and simply forgotten).
+  6. `files` = every candidate path → tree SHA.
+- `applySync(session, plan, onProgress?: (done, total) => void): Promise<{written: number; deleted: number}>`: for each write, `getRawFile(owner, repo, head, repoPath)` then writes it through a `RobotFileSource` (whose `write` creates missing parent folders); then `session.remove` each delete; finally `writeRepoLink` with `commit = head`, `files = plan.files` (written last, so an interrupted Sync stays "update available" and is redone).
+- `linkRepo(session, input: string, branch?: string, root?: string): Promise<RepoLink>`: `parseRepoUrl` (null → `GitHubError("http")` with message "Not a GitHub repository link."); `getRepo` for the default branch when neither `branch` nor the URL gives one; verifies the branch with `getBranchHead`; writes `{commit: null, files: {}}` (or keeps `files` when the same repo was already linked) and returns it.
+
+#### web/src/coding/repo/RepoBar.tsx and RepoDialogs.tsx
+
+- `<RepoBar robot source onSynced()>` in the toolbar (after Run/Stop), both modes, hidden on phones. It runs `checkRepo(session)` once per robot session when the panel is not read-only and `session.running` is false (again after Link/Sync/Unlink; a **Check again** item re-runs it):
+  - `custom`: a ghost button **GitHub repo…** (lucide `GitBranch`) → `<LinkRepoDialog>`.
+  - Linked: a chip `owner/repo` (plus `@branch` when not the default and `/root` when set; `title` = the URL) with a state: "Up to date" (muted, check icon), "Update available" (brand color, dot) or "Can't check" (warning, `title` = message). Next to it a **Sync** button (primary when an update is available; also allowed when up to date, to repair edited files). The chip opens a menu: Open on GitHub (new tab), Change… (`<LinkRepoDialog>` prefilled), Check again, Unlink (confirm "Unlink this robot from <owner/repo>? Files on the robot stay."; `unlinkRepo`).
+  - Disabled with the read-only title while read-only (#131) or without a session; Sync is disabled while a program runs ("Stop the program to sync").
+- `<LinkRepoDialog session initial? onLinked(link) onClose>`: fields **Repository** (URL or `owner/repo`; placeholder `https://github.com/owner/repo`), **Branch** (optional; placeholder "default branch"), **Subfolder** (optional; "Only this folder of the repo is copied to the robot"). Hint: "Without the XRPVibe app, only public repositories work, and Sync only copies GitHub → robot. Your files that are not in the repo are never touched." **Link** → `linkRepo`; errors shown inline (`githubErrorMessage`). On success → `onLinked`, which immediately opens `<RepoSyncDialog>`.
+- `<RepoSyncDialog session link onDone(result) onClose>`: shows "Checking…" while `planSync` runs, then:
+  - Nothing to do (`writes` and `deletes` empty): writes the link (commit = head) and shows "Already up to date." with **Close**.
+  - Otherwise a summary "Sync <owner/repo> (<head first 7 chars>): N files to update, M to remove", the file lists (collapsible), the skipped files with reasons ("main.py is the boot launcher: put the boot program in start.py"), and when `overwrites` is not empty a warning (warning style): "These files were changed on the robot and will be overwritten:" + list + "To keep them, push them with the XRPVibe app first." Buttons **Cancel** / **Sync** (or **Overwrite and sync** when there are overwrites).
+  - While applying: a progress bar "Writing 3 of 12 files…"; then "Synced: N updated, M removed." and `onDone` (the panel refreshes the tree and reloads every open tab that is not dirty from the source; dirty tabs are kept).
+- App mode with a Git folder (#157): when `gitStatus` reports `isRepo`, the folder chip area also shows the Git branch and `↓behind ↑ahead` (when non-zero, `dirty` as "•"), plus two buttons:
+  - **Git pull** → `POST .../git/pull`; then the workspace status refreshes (pulled files appear as "to upload"; the user presses **Upload all** as usual).
+  - **Commit & push…** → `<CommitPushDialog>`: message (default "Update from XRPCode"), a note "Commits every change in <folder>/<syncRoot> and pushes to <remote>"; **Commit & push** → `POST .../git/push {message}`; output errors shown verbatim (last 20 lines). After a push, robots linked to the repo show "Update available" (the robot that pushed too: its Sync then finds every file identical and only records the new commit).
+- `<LinkFolderDialog>` (app mode) gains **Clone from GitHub…** (#157): a repository URL field and a parent folder (Choose…); **Clone** → `POST /api/workspace/git/clone {url, parent}` → `{path}`, which fills **Folder** with the clone's path; the user then presses **Link** as usual. Private repositories work when the user's `git` can access them.
+
+#### core/src/workspace/ignore-match.ts
+
+- `createIgnoreMatcher(xrpignore: string | null): (relPath: string, isDir: boolean) => boolean`: exactly the built-in rules and the `.xrpignore` pattern rules described under `app/src/workspace/ignore.ts` (moved here unchanged so the website can use them; a path is also ignored when one of its parent folders is). Pure, no I/O.
+
+#### core/src/workspace/git-types.ts
+
+- `interface GitStatus { isRepo: boolean; branch: string | null; remote: string | null; ahead: number; behind: number; dirty: boolean }`.
+
+#### app/src/workspace/git.ts
+
+- Runs `git` with `execFile` (never a shell), `cwd` = the folder, env `GIT_TERMINAL_PROMPT=0` (never waits for a password prompt; the user's credential helper / SSH agent still work), timeout 120 s, max buffer 4 MB. `git` missing → `HttpError(501, "git_missing", "Git is not installed")`; a non-zero exit → `HttpError(502, "git_failed", <last 20 lines of stderr+stdout>)`.
+- `gitStatus(dir): Promise<GitStatus>`: `git rev-parse --is-inside-work-tree` (failure → `{isRepo: false, …nulls, 0, 0, false}`), `git rev-parse --abbrev-ref HEAD`, `git remote get-url origin` (none → `null`), `git status --porcelain=v1 --branch` (ahead/behind from the `## …[ahead N, behind M]` line, `dirty` = any other line). No network access (no fetch), so it is fast.
+- `gitPull(dir)`: `git pull --ff-only`.
+- `gitCommitPush(dir, syncDir, message)`: `git add -A -- <syncDir>`; `git commit -m <message>` (exit 1 with "nothing to commit" is not an error); `git push`.
+- `gitClone(url, parent): Promise<string>`: `parent` must exist; target = `join(parent, <repo name from url without .git>)`, which must not exist (`HttpError(409, "exists")`); `git clone <url> <target>` with `cwd = parent`; returns the target.
+
+#### app/src/workspace/api.ts additions (#157)
+
+- `GET /:robotId/git` → `GitStatus` for the robot's linked folder.
+- `POST /:robotId/git/pull` → `GitStatus` (after the pull).
+- `POST /:robotId/git/push` `{message: string}` (non-empty, ≤ 200 chars) → `GitStatus`. Commits only the sync directory (`join(folder, syncRoot)`).
+- `POST /git/clone` `{url, parent}` → `{path}` (`url` must match `parseRepoUrl`-style GitHub URLs or any `https://`/`git@` URL; `400 invalid_url` otherwise).
+- `WorkspaceClient` gains `gitStatus(robotId)`, `gitPull(robotId)`, `gitPush(robotId, message)`, `gitClone(url, parent)`.
+
 ### core/src/workspace/types.ts
 
 - `type SyncState = "synced" | "local_changed" | "robot_changed" | "conflict" | "local_only" | "robot_only" | "unknown"`.
@@ -352,6 +439,7 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 - `class IgnoreRules`: decides which paths of the sync directory are not part of the robot's files. Ignored paths are not listed, not hashed, not uploaded and not pulled (a robot file matching a rule is also left alone).
   - Built-in rules: any path segment starting with `.` (`.git/`, `.vscode/`, `.xrpignore`, `.DS_Store`), any segment named `node_modules`, `__pycache__`, `venv`, `env`; and at the top of the sync directory the files `README.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE`, `LICENSE.md`, `LICENSE.txt`. `*.tmp` files (atomic writes in progress) are ignored too.
   - `.xrpignore` at the top of the sync directory, gitignore-lite: one pattern per line; empty lines and lines starting with `#` are skipped; a trailing `/` matches directories only; a pattern without `/` (other than a trailing one) matches a segment at any depth; a pattern with a `/` is relative to the sync directory (a leading `/` is dropped); `*` matches any characters except `/`, `?` one character, `**` any number of segments. No negation (`!` lines are skipped).
+  - The matching (built-in rules and patterns) is core's `createIgnoreMatcher(xrpignoreText)` (#157); `IgnoreRules` only reads `.xrpignore` and keeps the matcher.
   - `static async load(syncDir): Promise<IgnoreRules>`; `ignored(relPath: string, isDir: boolean): boolean` (a path is also ignored when one of its parent folders is); `reload()` is called by the watcher when `.xrpignore` changes.
   - `SYSTEM_PATHS` are handled separately (never synced, as before).
 
@@ -518,6 +606,27 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 ### tests/app/workspace/api.test.ts (`fastify.inject`)
 
 - Every route returns the documented shape; a busy robot gives `409`, an unknown robot `404`, `../x` `400`; a WebSocket client receives a `changed` event after a file is written to disk; `POST /pick-folder` returns the injected picker's result and `501` without one; `POST /:id/link` returns `WorkspaceInfo`.
+
+### tests/web/coding/repo.test.ts (#157; FakeRobot, mocked `fetch`)
+
+- `sha1Hex` of `""` and `"abc"` match the FIPS vectors; `gitBlobSha("hello\n")` = `ce013625030ba8dba906f756967f9e9ca394464a`; works with `crypto.subtle` undefined.
+- `parseRepoUrl`: `https://github.com/o/r`, `github.com/o/r.git`, `git@github.com:o/r.git`, `o/r`, `https://github.com/o/r/tree/dev/robot/src` (branch `dev`, root `robot/src`); `https://gitlab.com/o/r` and `o` → `null`.
+- `github.ts`: 404 → `not_found`; 403 with `x-ratelimit-remaining: 0` → `rate_limited` with `resetAt`; `getBranchHead` is cached for 60 s and `fresh` bypasses it; a truncated tree → `too_large`.
+- `checkRepo`: no `repo.json` → `custom`; matching head → `up_to_date`; different head → `update_available`; GitHub down → `error`; only `REPO_FILE` is read.
+- `planSync` + `applySync` (tree: `robot/a.py`, `robot/lib/b.py`, `robot/main.py`, `README.md`; root `robot`): first sync writes `/a.py` and `/lib/b.py`, skips `/main.py` as system, ignores `README.md` (outside the root), creates `/lib`, writes `repo.json` last with the head and both blob SHAs; a user file `/mine.py` is untouched. Second sync with an unchanged head writes nothing. After the repo deletes `b.py`, `/lib/b.py` is removed; if the robot had edited `/lib/b.py`, it is kept. A robot-edited `/a.py` appears in `overwrites`; an existing robot `/a.py` before the first sync appears in `overwrites` too. `.xrpignore` with `*.md` drops `robot/notes.md`.
+- `linkRepo` uses the default branch from `getRepo` when none is given and rejects a non-GitHub link.
+
+### tests/web/coding/repo-ui.test.tsx (#157; React Testing Library, `repo-sync` mocked)
+
+- Custom robot: the toolbar shows **GitHub repo…**; linking opens the Sync dialog. Update available: the chip shows "Update available" and Sync opens the dialog with the counts; overwrites show the warning and the **Overwrite and sync** button; after applying, `onSynced` runs. Read-only: the buttons are disabled. App mode with `gitStatus.isRepo`: **Git pull** and **Commit & push…** call the client.
+
+### tests/core/workspace/ignore-match.test.ts (#157)
+
+- The built-in rules and `.xrpignore` cases of `tests/app/workspace/ignore.test.ts`, run against `createIgnoreMatcher` directly.
+
+### tests/app/workspace/git.test.ts (#157; real `git` in temp folders, skipped when `git` is missing)
+
+- `gitStatus` of a non-repo → `isRepo: false`; of a fresh clone of a local bare repo → branch, remote, `ahead 0 behind 0`; after a change → `dirty`. `gitCommitPush` commits only the sync directory and pushes to the bare repo (a file outside `syncDir` stays uncommitted); "nothing to commit" is not an error. `gitPull` fast-forwards. `gitClone` into an existing target → `409`. A failing command → `502 git_failed` with stderr.
 
 ### tests/web/coding/sync-dialogs.test.tsx (mocked `workspaceClient`)
 
