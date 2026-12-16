@@ -9,16 +9,16 @@ describe("backup", () => {
   });
 
   it("round-trips files and reports overwrites", async () => {
-    const a = new MemorySource({ "/main.py": "m", "/lib/x.py": "x" });
+    const a = new MemorySource({ "/prog.py": "m", "/lib/x.py": "x" });
     const blob = await backupToZip(a, "xrp-1");
     const zip = await JSZip.loadAsync(blob);
     expect(Object.keys(zip.files)).toContain(BACKUP_META);
 
-    const b = new MemorySource({ "/main.py": "other" });
+    const b = new MemorySource({ "/prog.py": "other" });
     const { plan } = await planRestore(b, blob);
-    expect(plan.overwrites).toContain("/main.py");
+    expect(plan.overwrites).toContain("/prog.py");
     await restoreFromZip(b, blob);
-    expect(b.text("/main.py")).toBe("m");
+    expect(b.text("/prog.py")).toBe("m");
     expect(b.text("/lib/x.py")).toBe("x");
   });
 });

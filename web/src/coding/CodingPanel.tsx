@@ -1,7 +1,7 @@
 // The `/(slug)/code` subpage (specs/coding-panel.md -> "CodingPanel.tsx"): file tree,
-// editor tabs (Python or Blockly), console, File / View menus, Run / Stop and, in the
-// local app, the workspace sync toolbar.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+// editor tabs (Python, Blockly or Markdown with a preview), console, Save / Run / Stop and,
+// in the local app, the workspace sync toolbar. Files are managed in the tree's right-click menu (#159).
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FolderGit2, Laptop, Play, Save, Square } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import type { FileStatus, WorkspaceInfo } from "@xrpcode/core";
@@ -10,21 +10,24 @@ import { PowerDialogs } from "@/robot-setup/PowerDialogs";
 import { useTranslation } from "@/site/i18n";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { subpageHref } from "@/site/routes";
+import { ensureStartLauncher } from "@/xrp-local/launcher";
 import { pluginManagerFor } from "./blockly/plugins";
-import { pythonOnly } from "./blockly/setup";
 import { BackupDialog, RestoreDialog } from "./dialogs/BackupDialogs";
 import { LinkFolderDialog } from "./dialogs/LinkFolderDialog";
 import { SyncDialog } from "./dialogs/SyncDialog";
 import { DriversDialog } from "./dialogs/DriversDialog";
-import { ConfirmDialog, NewFileDialog, SaveAsDialog, UploadFilesDialog, ViewPythonDialog } from "./dialogs/FileDialogs";
+import { ConfirmDialog } from "./dialogs/FileDialogs";
 import { deleteDraft, isDraftStale, loadDraft, saveDraft } from "./drafts";
 import { EditorTabs } from "./EditorTabs";
-import { encodeText, exportToComputer, exists, loadFile } from "./file-ops";
+import { exists, loadFile } from "./file-ops";
 import { fileSourceFor, baseName } from "./file-source";
 import { FileTree } from "./FileTree";
+import { MarkdownPreview } from "./MarkdownPreview";
 import { runFile, saveTab, type PanelContext, type RunUi } from "./run";
 import { Splitter, useStoredSize } from "./Splitter";
-import { ensureConsoleSubscription, languageForPath, useCodingStore, type Tab } from "./store";
+import { StartNotice } from "./StartNotice";
+import { RepoBar } from "./repo/RepoBar";
+import { DEFAULT_FONT_SIZE, ensureConsoleSubscription, languageForPath, useCodingStore, type Tab } from "./store";
 
 /** Stable empty list, so effects that depend on `tabs` do not re-run on every render. */
 const NO_TABS: Tab[] = [];
@@ -50,9 +53,23 @@ const TREE_DEFAULT_PX = 240;
 /** Smallest console height (px); the largest is 80% of the panel body (CSS max-height). */
 export const CONSOLE_MIN_PX = 80;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+/** Markdown preview width: fraction of the editor area, default 50%, limits 20-80%. */
+const MD_WIDTH_KEY = "xrpcode.coding.mdPreviewWidth";
+const MD_MIN = 0.2;
+const MD_MAX = 0.8;
+const MD_RENDER_DELAY_MS = 150;
+function readMdFraction(): number {
+  try {
+    const v = Number(localStorage.getItem(MD_WIDTH_KEY));
+    if (Number.isFinite(v) && v > 0) return clamp(v, MD_MIN, MD_MAX);
+  } catch {
+    /* storage blocked */
+  }
+  return 0.5;
+}
 
 type Dialog =
-  | { kind: "newFile" | "upload" | "drivers" | "backup" | "restore" | "saveAs" | "viewPython" }
+  | { kind: "drivers" | "backup" | "restore" }
   | { kind: "conflict"; paths: string[] }
   | { kind: "linkFolder" }
   | { kind: "sync"; first: boolean }
@@ -69,6 +86,10 @@ function usePhone(): boolean {
   }, []);
   return phone;
 }
+
+
+/** Robot sessions already checked by `ensureStartLauncher` (#156): once per session. */
+const launcherChecked = new WeakSet<object>();
 
 export function CodingPanel({ robot }: { robot: CurrentRobot }) {
   const { t } = useTranslation();
@@ -101,13 +122,13 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
 
   const slice = useCodingStore((s) => s.robots[robotKey]);
   const fontSize = useCodingStore((s) => s.fontSize);
+  const markdownPreview = useCodingStore((s) => s.markdownPreview);
   const tabs = slice?.tabs ?? NO_TABS;
   const activePath = slice?.activePath ?? null;
   const active = tabs.find((x) => x.path === activePath) ?? null;
   const store = useCodingStore.getState;
 
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [menu, setMenu] = useState<"file" | "view" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [statuses, setStatuses] = useState<Map<string, FileStatus>>(new Map());
@@ -120,6 +141,17 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
   // Pane sizes (px), dragged with the splitters and remembered across visits.
   const [treeWidth, setTreeWidth] = useStoredSize("xrpcode.coding.treeWidth", () => TREE_DEFAULT_PX);
   const [consoleHeight, setConsoleHeight] = useStoredSize("xrpcode.coding.consoleHeight", () => Math.round(window.innerHeight * 0.3));
+  // Markdown preview width as a fraction of the editor area (#159).
+  const [mdFraction, setMdFractionState] = useState(readMdFraction);
+  const setMdFraction = (f: number) => {
+    const v = clamp(f, MD_MIN, MD_MAX);
+    setMdFractionState(v);
+    try {
+      localStorage.setItem(MD_WIDTH_KEY, String(v));
+    } catch {
+      /* storage blocked: not remembered */
+    }
+  };
   const dragStart = useRef(0); // pane size when the current drag started
   const editorArea = useRef<HTMLElement>(null); // the column holding tabs, editor and console
   /**
@@ -163,10 +195,33 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
     ensureConsoleSubscription(robotKey, session);
   }, [robotKey, session]);
 
-  // Plugins: once after connect.
+  // Plugins once after connect, then (#156) make the robot boot its start file. The launcher check
+  // runs once per robot session, only as controller and never while a program runs (it reads /main.py).
+  const [startMessage, setStartMessage] = useState<string | null>(null);
   useEffect(() => {
     if (!session || readOnly) return;
-    void session.info().then((info) => pluginManagerFor(session).check(session, info)).catch(() => undefined);
+    let cancelled = false;
+    void (async () => {
+      try {
+        await pluginManagerFor(session).check(session, await session.info());
+      } catch {
+        // Plugin problems never block the panel.
+      }
+      if (cancelled || launcherChecked.has(session) || session.running) return;
+      launcherChecked.add(session);
+      try {
+        const result = await ensureStartLauncher(session);
+        if (cancelled || !result.changed) return;
+        setRefreshKey((k) => k + 1);
+        if (result.message) setStartMessage(result.message);
+      } catch (e) {
+        console.warn("ensureStartLauncher failed", e);
+        launcherChecked.delete(session); // retry on the next session/mount
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [session, readOnly]);
 
   // Run state follows the session (XPP-independent): poll via onClose-free API `running`.
@@ -271,7 +326,6 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
 
   // ---- actions -------------------------------------------------------------------------------
 
-  const needTab = (fn: () => void) => (active ? fn() : setNotice("no-activetab"));
   const save = () => !readOnly && ctx && active && void guarded(() => saveTab(ctx, active.path));
   const run = () => {
     if (!ctx || readOnly) return;
@@ -282,20 +336,26 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
     });
   };
   const stop = () => session && !readOnly && void guarded(() => session.stop());
-  const closeMenuThen = (fn: () => void) => () => (setMenu(null), fn());
-  const incFont = () => store().setFontSize(store().fontSize + 1);
-  const decFont = () => store().setFontSize(store().fontSize - 1);
 
-  const convertToPython = () =>
-    needTab(() => {
-      if (readOnly || !ctx || !active || active.kind !== "blocks") return;
-      const dst = active.path.replace(/\.blocks$/, ".py");
-      void guarded(async () => {
-        await ctx.source.write(dst, encodeText(pythonOnly(active.text)));
-        await openPath(dst);
-        setRefreshKey((k) => k + 1);
-      });
-    });
+  /** Ctrl/Cmd `=` / `+` / `-` / `0` change the font size anywhere in the panel (#159). */
+  const onFontKey = (e: React.KeyboardEvent) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
+    const size = store().fontSize;
+    if (e.key === "=" || e.key === "+") store().setFontSize(size + 1);
+    else if (e.key === "-") store().setFontSize(size - 1);
+    else if (e.key === "0") store().setFontSize(DEFAULT_FONT_SIZE);
+    else return;
+    e.preventDefault(); // the browser would zoom the page otherwise
+  };
+
+  // The markdown preview follows the live text, re-rendered at most every 150 ms.
+  const isMarkdown = active?.kind === "text" && languageForPath(active.path) === "markdown";
+  const [previewText, setPreviewText] = useState("");
+  const liveText = isMarkdown ? active.text : "";
+  useEffect(() => {
+    const timer = setTimeout(() => setPreviewText(liveText), MD_RENDER_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [liveText]);
 
   // Conflict resolution targets the first conflicting path.
   const conflictPath = dialog?.kind === "conflict" ? dialog.paths[0] : null;
@@ -305,54 +365,10 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
     return <p className="p-6 text-sm text-muted">{t("xrpcode.coding.connectToSee", "Connect to see the robot's files.")}</p>;
   }
 
-  const menuItem = (label: string, fn: () => void, disabled = false) => (
-    <li key={label}>
-      <button role="menuitem" disabled={disabled} title={disabled ? roTitle : undefined} className="w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-brand-soft hover:text-brand disabled:opacity-40" onClick={closeMenuThen(fn)}>
-        {label}
-      </button>
-    </li>
-  );
-  const dropdown = (id: "file" | "view", label: string, items: ReactNode) => (
-    <div className="relative">
-      <button className="btn btn-ghost btn-sm" aria-haspopup="menu" aria-expanded={menu === id} onClick={() => setMenu(menu === id ? null : id)}>
-        {label}
-      </button>
-      {menu === id && (
-        <ul role="menu" className="card absolute left-0 top-full z-30 mt-1 min-w-44 py-1 text-sm shadow-lg">
-          {items}
-        </ul>
-      )}
-    </div>
-  );
-
   return (
-    <div className="flex h-full flex-col bg-bg text-sm text-fg">
+    <div className="flex h-full flex-col bg-bg text-sm text-fg" onKeyDown={onFontKey}>
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface px-2 py-1.5">
-        {dropdown(
-          "file",
-          t("xrpcode.coding.file", "File"),
-          <>
-            {menuItem(t("xrpcode.coding.newFile", "New File") + "…", () => setDialog({ kind: "newFile" }), readOnly)}
-            {menuItem(t("xrpcode.coding.uploadFiles", "Upload Files") + "…", () => setDialog({ kind: "upload" }), readOnly)}
-            {menuItem(t("xrpcode.coding.exportToPc", "Export to PC"), () => needTab(() => void guarded(() => exportToComputer(source, [active!.path], { slug }))))}
-            {menuItem(t("xrpcode.coding.save", "Save"), () => needTab(save), readOnly)}
-            {menuItem(t("xrpcode.coding.saveAs", "Save As") + "…", () => needTab(() => setDialog({ kind: "saveAs" })), readOnly)}
-            {menuItem(t("xrpcode.coding.drivers", "Drivers") + "…", () => setDialog({ kind: "drivers" }), readOnly)}
-            {menuItem(t("xrpcode.coding.backup", "Back up to ZIP") + "…", () => setDialog({ kind: "backup" }), readOnly)}
-            {menuItem(t("xrpcode.coding.restore", "Restore from ZIP") + "…", () => setDialog({ kind: "restore" }), readOnly)}
-          </>,
-        )}
-        {dropdown(
-          "view",
-          t("xrpcode.coding.view", "View"),
-          <>
-            {menuItem(t("xrpcode.coding.viewPython", "View Python"), () => needTab(() => active!.kind === "blocks" && setDialog({ kind: "viewPython" })))}
-            {menuItem(t("xrpcode.coding.convertToPython", "Convert to Python"), convertToPython, readOnly)}
-            {menuItem(t("xrpcode.coding.increaseFont", "Increase Font"), incFont)}
-            {menuItem(t("xrpcode.coding.decreaseFont", "Decrease Font"), decFont)}
-          </>,
-        )}
         <span className="mx-1 h-5 w-px bg-line" aria-hidden />
         <button className="btn btn-secondary btn-sm" onClick={save} disabled={readOnly} title={roTitle ?? "Ctrl+S"}>
           <Save size={14} aria-hidden />
@@ -369,6 +385,8 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
             {t("xrpcode.coding.run", "Run")}
           </button>
         )}
+        {/* Repo mode (#157): GitHub link chip, Sync, and in app mode Git pull / Commit & push. */}
+        <RepoBar robot={robot} readOnly={readOnly} appMode={appMode} robotId={robotId} onSynced={onRepoSynced} />
         {appMode && robotId && (
           <>
             <span className="mx-1 h-5 w-px bg-line" aria-hidden />
@@ -416,11 +434,14 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
         </div>
       )}
 
+      {startMessage && <StartNotice message={startMessage} onDismiss={() => setStartMessage(null)} />}
+
       {/* Body: tree | (tabs + editor / console) */}
       <div className={"flex min-h-0 flex-1 " + (readOnly ? "opacity-90" : "")}>
         <aside className="shrink-0 overflow-auto bg-surface" style={{ width: clamp(treeWidth, TREE_MIN_PX, TREE_MAX_PX) }}>
           <FileTree
             source={source}
+            robotKey={robotKey}
             statuses={appMode ? statuses : undefined}
             slug={slug}
             refreshKey={refreshKey}
@@ -429,6 +450,9 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
             onOpen={(p) => void guarded(() => openPath(p))}
             onRenamed={(o, n) => store().renameTab(robotKey, o, n)}
             onDeleted={(p) => tabs.filter((x) => x.path === p || x.path.startsWith(p + "/")).forEach((x) => store().closeTab(robotKey, x.path))}
+            onDrivers={() => setDialog({ kind: "drivers" })}
+            onBackup={() => setDialog({ kind: "backup" })}
+            onRestore={() => setDialog({ kind: "restore" })}
             onUploadOne={appMode && robotId && session && !readOnly ? (p) => void guarded(async () => (await workspaceClient.upload(robotId, [p]), loadStatuses(true))) : undefined}
             onPullOne={appMode && robotId && session && !readOnly ? (p) => void guarded(async () => (await workspaceClient.pull(robotId, [p]), await reloadFromSource(p), loadStatuses(true))) : undefined}
           />
@@ -440,7 +464,14 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
           onDrag={(d) => setTreeWidth(clamp(dragStart.current + d, TREE_MIN_PX, TREE_MAX_PX))}
         />
         <main ref={editorArea} className="flex min-w-0 flex-1 flex-col bg-bg">
-          <EditorTabs tabs={tabs} activePath={activePath} onSelect={(p) => store().setActive(robotKey, p)} onClose={(p) => store().closeTab(robotKey, p)} />
+          <EditorTabs
+            tabs={tabs}
+            activePath={activePath}
+            onSelect={(p) => store().setActive(robotKey, p)}
+            onClose={(p) => store().closeTab(robotKey, p)}
+            markdownPreview={markdownPreview}
+            onToggleMarkdownPreview={() => store().setMarkdownPreview(!markdownPreview)}
+          />
           <div className="min-h-0 flex-1">
             <Suspense fallback={<p className="p-2 text-muted">{t("xrpcode.coding.loading", "Loading editor…")}</p>}>
               {active?.kind === "blocks" ? (
@@ -450,9 +481,27 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
               ) : active?.kind === "binary" ? (
                 <p className="p-4 text-muted">{active.note}</p>
               ) : active ? (
-                <PythonEditor key={active.path} path={active.path} text={active.text} language={languageForPath(active.path)} fontSize={fontSize} readOnly={readOnly} onSave={save} onRun={run} onChange={(text) => store().setText(robotKey, active.path, text)} />
+                <div className="flex h-full">
+                  <div className="min-w-0 flex-1">
+                    <PythonEditor key={active.path} path={active.path} text={active.text} language={languageForPath(active.path)} fontSize={fontSize} readOnly={readOnly} onSave={save} onRun={run} onChange={(text) => store().setText(robotKey, active.path, text)} />
+                  </div>
+                  {isMarkdown && markdownPreview && (
+                    <>
+                      <Splitter
+                        orientation="vertical"
+                        label={t("xrpcode.coding.resizePreview", "Resize preview")}
+                        onStart={() => (dragStart.current = mdFraction)}
+                        // The preview is on the right: dragging left makes it wider.
+                        onDrag={(d) => setMdFraction(dragStart.current - d / Math.max(1, editorArea.current?.clientWidth ?? 1))}
+                      />
+                      <div className="min-w-0 shrink-0 bg-bg" style={{ width: `${mdFraction * 100}%` }}>
+                        <MarkdownPreview text={previewText} fontSize={fontSize} />
+                      </div>
+                    </>
+                  )}
+                </div>
               ) : (
-                <p className="p-4 text-muted">{t("xrpcode.coding.noTab", "Open a file from the tree, or create one with File > New File.")}</p>
+                <p className="p-4 text-muted">{t("xrpcode.coding.noTab", "Open a file from the file list. Right-click the list to create one.")}</p>
               )}
             </Suspense>
           </div>
@@ -470,10 +519,6 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
       </div>
 
       {/* Dialogs */}
-      {dialog?.kind === "newFile" && <NewFileDialog source={source} folder="/" onCreated={(p) => (setRefreshKey((k) => k + 1), void guarded(() => openPath(p)))} onClose={() => setDialog(null)} />}
-      {dialog?.kind === "upload" && <UploadFilesDialog source={source} folder="/" onDone={() => setRefreshKey((k) => k + 1)} onClose={() => setDialog(null)} />}
-      {dialog?.kind === "saveAs" && active && <SaveAsDialog source={source} robotKey={robotKey} tab={active} onClose={() => (setDialog(null), setRefreshKey((k) => k + 1))} />}
-      {dialog?.kind === "viewPython" && active && <ViewPythonDialog python={pythonOnly(active.text)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "drivers" && <DriversDialog session={session} onInstalled={() => (setRefreshKey((k) => k + 1), appMode && robotId && void workspaceClient.pull(robotId))} onClose={() => setDialog(null)} />}
       {dialog?.kind === "backup" && (
         <BackupDialog
@@ -562,6 +607,13 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
   );
 
   /** Re-reads a file from the source into its open tab (after Pull / "Use robot version"). */
+  /** After a repo Sync or Git pull (#157): refresh the tree and reload every open tab that has no unsaved edits. */
+  function onRepoSynced() {
+    setRefreshKey((k) => k + 1);
+    for (const tab of store().robots[robotKey]?.tabs ?? []) if (!tab.dirty) void reloadFromSource(tab.path).catch(() => undefined);
+    if (appMode && robotId) void loadStatuses(true);
+  }
+
   async function reloadFromSource(path: string) {
     if (!store().robots[robotKey]?.tabs.some((x) => x.path === path)) return;
     const f = await loadFile(source!, path);

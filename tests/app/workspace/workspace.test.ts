@@ -9,7 +9,7 @@ import { Workspace } from "../../../app/src/workspace/workspace";
 import { makeRobot, sleep, tempDir } from "./_helpers";
 
 const FILES = {
-  "/main.py": "print('hi')\n",
+  "/start.py": "print('hi')\n",
   "/lib/util.py": "x = 1\n",
   "/lib/XRPLib/motor.py": "system",
   "/lib/xrpcode/VERSION": "1",
@@ -34,11 +34,11 @@ describe("initial pull", () => {
   it("copies non-system robot files and no system path", async () => {
     const { ws, root } = await setup();
     const r = await ws.pull();
-    expect(r.done.sort()).toEqual(["lib/util.py", "main.py"]);
-    expect(await text(join(root, "main.py"))).toBe("print('hi')\n");
+    expect(r.done.sort()).toEqual(["lib/util.py", "start.py"]);
+    expect(await text(join(root, "start.py"))).toBe("print('hi')\n");
     await expect(readFile(join(root, "boot.py"))).rejects.toThrow();
     await expect(readFile(join(root, "lib/XRPLib/motor.py"))).rejects.toThrow();
-    expect(await states(ws)).toEqual({ "main.py": "synced", "lib/util.py": "synced" });
+    expect(await states(ws)).toEqual({ "start.py": "synced", "lib/util.py": "synced" });
   });
 });
 
@@ -47,11 +47,11 @@ describe("scanRobot", () => {
     const { ws, fake, hashed, root } = await setup();
     await ws.pull();
     // Robot edit with a different size, and an untouched file.
-    fake.writeFile("/main.py", "print('hello there')\n");
+    fake.writeFile("/start.py", "print('hello there')\n");
     hashed.length = 0;
     await ws.scanRobot();
     expect(hashed).toEqual(["/lib/util.py"]);
-    expect((await states(ws))["main.py"]).toBe("robot_changed");
+    expect((await states(ws))["start.py"]).toBe("robot_changed");
     // The walk snippet carried the system paths to skip, the hash snippet only paths.
     expect(fake.commands.some((c) => c === snippetWalk())).toBe(true);
     expect(root).toBeTruthy();
@@ -79,12 +79,12 @@ describe("sync states", () => {
   it("local edit -> upload -> synced; robot edit -> pull", async () => {
     const { ws, root, fake } = await setup();
     await ws.pull();
-    await writeFile(join(root, "main.py"), "print('local')\n");
-    expect((await ws.status(true)).find((f) => f.path === "main.py")?.state).toBe("local_changed");
+    await writeFile(join(root, "start.py"), "print('local')\n");
+    expect((await ws.status(true)).find((f) => f.path === "start.py")?.state).toBe("local_changed");
     const up = await ws.upload();
-    expect(up.done).toEqual(["main.py"]);
-    expect(Buffer.from(fake.files.get("/main.py")!).toString()).toBe("print('local')\n");
-    expect((await states(ws))["main.py"]).toBe("synced");
+    expect(up.done).toEqual(["start.py"]);
+    expect(Buffer.from(fake.files.get("/start.py")!).toString()).toBe("print('local')\n");
+    expect((await states(ws))["start.py"]).toBe("synced");
 
     fake.writeFile("/lib/util.py", "x = 2222\n");
     expect((await ws.status(true)).find((f) => f.path === "lib/util.py")?.state).toBe("robot_changed");
@@ -95,25 +95,25 @@ describe("sync states", () => {
   it("both edited -> conflict; upload refuses, force overwrites; pull(paths) takes the robot copy", async () => {
     const { ws, root, fake } = await setup();
     await ws.pull();
-    await writeFile(join(root, "main.py"), "local edit!\n");
-    fake.writeFile("/main.py", "robot edit!!\n");
-    expect((await ws.status(true)).find((f) => f.path === "main.py")?.state).toBe("conflict");
+    await writeFile(join(root, "start.py"), "local edit!\n");
+    fake.writeFile("/start.py", "robot edit!!\n");
+    expect((await ws.status(true)).find((f) => f.path === "start.py")?.state).toBe("conflict");
     const refused = await ws.upload();
-    expect(refused).toMatchObject({ done: [], conflicts: ["main.py"] });
-    expect(Buffer.from(fake.files.get("/main.py")!).toString()).toBe("robot edit!!\n");
+    expect(refused).toMatchObject({ done: [], conflicts: ["start.py"] });
+    expect(Buffer.from(fake.files.get("/start.py")!).toString()).toBe("robot edit!!\n");
     // A plain pull leaves the conflicting file alone.
-    expect((await ws.pull()).conflicts).toEqual(["main.py"]);
-    expect(await text(join(root, "main.py"))).toBe("local edit!\n");
+    expect((await ws.pull()).conflicts).toEqual(["start.py"]);
+    expect(await text(join(root, "start.py"))).toBe("local edit!\n");
     // Explicit pull of that path = "use robot version".
-    expect((await ws.pull(["main.py"])).done).toEqual(["main.py"]);
-    expect(await text(join(root, "main.py"))).toBe("robot edit!!\n");
+    expect((await ws.pull(["start.py"])).done).toEqual(["start.py"]);
+    expect(await text(join(root, "start.py"))).toBe("robot edit!!\n");
 
-    await writeFile(join(root, "main.py"), "mine again\n");
-    fake.writeFile("/main.py", "theirs again\n");
+    await writeFile(join(root, "start.py"), "mine again\n");
+    fake.writeFile("/start.py", "theirs again\n");
     await ws.status(true);
     const forced = await ws.upload(undefined, true);
-    expect(forced.done).toEqual(["main.py"]);
-    expect(Buffer.from(fake.files.get("/main.py")!).toString()).toBe("mine again\n");
+    expect(forced.done).toEqual(["start.py"]);
+    expect(Buffer.from(fake.files.get("/start.py")!).toString()).toBe("mine again\n");
   });
 
   it("new local files are local_only and upload creates parent folders", async () => {
@@ -130,24 +130,24 @@ describe("sync states", () => {
   it("re-hashes one file on upload when the scan is old", async () => {
     const { ws, root, fake, hashed } = await setup();
     await ws.pull();
-    await writeFile(join(root, "main.py"), "edited locally\n");
+    await writeFile(join(root, "start.py"), "edited locally\n");
     await ws.status(true);
     // Make the scan look stale: a robot edit after it must be noticed.
     (ws as unknown as { db: { robotScannedAt: number } }).db.robotScannedAt = Date.now() - 60_000;
-    fake.writeFile("/main.py", "robot got there first\n");
+    fake.writeFile("/start.py", "robot got there first\n");
     hashed.length = 0;
-    const r = await ws.upload(["main.py"]);
-    expect(r.conflicts).toEqual(["main.py"]);
-    expect(hashed).toEqual(["/main.py"]);
+    const r = await ws.upload(["start.py"]);
+    expect(r.conflicts).toEqual(["start.py"]);
+    expect(hashed).toEqual(["/start.py"]);
   });
 
   it("deletions are not propagated", async () => {
     const { ws, root } = await setup();
     await ws.pull();
-    await ws.remove("main.py");
-    expect((await states(ws))["main.py"]).toBe("robot_only");
-    expect(await ws.pull()).toMatchObject({ done: ["main.py"] });
-    expect(await text(join(root, "main.py"))).toBe("print('hi')\n");
+    await ws.remove("start.py");
+    expect((await states(ws))["start.py"]).toBe("robot_only");
+    expect(await ws.pull()).toMatchObject({ done: ["start.py"] });
+    expect(await text(join(root, "start.py"))).toBe("print('hi')\n");
   });
 });
 
@@ -176,16 +176,16 @@ describe("linked folders (#31)", () => {
     const { ws, folder, fake } = await setup({}, "robot");
     await mkdir(join(folder, "tests"), { recursive: true });
     await writeFile(join(folder, "tests", "t.py"), "test");
-    await writeFile(join(folder, "robot", "main.py"), "print(1)");
+    await writeFile(join(folder, "robot", "start.py"), "print(1)");
     await ws.scanRobot();
-    expect(await states(ws)).toEqual({ "main.py": "local_only" });
-    expect(await ws.upload()).toMatchObject({ done: ["main.py"] });
-    expect(Buffer.from(fake.files.get("/main.py")!).toString()).toBe("print(1)");
+    expect(await states(ws)).toEqual({ "start.py": "local_only" });
+    expect(await ws.upload()).toMatchObject({ done: ["start.py"] });
+    expect(Buffer.from(fake.files.get("/start.py")!).toString()).toBe("print(1)");
     expect(fake.files.has("/tests/t.py")).toBe(false);
   });
 
   it("ignores built-in names and .xrpignore patterns on both sides", async () => {
-    const { ws, root, fake } = await setup({ "/notes.log": "log", "/main.py": "m" });
+    const { ws, root, fake } = await setup({ "/notes.log": "log", "/start.py": "m" });
     const put = async (p: string, t = "x") => {
       await mkdir(join(root, p, ".."), { recursive: true });
       await writeFile(join(root, p), t);
@@ -194,49 +194,49 @@ describe("linked folders (#31)", () => {
     await put(".xrpignore", "# comment\ntests/\n*.log\n");
     await ws.init(); // reload the rules
     await ws.scanRobot();
-    expect(await states(ws)).toEqual({ "keep.py": "local_only", "main.py": "robot_only" });
+    expect(await states(ws)).toEqual({ "keep.py": "local_only", "start.py": "robot_only" });
     expect((await ws.list("")).map((e) => e.name).sort()).toEqual(["keep.py", "src"]);
     const up = await ws.upload();
     expect(up.done).toEqual(["keep.py"]);
-    expect((await ws.pull()).done).toEqual(["main.py"]);
+    expect((await ws.pull()).done).toEqual(["start.py"]);
     await expect(readFile(join(root, "notes.log"))).rejects.toThrow();
     expect(fake.files.has("/README.md")).toBe(false);
   });
 
   it("deleteOnRobot removes only robot_only files", async () => {
-    const { ws, root, fake } = await setup({ "/old.py": "o", "/main.py": "m" });
+    const { ws, root, fake } = await setup({ "/old.py": "o", "/start.py": "m" });
     await ws.pull();
-    await writeFile(join(root, "main.py"), "changed locally");
+    await writeFile(join(root, "start.py"), "changed locally");
     await ws.remove("old.py");
-    const r = await ws.deleteOnRobot(["old.py", "main.py"]);
+    const r = await ws.deleteOnRobot(["old.py", "start.py"]);
     expect(r.done).toEqual(["old.py"]);
-    expect(Object.keys(r.errors)).toEqual(["main.py"]);
+    expect(Object.keys(r.errors)).toEqual(["start.py"]);
     expect(fake.files.has("/old.py")).toBe(false);
-    expect(fake.files.has("/main.py")).toBe(true);
+    expect(fake.files.has("/start.py")).toBe(true);
   });
 
   it("forced upload / pull overwrite conflicts", async () => {
-    const { ws, root, fake } = await setup({ "/main.py": "base" });
+    const { ws, root, fake } = await setup({ "/start.py": "base" });
     await ws.pull();
-    await writeFile(join(root, "main.py"), "local edit");
-    fake.writeFile("/main.py", "robot edit!");
+    await writeFile(join(root, "start.py"), "local edit");
+    fake.writeFile("/start.py", "robot edit!");
     await ws.scanRobot();
-    expect((await states(ws))["main.py"]).toBe("conflict");
-    expect((await ws.pull(undefined, false)).conflicts).toEqual(["main.py"]);
-    expect((await ws.pull(undefined, true)).done).toEqual(["main.py"]);
-    expect(await text(join(root, "main.py"))).toBe("robot edit!");
-    await writeFile(join(root, "main.py"), "mine");
-    fake.writeFile("/main.py", "theirs!");
+    expect((await states(ws))["start.py"]).toBe("conflict");
+    expect((await ws.pull(undefined, false)).conflicts).toEqual(["start.py"]);
+    expect((await ws.pull(undefined, true)).done).toEqual(["start.py"]);
+    expect(await text(join(root, "start.py"))).toBe("robot edit!");
+    await writeFile(join(root, "start.py"), "mine");
+    fake.writeFile("/start.py", "theirs!");
     await ws.scanRobot();
-    expect((await ws.upload(["main.py"], true)).done).toEqual(["main.py"]);
-    expect(Buffer.from(fake.files.get("/main.py")!).toString()).toBe("mine");
+    expect((await ws.upload(["start.py"], true)).done).toEqual(["start.py"]);
+    expect(Buffer.from(fake.files.get("/start.py")!).toString()).toBe("mine");
   });
 
   it("writes nothing inside the folder; the state lives at dbPath", async () => {
     const { ws, folder, dbPath } = await setup();
     await ws.pull();
     const { readdir } = await import("node:fs/promises");
-    expect((await readdir(folder)).sort()).toEqual(["lib", "main.py"]);
+    expect((await readdir(folder)).sort()).toEqual(["lib", "start.py"]);
     expect(JSON.parse(await text(dbPath)).folder).toBe(folder);
   });
 });

@@ -3,10 +3,19 @@
  * (see `specs/connection.md` -> "WifiSetupDialog.tsx").
  */
 import type { RobotSession } from "@xrpcode/core";
-import { Check, Loader2, Lock, Wifi } from "lucide-react";
+import { Check, Loader2, Lock, Wifi, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useConnection } from "@/connection/react";
 import { restart } from "@/robot-setup/updates";
+import {
+  forgetAllNetworks,
+  forgetNetwork,
+  loadSavedNetworks,
+  rememberChoice,
+  rememberNetwork,
+  setRememberChoice,
+  type SavedNetwork,
+} from "@/components/connection/saved-networks";
 import { Modal } from "@/site/Modal";
 import { useTranslation } from "@/site/i18n";
 import { scanWifi, setupWifi, wifiFailureReason, type WifiNetwork, type WifiSetupStep } from "@/xrp-local/wifi";
@@ -145,6 +154,9 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
   const [progress, setProgress] = useState<"save" | "restart" | null>(null);
   const [step, setStep] = useState<WifiSetupStep | null>(null);
   const [sawInstall, setSawInstall] = useState(false);
+  // Networks remembered in this browser (#158) and the "Remember" checkbox.
+  const [saved, setSaved] = useState<SavedNetwork[]>(() => loadSavedNetworks());
+  const [remember, setRemember] = useState(() => rememberChoice());
 
   // Remember the robot id (for "Not now") and scan once.
   useEffect(() => {
@@ -181,6 +193,8 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
         },
       });
       setIp(res.ip);
+      // Only a successful setup is remembered (a failed one throws above).
+      if (remember) rememberNetwork(ssid, password);
     } catch (e) {
       const err = e as { code?: string; status?: number };
       if (err.code === "wifi_failed") {
@@ -263,6 +277,51 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
               "2.4 GHz networks with a password or open networks only. eduroam and networks with a login page are not supported.",
             )}
           </p>
+          {saved.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <p className="label">{t("xrpcode.connection.savedNetworks", "Saved on this browser")}</p>
+              <ul className="flex max-h-32 flex-col gap-1 overflow-auto rounded-lg border border-line bg-surface-2 p-1 text-sm">
+                {saved.map((n) => (
+                  <li key={n.ssid} className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface"
+                      onClick={() => {
+                        setSsid(n.ssid);
+                        setPassword(n.password);
+                      }}
+                    >
+                      <span className="truncate">{n.ssid}</span>
+                      {networks?.some((x) => x.ssid === n.ssid) && (
+                        <span className="text-xs text-muted">{t("xrpcode.connection.inRange", "in range")}</span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`Forget ${n.ssid}`}
+                      onClick={() => {
+                        forgetNetwork(n.ssid);
+                        setSaved(loadSavedNetworks());
+                      }}
+                    >
+                      <X aria-hidden className="size-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                className="self-start text-xs text-muted underline"
+                onClick={() => {
+                  forgetAllNetworks();
+                  setSaved([]);
+                }}
+              >
+                {t("xrpcode.connection.forgetAll", "Forget all")}
+              </button>
+            </div>
+          )}
           <ul className="flex max-h-40 flex-col gap-1 overflow-auto rounded-lg border border-line bg-surface-2 p-1 text-sm">
             {networks === null && <li className="px-2 py-1.5 text-muted">{t("xrpcode.connection.scanning", "Scanning...")}</li>}
             {networks?.map((n) => (
@@ -300,6 +359,26 @@ export function WifiSetupDialog({ session, onClose }: { session: RobotSession; o
               "While the robot is on Wi-Fi, its Bluetooth is turned off. You can turn Wi-Fi off again from the Connection tab.",
             )}
           </p>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={remember}
+              onChange={(e) => {
+                setRemember(e.target.checked);
+                setRememberChoice(e.target.checked);
+              }}
+            />
+            <span>
+              {t("xrpcode.connection.rememberNetwork", "Remember this network on this browser")}
+              <span className="block text-xs text-muted">
+                {t(
+                  "xrpcode.connection.rememberHint",
+                  "Saved only in this browser, so setting up the next robot takes one click. Untick on shared computers.",
+                )}
+              </span>
+            </span>
+          </label>
           {error && (
             <p role="alert" className="banner banner-danger">
               {error}

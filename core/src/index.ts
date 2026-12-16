@@ -17,4 +17,6 @@ export * from "./connection/console-filter";
 export * from "./connection/platform";
 
 export * from "./workspace/types";
+export * from "./workspace/git-types";
+export * from "./workspace/ignore-match";
 export * from "./agent/types";

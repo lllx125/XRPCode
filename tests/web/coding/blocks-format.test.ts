@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { BLOCKS_MARKER, parseBlocks, serializeBlocks, timestamp } from "@/coding/blocks-format";
+import { BLOCKS_MARKER, blocksPython, parseBlocks, serializeBlocks, timestamp } from "@/coding/blocks-format";
 
 describe("blocks-format", () => {
   it("round-trips the workspace JSON", () => {
@@ -34,5 +34,11 @@ describe("blocks-format", () => {
     const json = parseBlocks(text).workspaceJson;
     expect(json).not.toBeNull();
     expect(JSON.parse(json!).blocks).toBeDefined();
+  });
+
+  it("blocksPython returns the Python part of a .blocks file (#159)", () => {
+    expect(blocksPython(serializeBlocks("print(1)\n", "{}"))).toBe("print(1)\n");
+    expect(blocksPython("print(2)\n")).toBe("print(2)\n"); // plain Python is returned as is
+    expect(blocksPython('{"blocks":{"languageVersion":0}}')).toBe(""); // bare JSON has no Python
   });
 });

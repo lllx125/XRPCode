@@ -39,7 +39,8 @@ async function openCodePage(page: Page) {
   // appear: the rename prompt ("Skip", the fake robot keeps its default name),
   // the Wi-Fi recommendation ("Not now") and, since the fake robot has no
   // XRPLib, the library update prompt ("Later"). Once none is open, go back to Code.
-  const file = page.getByRole("button", { name: "File", exact: true });
+  // The Code page is ready once its Run button shows (there is no File menu since #159).
+  const file = page.getByRole("button", { name: "Run", exact: true });
   const dismiss = ["Skip", "Not now", "Later"].map((name) => page.getByRole("button", { name, exact: true }));
   const codeTab = page.getByRole("link", { name: "Code", exact: true });
   const deadline = Date.now() + 60_000;
@@ -56,10 +57,13 @@ async function openCodePage(page: Page) {
   await expect(file).toBeVisible();
 }
 
-/** File > New File, then creates `name` of the given type (Python or Blockly). */
+/** Right-click the file tree's empty area > New File… (#159), then creates `name` of the given type. */
 async function createFile(page: Page, name: string, type: "python" | "blocks") {
-  await page.getByRole("button", { name: "File", exact: true }).click();
-  await page.getByRole("menuitem", { name: "New File" }).click();
+  // Click near the bottom of the tree, below the last row (= the root folder).
+  const tree = page.getByRole("tree");
+  const box = (await tree.boundingBox())!;
+  await tree.click({ button: "right", position: { x: 20, y: box.height - 8 } });
+  await page.getByRole("menuitem", { name: /^New File/ }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox").first().fill(name);
   await dialog.getByRole("combobox").first().selectOption(type);

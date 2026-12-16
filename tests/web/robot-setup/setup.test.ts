@@ -38,10 +38,12 @@ const SERVED: Record<string, string> = {
     ["/lib/XRPLib/__init__.py", "XRPLib/__init__.py"],
     ["/lib/XRPLib/defaults.py", "XRPLib/defaults.py"],
     ["/lib/ble/__init__.py", "ble/__init__.py"],
+    ["/main.py", "main.py"], // XRP local owns /main.py: installLibrary must skip it (#156)
   ]),
   "boards/XRPLib/3.0.0/XRPLib/__init__.py": "# new init\n",
   "boards/XRPLib/3.0.0/XRPLib/defaults.py": "# new defaults\n",
   "boards/XRPLib/3.0.0/ble/__init__.py": "# new ble\n",
+  "boards/XRPLib/3.0.0/main.py": "# official main\n",
 };
 
 beforeEach(() => {
@@ -110,7 +112,7 @@ describe("installLibrary", () => {
     // Untouched.
     expect(fake.files.has("/lib/xrpcode/config.json")).toBe(true);
     expect(fake.files.has("/lib/mylib/a.py")).toBe(true);
-    expect(fake.files.has("/main.py")).toBe(true);
+    expect(new TextDecoder().decode(fake.files.get("/main.py")!)).toBe("print(1)"); // manifest /main.py skipped (#156)
     // Reset first, then reconnect.
     expect(fake.commands.some((c) => c.includes("machine.reset()"))).toBe(true);
     expect(reconnect).toHaveBeenCalledTimes(1);

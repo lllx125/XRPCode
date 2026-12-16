@@ -63,7 +63,7 @@ import { WifiSetupDialog } from "@/components/connection/WifiSetupDialog";
 import { openRobotPageOverWifi } from "@/connection/open-wifi";
 import { restart } from "@/robot-setup/updates";
 import { readConfig, setName, setWifiEnabled } from "@/xrp-local/robot-config";
-import { setupWifi } from "@/xrp-local/wifi";
+import { scanWifi, setupWifi } from "@/xrp-local/wifi";
 
 // -- helpers ------------------------------------------------------------------
 
@@ -649,6 +649,58 @@ describe("WifiSetupDialog", () => {
     fireEvent.change(screen.getByLabelText(/Network name/), { target: { value: "home" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Wrong password. (status -3)"));
+  });
+
+  describe("saved networks (#158)", () => {
+    const seed = () =>
+      localStorage.setItem("xrpcode.wifi.networks", JSON.stringify([{ ssid: "home", password: "pw1", lastUsed: 1 }]));
+
+    it("lists a remembered network as in range; clicking fills SSID and password; Save remembers it", async () => {
+      conn = base();
+      seed();
+      vi.mocked(scanWifi).mockResolvedValueOnce([{ ssid: "home", rssi: -50, open: false }]);
+      vi.mocked(setupWifi).mockResolvedValueOnce({ ip: "10.0.0.5" });
+      render(<WifiSetupDialog session={session} onClose={() => undefined} />);
+      expect(screen.getByText("Saved on this browser")).toBeTruthy();
+      await screen.findByText("in range");
+      fireEvent.click(screen.getAllByRole("button", { name: /^home/ })[0]); // the saved row comes first
+      expect((screen.getByLabelText(/Network name/) as HTMLInputElement).value).toBe("home");
+      expect((screen.getByLabelText(/^Password/) as HTMLInputElement).value).toBe("pw1");
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByText(/10\.0\.0\.5/);
+      expect(JSON.parse(localStorage.getItem("xrpcode.wifi.networks")!)[0].lastUsed).toBeGreaterThan(1);
+    });
+
+    it("an unticked checkbox remembers nothing", async () => {
+      conn = base();
+      vi.mocked(setupWifi).mockResolvedValueOnce({ ip: "10.0.0.5" });
+      render(<WifiSetupDialog session={session} onClose={() => undefined} />);
+      fireEvent.click(screen.getByLabelText(/Remember this network/));
+      fireEvent.change(screen.getByLabelText(/Network name/), { target: { value: "cafe" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByText(/10\.0\.0\.5/);
+      expect(localStorage.getItem("xrpcode.wifi.networks")).toBeNull();
+      expect(localStorage.getItem("xrpcode.wifi.remember")).toBe("0");
+    });
+
+    it("a failed setupWifi remembers nothing", async () => {
+      conn = base();
+      vi.mocked(setupWifi).mockRejectedValueOnce(Object.assign(new Error("x"), { code: "wifi_failed", status: -3 }));
+      render(<WifiSetupDialog session={session} onClose={() => undefined} />);
+      fireEvent.change(screen.getByLabelText(/Network name/), { target: { value: "cafe" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByRole("alert");
+      expect(localStorage.getItem("xrpcode.wifi.networks")).toBeNull();
+    });
+
+    it("Forget removes the row and the entry", () => {
+      conn = base();
+      seed();
+      render(<WifiSetupDialog session={session} onClose={() => undefined} />);
+      fireEvent.click(screen.getByRole("button", { name: "Forget home" }));
+      expect(screen.queryByText("Saved on this browser")).toBeNull();
+      expect(JSON.parse(localStorage.getItem("xrpcode.wifi.networks")!)).toEqual([]);
+    });
   });
 
   it("'Not now' remembers the dismissal for that robot", async () => {

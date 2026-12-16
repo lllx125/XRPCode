@@ -36,3 +36,16 @@ export function parseBlocks(text: string): { workspaceJson: string | null } {
   if (text.trimStart().startsWith('{"blocks":{')) return { workspaceJson: text.trim() };
   return { workspaceJson: null };
 }
+
+/**
+ * The Python part of a `.blocks` file (issue #159, "Convert to Python"): everything before
+ * the timestamp line that precedes the marker, with one final newline. A file without the
+ * marker is plain Python and is returned as is; the bare-JSON format has no Python (`""`).
+ */
+export function blocksPython(text: string): string {
+  const marker = text.lastIndexOf(BLOCKS_MARKER);
+  if (marker < 0) return parseBlocks(text).workspaceJson === null ? text : "";
+  const cut = text.lastIndexOf("\n\n\n## ", marker);
+  const python = cut >= 0 ? text.slice(0, cut) : text.slice(0, marker);
+  return python.trimEnd() + "\n";
+}

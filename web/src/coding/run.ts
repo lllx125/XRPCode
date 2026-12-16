@@ -30,52 +30,6 @@ export interface PanelContext {
 
 const store = () => useCodingStore.getState();
 
-/** Remembers the last run-on-boot target written to `/main.py` per session (resets on new session). */
-const lastBootPath = new WeakMap<RobotSession, string>();
-
-/**
- * Builds XRPWeb's `/main.py` run-on-boot launcher for `path` (#19).
- * Starts `ble.blerepl` only when `os.dupterm(None, 0)` is free (so Wi-Fi `/boot.py`
- * keeps slot 0) and skips execution when `/lib/ble/isrunning` starts with `0x01`.
- */
-export function buildMainLauncher(path: string): string {
-  const fileToEx2 = path.startsWith("/") ? path.slice(1) : path;
-  const pyLiteral = (s: string) => (s.includes("'") || s.includes("\\") ? JSON.stringify(s) : `'${s}'`);
-  return (
-    "import os\n" +
-    "import sys\n" +
-    "import time\n" +
-    "FILE_PATH = '/lib/ble/isrunning'\n" +
-    "doNothing = False\n" +
-    "x = os.dupterm(None, 0)\n" +
-    "if(x == None):\n" +
-    "   import ble.blerepl\n" +
-    "else:\n" +
-    "   os.dupterm(x,0)\n" +
-    "try:\n" +
-    "   with open(FILE_PATH, 'r+b') as file:\n" +
-    "      byte = file.read(1)\n" +
-    "      if byte == b'\\x01':\n" +
-    "         file.seek(0)\n" +
-    "         file.write(b'\\x00')\n" +
-    "         doNothing = True\n" +
-    "   if(not doNothing):\n" +
-    `       with open(${pyLiteral(path)}, mode='r') as exfile:\n` +
-    "           code = exfile.read()\n" +
-    `       execCode = compile(code, ${pyLiteral(fileToEx2)}, 'exec')\n` +
-    "       exec(execCode)\n" +
-    "except Exception as e:\n" +
-    "   import sys\n" +
-    "   sys.print_exception(e)\n" +
-    "finally:\n" +
-    "   import gc\n" +
-    "   gc.collect()\n" +
-    "   if 'XRPLib.resetbot' in sys.modules:\n" +
-    "      del sys.modules['XRPLib.resetbot']\n" +
-    "   import XRPLib.resetbot"
-  );
-}
-
 /**
  * Saves one tab. Browser mode writes to the robot. App mode writes the local workspace,
  * then uploads that file when the robot is connected; a conflict opens the conflict dialog
@@ -124,13 +78,10 @@ export async function runFile(ctx: PanelContext, path: string | null): Promise<v
     if (result.conflicts.length) return ui.conflict(result.conflicts);
   }
 
-  // 5. Local marker line (dimmed, not sent to the robot), update /main.py for run-on-boot, then run.
+  // 5. Local marker line (dimmed, not sent to the robot), then run the open file only (#156:
+  //    Run never touches /main.py; the boot launcher runs the start file).
   store().appendConsole(ctx.robotKey, `\r\n\x1b[2m[Run] ${path}\x1b[0m\r\n`);
   try {
-    if (path !== "/main.py" && lastBootPath.get(session) !== path) {
-      await session.writeFile("/main.py", encodeText(buildMainLauncher(path)));
-      lastBootPath.set(session, path);
-    }
     // A .blocks file runs as Python: the Python part precedes the comment block.
     await session.run(path, (bytes) => store().appendConsole(ctx.robotKey, bytes));
   } catch (e) {

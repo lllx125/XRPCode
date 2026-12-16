@@ -137,6 +137,8 @@ export async function installEntries(
   onProgress?: (percent: number) => void,
 ): Promise<void> {
   const label = version && version.toUpperCase() !== "TBD" ? version : undefined;
+  // XRP local owns /main.py (the start-file launcher, #156): a manifest entry for it is skipped.
+  entries = entries.filter(([dest]) => dest !== "/main.py");
   const total = entries.length + (label ? 1 : 0);
   onProgress?.(0);
 

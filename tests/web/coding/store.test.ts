@@ -44,4 +44,29 @@ describe("coding store", () => {
     s().setFontSize(1000);
     expect(s().fontSize).toBeLessThanOrEqual(40);
   });
+
+  it("renaming a folder renames the tabs below it (#159)", () => {
+    s().openFile(K, { path: "/lib/a.py", text: "a" });
+    s().openFile(K, { path: "/library/b.py", text: "b" });
+    s().renameTab(K, "/lib", "/pkg");
+    expect(s().robots[K].tabs.map((t) => t.path)).toEqual(["/pkg/a.py", "/library/b.py"]); // /library is not below /lib
+  });
+
+  it("holds a per-robot clipboard (#159)", () => {
+    s().setClipboard(K, { op: "cut", path: "/a.py", isDir: false });
+    expect(s().robots[K].clipboard).toEqual({ op: "cut", path: "/a.py", isDir: false });
+    expect(s().robots.other?.clipboard ?? null).toBeNull();
+    s().setClipboard(K, null);
+    expect(s().robots[K].clipboard).toBeNull();
+  });
+
+  it("persists the font size and the markdown preview flag (#159)", () => {
+    s().setFontSize(18);
+    expect(localStorage.getItem("xrpcode.fontSize")).toBe("18");
+    s().setMarkdownPreview(false);
+    expect(s().markdownPreview).toBe(false);
+    expect(localStorage.getItem("xrpcode.coding.mdPreview")).toBe("false");
+    s().setMarkdownPreview(true);
+    expect(s().markdownPreview).toBe(true);
+  });
 });

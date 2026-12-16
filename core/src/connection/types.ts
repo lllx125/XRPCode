@@ -54,6 +54,7 @@ export const SYSTEM_PATHS: string[] = [
   "/lib/AgXRPLib",
   "/lib/xrpcode",
   "/boot.py",
+  "/main.py",
 ];
 
 /**

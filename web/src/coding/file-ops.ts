@@ -4,17 +4,17 @@
 import JSZip from "jszip";
 import { isSystemPath } from "@xrpcode/core";
 import { baseName, joinPath, parentOf, type FileSource } from "./file-source";
-import { kindForPath, useCodingStore, type Tab, type TabKind } from "./store";
+import { kindForPath, type TabKind } from "./store";
 
 /** Largest file the editors open (larger files can only be exported). */
 export const MAX_EDIT_BYTES = 256 * 1024;
 /** Largest file accepted by "Upload Files". */
 export const MAX_UPLOAD_BYTES = 1024 * 1024;
 
-/** Error with a machine-readable code (`exists`, `invalid_name`, `too_large`). */
+/** Error with a machine-readable code (`exists`, `invalid_name`, `too_large`, `into_itself`, `system`). */
 export class FileOpError extends Error {
   constructor(
-    readonly code: "exists" | "invalid_name" | "too_large",
+    readonly code: "exists" | "invalid_name" | "too_large" | "into_itself" | "system",
     message: string,
   ) {
     super(message);
@@ -93,7 +93,7 @@ export async function walk(source: FileSource, root: string, includeSystem = fal
 }
 
 // ---------------------------------------------------------------------------
-// Copy / save as
+// Copy / move / convert
 // ---------------------------------------------------------------------------
 
 /** Copies one file (XRPWeb `copyfiledlg`); refuses an existing `dst` unless `overwrite`. */
@@ -102,22 +102,86 @@ export async function copyFile(source: FileSource, src: string, dst: string, ove
   await source.write(dst, await source.read(src));
 }
 
+/** Clipboard entry of Cut / Copy (same shape as the store's `clipboard`). */
+export interface ClipboardEntry {
+  op: "copy" | "cut";
+  path: string;
+  isDir: boolean;
+}
+
+/** True when `path` is `folder` itself or lies below it. */
+const isInside = (path: string, folder: string) => path === folder || path.startsWith(folder === "/" ? "/" : folder + "/");
+
 /**
- * Writes the tab's text to `dst`, then the tab becomes `dst` (the old file is unchanged,
- * as in XRPWeb). Refuses an existing `dst` unless `overwrite`.
+ * Copies a file, or a folder with everything below it (one `list` per folder).
+ * Refuses an existing `dst` and a folder copied into itself.
  */
-export async function saveAs(
-  source: FileSource,
-  robotKey: string,
-  tab: Pick<Tab, "path" | "text">,
-  dst: string,
-  overwrite = false,
-): Promise<void> {
+export async function copyEntry(source: FileSource, src: string, dst: string, isDir: boolean): Promise<void> {
+  if (!isDir) return copyFile(source, src, dst);
+  if (isInside(dst, src)) throw new FileOpError("into_itself", `${src} cannot be copied into itself`);
+  if (await exists(source, dst)) throw new FileOpError("exists", `${dst} already exists`);
+  await source.mkdir(dst);
+  for (const entry of await source.list(src)) {
+    await copyEntry(source, joinPath(src, entry.name), joinPath(dst, entry.name), entry.type === "dir");
+  }
+}
+
+/** Moves `src` into `dstFolder` (keeping its name) and returns the new path. */
+export async function moveEntry(source: FileSource, src: string, dstFolder: string): Promise<string> {
+  if (isSystemPath(src) || isSystemPath(dstFolder)) throw new FileOpError("system", "System files cannot be changed");
+  if (parentOf(src) === dstFolder) return src; // already there: nothing to do
+  if (isInside(dstFolder, src)) throw new FileOpError("into_itself", `${src} cannot be moved into itself`);
+  const dst = joinPath(dstFolder, baseName(src));
+  if (await exists(source, dst)) throw new FileOpError("exists", `${dst} already exists`);
+  await source.rename(src, dst);
+  return dst;
+}
+
+/**
+ * `name` when it is free in `folder`, else the VS Code-style `"<stem> copy<ext>"`,
+ * `"<stem> copy 2<ext>"`, ... (one `list` of the folder).
+ */
+export async function freeCopyName(source: FileSource, folder: string, name: string): Promise<string> {
+  const entries = await source.list(folder);
+  const taken = new Set(entries.map((e) => e.name));
+  if (!taken.has(name)) return name;
+  // Only files have an extension; a folder named "v1.2" is entirely stem. The caller
+  // cannot say which it is, so use the listing.
+  const isDir = entries.find((e) => e.name === name)?.type === "dir";
+  const dot = isDir ? -1 : name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : "";
+  for (let n = 1; ; n++) {
+    const candidate = `${stem} copy${n === 1 ? "" : " " + n}${ext}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+/** Copies `path` next to itself under a free "copy" name; returns the new path. */
+export async function duplicate(source: FileSource, path: string, isDir: boolean): Promise<string> {
+  const folder = parentOf(path);
+  const dst = joinPath(folder, await freeCopyName(source, folder, baseName(path)));
+  await copyEntry(source, path, dst, isDir);
+  return dst;
+}
+
+/** Pastes the clipboard into `folder`: copy gets a free name, cut moves (an existing name is refused). */
+export async function paste(source: FileSource, clip: ClipboardEntry, folder: string): Promise<string> {
+  if (clip.op === "cut") return moveEntry(source, clip.path, folder);
+  const dst = joinPath(folder, await freeCopyName(source, folder, baseName(clip.path)));
+  await copyEntry(source, clip.path, dst, clip.isDir);
+  return dst;
+}
+
+/**
+ * "Convert to Python": writes `python` (the `.blocks` file's Python part) next to the
+ * blocks file with `.py` instead of `.blocks`. Refuses an existing target unless `overwrite`.
+ */
+export async function convertToPython(source: FileSource, blocksPath: string, python: string, overwrite = false): Promise<string> {
+  const dst = blocksPath.replace(/\.blocks$/i, "") + ".py";
   if (!overwrite && (await exists(source, dst))) throw new FileOpError("exists", `${dst} already exists`);
-  await source.write(dst, encodeText(tab.text));
-  const store = useCodingStore.getState();
-  store.renameTab(robotKey, tab.path, dst);
-  store.markSaved(robotKey, dst, tab.text);
+  await source.write(dst, encodeText(python));
+  return dst;
 }
 
 // ---------------------------------------------------------------------------
@@ -162,36 +226,23 @@ export function downloadBlob(name: string, blob: Blob): void {
 }
 
 /**
- * "Export to PC": one file is downloaded under its name; a folder or several files become
- * a zip named `<folder or slug>.zip` with paths relative to the folder (or `/`).
+ * Download: a file is saved under its name; a folder becomes `<folder name>.zip` with paths
+ * relative to the folder (the root `/` is named `<zipName ?? "robot">.zip`). System paths below
+ * the folder are skipped unless the folder itself is one.
  */
-export async function exportToComputer(
+export async function download(
   source: FileSource,
-  paths: string[],
-  opts: { slug: string; save?: (name: string, blob: Blob) => void },
+  path: string,
+  isDir: boolean,
+  zipName?: string,
+  save: (name: string, blob: Blob) => void = downloadBlob,
 ): Promise<void> {
-  const save = opts.save ?? downloadBlob;
-  // Folders expand to their files; a path is a folder when its parent lists it as one.
-  const entries: { path: string; rel: string }[] = [];
-  let zipBase = opts.slug;
-  let single: string | null = null;
-  for (const p of paths) {
-    const isDir = (await source.list(parentOf(p))).some((e) => e.name === baseName(p) && e.type === "dir");
-    if (isDir) {
-      if (paths.length === 1) zipBase = baseName(p);
-      for (const f of await walk(source, p, true)) {
-        entries.push({ path: f, rel: paths.length === 1 ? f.slice(p.length + 1) : f.slice(1) });
-      }
-    } else {
-      entries.push({ path: p, rel: p.slice(1) });
-      single = paths.length === 1 ? p : null;
-    }
-  }
-  if (single) {
-    save(baseName(single), new Blob([(await source.read(single)) as BlobPart]));
+  if (!isDir) {
+    save(baseName(path), new Blob([(await source.read(path)) as BlobPart]));
     return;
   }
   const zip = new JSZip();
-  for (const e of entries) zip.file(e.rel, await source.read(e.path));
-  save(`${zipBase}.zip`, await zip.generateAsync({ type: "blob" }));
+  const files = await walk(source, path, isSystemPath(path));
+  for (const f of files) zip.file(path === "/" ? f.slice(1) : f.slice(path.length + 1), await source.read(f));
+  save(`${path === "/" ? (zipName ?? "robot") : baseName(path)}.zip`, await zip.generateAsync({ type: "blob" }));
 }

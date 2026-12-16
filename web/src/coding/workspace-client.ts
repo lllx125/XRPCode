@@ -2,7 +2,7 @@
 // (specs/coding-panel.md -> "workspace-client.ts").
 // All calls go through Connection's `appRequest`/`appSocket`, so errors arrive as
 // `RobotError` / `RobotBusyError` and sockets reconnect the same way everywhere.
-import type { DirEntry, FileStatus, SyncResult, WorkspaceEvent, WorkspaceInfo } from "@xrpcode/core";
+import type { DirEntry, FileStatus, GitStatus, SyncResult, WorkspaceEvent, WorkspaceInfo } from "@xrpcode/core";
 import { appRequest, appSocket } from "@/connection/app-client";
 
 const base = (robotId: string) => `/api/workspace/${encodeURIComponent(robotId)}`;
@@ -74,6 +74,27 @@ export class WorkspaceClient {
   /** Asks the app to show the workspace folder in the OS file manager. */
   async openFolder(robotId: string): Promise<void> {
     await appRequest(`${base(robotId)}/open-folder`, { method: "POST" });
+  }
+
+  /** Git state of the linked folder (no network access). */
+  gitStatus(robotId: string): Promise<GitStatus> {
+    return appRequest(`${base(robotId)}/git`);
+  }
+
+  /** `git pull --ff-only` in the linked folder; resolves to the new status. */
+  gitPull(robotId: string): Promise<GitStatus> {
+    return appRequest(`${base(robotId)}/git/pull`, { method: "POST" });
+  }
+
+  /** Commits the sync directory and pushes; resolves to the new status. */
+  gitPush(robotId: string, message: string): Promise<GitStatus> {
+    return appRequest(`${base(robotId)}/git/push`, { method: "POST", json: { message } });
+  }
+
+  /** Clones a repository into `parent`; resolves to the new folder's path. */
+  async gitClone(url: string, parent: string): Promise<string> {
+    const r = await appRequest<{ path: string }>("/api/workspace/git/clone", { method: "POST", json: { url, parent } });
+    return r.path;
   }
 
   /** Live events (files changed on disk by an agent, new statuses). Returns the unsubscribe function. */

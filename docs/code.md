@@ -2,8 +2,6 @@
 
 How programs get onto the XRP, how they run, and how to keep many robots on the same code.
 
-> **Status:** this page describes the new design. The start file ([#156](https://github.com/lllx125/XRPCode/issues/156)), repo mode ([#157](https://github.com/lllx125/XRPCode/issues/157)), remembered Wi-Fi networks ([#158](https://github.com/lllx125/XRPCode/issues/158)) and the new file tree ([#159](https://github.com/lllx125/XRPCode/issues/159)) are being built.
-
 ## Files live on the robot
 
 The **Code** page shows the files stored on the robot. Open a file, edit it, and press **Save** (Ctrl/Cmd+S) to write it back to the robot.

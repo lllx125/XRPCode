@@ -1,12 +1,29 @@
 // Tab strip above the editor (XRPWeb uses FlexLayout tabs; we keep a plain strip).
+import { Eye, EyeOff } from "lucide-react";
 import { useTranslation } from "@/site/i18n";
 import { baseName } from "./file-source";
 import type { Tab } from "./store";
 
-export function EditorTabs({ tabs, activePath, onSelect, onClose }: { tabs: Tab[]; activePath: string | null; onSelect: (path: string) => void; onClose: (path: string) => void }) {
+export function EditorTabs({
+  tabs,
+  activePath,
+  onSelect,
+  onClose,
+  markdownPreview,
+  onToggleMarkdownPreview,
+}: {
+  tabs: Tab[];
+  activePath: string | null;
+  onSelect: (path: string) => void;
+  onClose: (path: string) => void;
+  /** Whether the `.md` preview is shown (#159); the toggle appears only for `.md` tabs. */
+  markdownPreview?: boolean;
+  onToggleMarkdownPreview?: () => void;
+}) {
   const { t } = useTranslation();
   return (
-    <div role="tablist" className="flex overflow-x-auto border-b border-line bg-surface text-sm">
+    <div className="flex border-b border-line bg-surface text-sm">
+    <div role="tablist" className="flex min-w-0 flex-1 overflow-x-auto">
       {tabs.map((tab) => (
         <div
           key={tab.path}
@@ -34,6 +51,18 @@ export function EditorTabs({ tabs, activePath, onSelect, onClose }: { tabs: Tab[
           </button>
         </div>
       ))}
+    </div>
+    {onToggleMarkdownPreview && activePath?.toLowerCase().endsWith(".md") && (
+      <button
+        className="icon-btn mx-1 self-center"
+        aria-label={t("xrpcode.coding.toggleMarkdownPreview", "Toggle markdown preview")}
+        aria-pressed={!!markdownPreview}
+        title={t("xrpcode.coding.toggleMarkdownPreview", "Toggle markdown preview")}
+        onClick={onToggleMarkdownPreview}
+      >
+        {markdownPreview ? <Eye size={15} aria-hidden /> : <EyeOff size={15} aria-hidden />}
+      </button>
+    )}
     </div>
   );
 }

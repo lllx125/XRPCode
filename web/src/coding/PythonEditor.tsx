@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTheme } from "@/site/theme";
 import { pythonChecksUnavailable, subscribePythonChecks } from "./monaco/lsp-status";
 import { ensureMonacoInitialized, monaco } from "./monaco/setup";
+import { DEFAULT_FONT_SIZE, useCodingStore } from "./store";
 
 export interface PythonEditorProps {
   /** Absolute robot path; the model URI is `file:///workspace<path>` so Pyright resolves imports between open files. */
@@ -70,6 +71,15 @@ export function PythonEditor({ path, text, onChange, language = "python", fontSi
       keybindings: [monaco.KeyCode.F5],
       run: () => cbs.current.onRun?.(),
     });
+    // Font size keys (#159): the panel handles them too, but Monaco swallows key events while focused.
+    const fonts = () => useCodingStore.getState();
+    const mod = monaco.KeyMod.CtrlCmd;
+    editor.addCommand(mod | monaco.KeyCode.Equal, () => fonts().setFontSize(fonts().fontSize + 1));
+    editor.addCommand(mod | monaco.KeyMod.Shift | monaco.KeyCode.Equal, () => fonts().setFontSize(fonts().fontSize + 1));
+    editor.addCommand(mod | monaco.KeyCode.NumpadAdd, () => fonts().setFontSize(fonts().fontSize + 1));
+    editor.addCommand(mod | monaco.KeyCode.Minus, () => fonts().setFontSize(fonts().fontSize - 1));
+    editor.addCommand(mod | monaco.KeyCode.NumpadSubtract, () => fonts().setFontSize(fonts().fontSize - 1));
+    editor.addCommand(mod | monaco.KeyCode.Digit0, () => fonts().setFontSize(DEFAULT_FONT_SIZE));
     // XRPWeb's Ctrl+K organize-imports binding is registered by the Pyright extension (see setup.ts).
     return () => {
       sub.dispose();

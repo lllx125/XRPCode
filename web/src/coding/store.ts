@@ -25,6 +25,8 @@ export interface RobotCodingState {
   activePath: string | null;
   /** Last lines of console output; the last element may be an unfinished line. */
   console: string[];
+  /** Cut / Copy in the file tree (#159); cleared after a cut is pasted. */
+  clipboard: Clipboard | null;
 }
 
 export const MAX_CONSOLE_LINES = 5000;
@@ -32,6 +34,14 @@ export const DEFAULT_FONT_SIZE = 14;
 export const MIN_FONT_SIZE = 8;
 export const MAX_FONT_SIZE = 40;
 const FONT_KEY = "xrpcode.fontSize";
+const MD_PREVIEW_KEY = "xrpcode.coding.mdPreview";
+
+/** What Cut / Copy put on the file tree's clipboard. */
+export interface Clipboard {
+  op: "copy" | "cut";
+  path: string;
+  isDir: boolean;
+}
 
 // File types (specs/coding-panel.md -> Shared rules).
 const TEXT_EXTENSIONS = [".json", ".txt", ".md", ".csv"];
@@ -54,7 +64,7 @@ export function languageForPath(path: string): "python" | "json" | "markdown" | 
   return "plaintext";
 }
 
-const emptyRobot = (): RobotCodingState => ({ tabs: [], activePath: null, console: [] });
+const emptyRobot = (): RobotCodingState => ({ tabs: [], activePath: null, console: [], clipboard: null });
 
 function readFontSize(): number {
   try {
@@ -66,9 +76,25 @@ function readFontSize(): number {
   return DEFAULT_FONT_SIZE;
 }
 
+function readMarkdownPreview(): boolean {
+  try {
+    return localStorage.getItem(MD_PREVIEW_KEY) !== "false";
+  } catch {
+    return true; // storage unavailable: default on
+  }
+}
+
+/** Path of `p` after `old` was renamed to `next` (also for entries below a renamed folder), else `p`. */
+function movedPath(p: string, old: string, next: string): string {
+  if (p === old) return next;
+  return p.startsWith(old + "/") ? next + p.slice(old.length) : p;
+}
+
 interface CodingStore {
   robots: Record<string, RobotCodingState>;
   fontSize: number;
+  /** Show the rendered preview beside `.md` tabs (global). */
+  markdownPreview: boolean;
 
   /** Adds a tab for `path` (or just activates the existing one). */
   openFile(robotKey: string, file: { path: string; text: string; kind?: TabKind; note?: string }): void;
@@ -85,6 +111,8 @@ interface CodingStore {
   appendConsole(robotKey: string, bytes: Uint8Array | string): void;
   clearConsole(robotKey: string): void;
   setFontSize(n: number): void;
+  setClipboard(robotKey: string, clip: Clipboard | null): void;
+  setMarkdownPreview(on: boolean): void;
 }
 
 /** One streaming UTF-8 decoder per robot so multi-byte characters split across chunks survive. */
@@ -98,6 +126,7 @@ export const useCodingStore = create<CodingStore>()((set) => {
   return {
     robots: {},
     fontSize: readFontSize(),
+    markdownPreview: readMarkdownPreview(),
 
     openFile: (key, file) =>
       update(key, (r) => {
@@ -146,8 +175,13 @@ export const useCodingStore = create<CodingStore>()((set) => {
     renameTab: (key, oldPath, newPath) =>
       update(key, (r) => ({
         ...r,
-        tabs: r.tabs.map((t) => (t.path === oldPath ? { ...t, path: newPath, kind: kindForPath(newPath) } : t)),
-        activePath: r.activePath === oldPath ? newPath : r.activePath,
+        // A renamed folder renames the tabs below it too (`old/x.py` -> `new/x.py`).
+        tabs: r.tabs.map((t) => {
+          const path = movedPath(t.path, oldPath, newPath);
+          return path === t.path ? t : { ...t, path, kind: kindForPath(path) };
+        }),
+        activePath: r.activePath === null ? null : movedPath(r.activePath, oldPath, newPath),
+        clipboard: r.clipboard && { ...r.clipboard, path: movedPath(r.clipboard.path, oldPath, newPath) },
       })),
 
     appendConsole: (key, bytes) => {
@@ -172,6 +206,17 @@ export const useCodingStore = create<CodingStore>()((set) => {
     },
 
     clearConsole: (key) => update(key, (r) => ({ ...r, console: [] })),
+
+    setClipboard: (key, clip) => update(key, (r) => ({ ...r, clipboard: clip })),
+
+    setMarkdownPreview: (on) => {
+      try {
+        localStorage.setItem(MD_PREVIEW_KEY, String(on));
+      } catch {
+        /* storage unavailable */
+      }
+      set({ markdownPreview: on });
+    },
 
     setFontSize: (n) => {
       const size = Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(n)));

@@ -48,28 +48,28 @@ describe("WorkspaceManager", () => {
 
   it("the first connect creates the default folder and pulls; a later app run does not", async () => {
     const { root, data, conns, mgr } = await setup();
-    const { session } = await makeRobot({ "/main.py": "print(1)" });
+    const { session } = await makeRobot({ "/start.py": "print(1)" });
     conns.connect(ID, session);
     await mgr.idle();
-    expect(await readFile(join(root, "alpha-d500a", "main.py"), "utf8")).toBe("print(1)");
+    expect(await readFile(join(root, "alpha-d500a", "start.py"), "utf8")).toBe("print(1)");
 
-    await (await mgr.workspace(ID)).remove("main.py");
+    await (await mgr.workspace(ID)).remove("start.py");
     const mgr2 = new WorkspaceManager(conns, root, data);
     conns.connect(ID, session);
     await mgr2.idle();
-    await expect(readFile(join(root, "alpha-d500a", "main.py"))).rejects.toThrow();
+    await expect(readFile(join(root, "alpha-d500a", "start.py"))).rejects.toThrow();
     mgr.close();
     mgr2.close();
   });
 
   it("link() switches folders without syncing and broadcasts linked", async () => {
     const { data, conns, mgr } = await setup();
-    const { session, fake } = await makeRobot({ "/main.py": "robot" });
+    const { session, fake } = await makeRobot({ "/start.py": "robot" });
     conns.sessions.set(ID, session);
     await mgr.workspace(ID);
     const repo = await tempDir();
     await mkdir(join(repo, "robot"));
-    await writeFile(join(repo, "robot", "main.py"), "repo");
+    await writeFile(join(repo, "robot", "start.py"), "repo");
     const events: unknown[] = [];
     mgr.onLinked(ID, (info) => events.push(info));
     const commands = fake.commands.length;
@@ -77,7 +77,7 @@ describe("WorkspaceManager", () => {
     const info = await mgr.link(ID, { folder: repo, syncRoot: "./robot/" });
     expect(info).toMatchObject({ path: repo, syncRoot: "robot", isDefault: false, sharedWith: [] });
     expect(fake.commands.length).toBe(commands); // nothing read from or written to the robot
-    expect(await readFile(join(repo, "robot", "main.py"), "utf8")).toBe("repo");
+    expect(await readFile(join(repo, "robot", "start.py"), "utf8")).toBe("repo");
     expect(await mgr.syncDir(ID)).toBe(join(repo, "robot"));
     expect(events).toHaveLength(1);
     await expect(stat(join(data, "sync", `${ID}.json`))).rejects.toThrow(); // old state deleted
@@ -106,14 +106,14 @@ describe("WorkspaceManager", () => {
     conns.sessions.set(ID, a.session);
     conns.sessions.set(ID2, b.session);
     const repo = await tempDir();
-    await writeFile(join(repo, "main.py"), "shared");
+    await writeFile(join(repo, "start.py"), "shared");
     await mgr.link(ID, { folder: repo });
     expect((await mgr.link(ID2, { folder: repo })).sharedWith).toEqual([ID]);
     expect((await mgr.info(ID)).sharedWith).toEqual([ID2]);
 
-    await (await mgr.workspace(ID)).upload(["main.py"]);
-    expect(a.fake.files.has("/main.py")).toBe(true);
-    expect(b.fake.files.has("/main.py")).toBe(false);
+    await (await mgr.workspace(ID)).upload(["start.py"]);
+    expect(a.fake.files.has("/start.py")).toBe(true);
+    expect(b.fake.files.has("/start.py")).toBe(false);
     expect((await (await mgr.workspace(ID2)).status()).map((f) => f.state)).toEqual(["unknown"]);
     mgr.close();
   });

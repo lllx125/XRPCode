@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useCodingStore } from "@/coding/store";
 import { MemorySource } from "./memory-source";
 
-const source = new MemorySource({ "/main.py": "print(1)" });
+const source = new MemorySource({ "/main.py": "print(1)", "/README.md": "# Title\n\nhello" });
 let mode = "browser";
 let leaseReadOnly = false;
 
@@ -18,6 +18,9 @@ vi.mock("@/coding/BlocklyEditor", () => ({ default: () => <div data-testid="bloc
 vi.mock("@/coding/ConflictDialog", () => ({ ConflictDialog: () => null }));
 vi.mock("@/coding/monaco/setup", () => ({ monaco: {}, ensureMonacoInitialized: async () => undefined }));
 vi.mock("@/coding/Console", () => ({ Console: () => <div data-testid="console" /> }));
+const launcher = vi.hoisted(() => ({ ensure: vi.fn(async (_s: unknown) => ({ changed: false, message: null as string | null })) }));
+vi.mock("@/xrp-local/launcher", () => ({ ensureStartLauncher: (s: unknown) => launcher.ensure(s) }));
+vi.mock("@/coding/repo/RepoBar", () => ({ RepoBar: () => <div data-testid="repo-bar" /> }));
 vi.mock("@/coding/blockly/plugins", () => ({ pluginManagerFor: () => ({ check: async () => undefined }) }));
 vi.mock("@/coding/FileTree", () => ({
   FileTree: (p: { onOpen: (path: string) => void; readOnly?: boolean }) => <button data-readonly={String(!!p.readOnly)} onClick={() => p.onOpen("/main.py")}>open-main</button>,
@@ -54,12 +57,40 @@ describe("CodingPanel", () => {
     expect(await screen.findByTestId("python-editor")).toBeInTheDocument();
   });
 
-  it("shows the File menu items", () => {
+  it("has no File or View menu (#159) and shows the repo bar (#157)", () => {
     mount();
-    fireEvent.click(screen.getByText("File"));
-    for (const name of ["New File…", "Upload Files…", "Back up to ZIP…", "Restore from ZIP…"]) {
-      expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
-    }
+    expect(screen.getByTestId("repo-bar")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "File" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "View" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
+  });
+
+  it("Ctrl+= raises, Ctrl+- lowers and Ctrl+0 resets the font size (#159)", () => {
+    useCodingStore.setState({ fontSize: 14 });
+    mount();
+    const root = screen.getByRole("button", { name: "Run" });
+    fireEvent.keyDown(root, { key: "=", ctrlKey: true });
+    expect(useCodingStore.getState().fontSize).toBe(15);
+    fireEvent.keyDown(root, { key: "-", ctrlKey: true });
+    fireEvent.keyDown(root, { key: "-", ctrlKey: true });
+    expect(useCodingStore.getState().fontSize).toBe(13);
+    fireEvent.keyDown(root, { key: "0", metaKey: true });
+    expect(useCodingStore.getState().fontSize).toBe(14);
+  });
+
+  it("shows a rendered markdown preview beside a .md tab and the toggle hides it (#159)", async () => {
+    useCodingStore.setState({ markdownPreview: true });
+    mount("/?open=/README.md");
+    const preview = await screen.findByLabelText("Markdown preview");
+    await waitFor(() => expect(preview.querySelector("h1")?.textContent).toBe("Title"));
+    fireEvent.click(screen.getByRole("button", { name: "Toggle markdown preview" }));
+    expect(screen.queryByLabelText("Markdown preview")).toBeNull();
+  });
+
+  it("shows no markdown toggle for a Python tab", async () => {
+    mount("/?open=/main.py");
+    await screen.findByTestId("python-editor");
+    expect(screen.queryByRole("button", { name: "Toggle markdown preview" })).toBeNull();
   });
 
   it("saves the active tab", async () => {
@@ -80,7 +111,7 @@ describe("CodingPanel read only (#131)", () => {
     sessionMock.info.mockClear();
   });
 
-  it("disables Run, Save and the edit menu items, makes the editor read-only and talks to no session; controller again re-enables", async () => {
+  it("disables Run, Save and the file tree, makes the editor read-only and talks to no session; controller again re-enables", async () => {
     // An open tab first (as controller), then the lease is lost.
     const view = mount();
     fireEvent.click(screen.getByText("open-main"));
@@ -97,10 +128,6 @@ describe("CodingPanel read only (#131)", () => {
     expect(screen.getAllByText("Save")[0].closest("button")).toBeDisabled();
     expect(screen.getByTestId("python-editor")).toHaveAttribute("data-readonly", "true");
     expect(screen.getByText("open-main")).toHaveAttribute("data-readonly", "true");
-    fireEvent.click(screen.getByText("File"));
-    for (const name of ["New File…", "Upload Files…", "Save", "Save As…", "Drivers…", "Back up to ZIP…", "Restore from ZIP…"]) {
-      expect(screen.getByRole("menuitem", { name })).toBeDisabled();
-    }
     expect(sessionMock.info).not.toHaveBeenCalled();
     expect(sessionMock.stop).not.toHaveBeenCalled();
 
@@ -172,5 +199,67 @@ describe("CodingPanel layout", () => {
     expect(consoleBox.style.height).toBe("200px");
     fireEvent.keyDown(splitter, { key: "ArrowDown" });
     expect(consoleBox.style.height).toBe("184px");
+  });
+});
+
+describe("CodingPanel start launcher (#156)", () => {
+  // A fresh session per test: the panel checks each session only once.
+  const freshRobot = (running = false) =>
+    ({ slug: "xrp-1", robotId: null, session: { running, onConsole: () => () => undefined, info: vi.fn(async () => ({})), stop: vi.fn() }, summary: null, state: "connected" }) as never;
+  const mountRobot = (r: never) =>
+    render(
+      <MemoryRouter>
+        <CodingPanel robot={r} />
+      </MemoryRouter>,
+    );
+
+  beforeEach(() => {
+    useCodingStore.setState({ robots: {} });
+    mode = "browser";
+    leaseReadOnly = false;
+    launcher.ensure.mockReset();
+    launcher.ensure.mockResolvedValue({ changed: false, message: null });
+  });
+
+  it("checks once per session, again for a new session", async () => {
+    const r = freshRobot();
+    const view = mountRobot(r);
+    await waitFor(() => expect(launcher.ensure).toHaveBeenCalledTimes(1));
+    view.rerender(
+      <MemoryRouter>
+        <CodingPanel robot={r} />
+      </MemoryRouter>,
+    );
+    view.unmount();
+    mountRobot(r);
+    await new Promise((res) => setTimeout(res, 20));
+    expect(launcher.ensure).toHaveBeenCalledTimes(1);
+    mountRobot(freshRobot());
+    await waitFor(() => expect(launcher.ensure).toHaveBeenCalledTimes(2));
+  });
+
+  it("does not check while read-only or while a program runs", async () => {
+    leaseReadOnly = true;
+    mountRobot(freshRobot());
+    mountRobot(freshRobot(true));
+    await new Promise((res) => setTimeout(res, 20));
+    expect(launcher.ensure).not.toHaveBeenCalled();
+  });
+
+  it("shows the notice and Got it hides it", async () => {
+    launcher.ensure.mockResolvedValue({ changed: true, message: "This robot now runs /start.py when it turns on." });
+    mountRobot(freshRobot());
+    expect(await screen.findByText("This robot now runs /start.py when it turns on.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+    expect(screen.queryByText("This robot now runs /start.py when it turns on.")).toBeNull();
+  });
+
+  it("shows nothing when the check fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    launcher.ensure.mockRejectedValue(new Error("busy"));
+    mountRobot(freshRobot());
+    await waitFor(() => expect(launcher.ensure).toHaveBeenCalled());
+    expect(screen.queryByRole("status")).toBeNull();
+    warn.mockRestore();
   });
 });

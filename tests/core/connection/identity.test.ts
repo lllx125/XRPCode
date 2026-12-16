@@ -108,7 +108,7 @@ describe("types helpers", () => {
     expect(isSystemPath("/lib/XRPLib/motor.py")).toBe(true);
     expect(isSystemPath("/boot.py")).toBe(true);
     expect(isSystemPath("/lib/XRPLibrary/x.py")).toBe(false);
-    expect(isSystemPath("/main.py")).toBe(false);
+    expect(isSystemPath("/main.py")).toBe(true);
   });
   it("summaryKey uses the id, else the port or device", () => {
     const s = robot("bd545c596a4d500a", "d500a", "x", null);
