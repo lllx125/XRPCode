@@ -85,15 +85,14 @@ export function useCustomModel(robot: CurrentRobot, model: TwinModel | null): Cu
   const failed = file.bytes && parseError?.bytes === file.bytes ? parseError.message : null;
   // `ready` bytes are still being parsed for a moment: show them as a finished download.
   const status: RobotModelStatus = failed ? "error" : file.status === "ready" && !scene ? "downloading" : file.status;
-  return {
-    status,
-    scene: status === "ready" ? scene : null,
-    progress: file.status === "ready" ? 1 : file.progress,
-    error: failed ?? file.error,
-    notice: file.notice,
-    saving: file.saving,
-    retry: file.retry,
-  };
+  const outScene = status === "ready" ? scene : null;
+  const progress = file.status === "ready" ? 1 : file.progress;
+  const error = failed ?? file.error;
+  // Memoized (#155): a fresh object every render made `customRoot` re-run endlessly via onBoard.
+  return useMemo(
+    () => ({ status, scene: outScene, progress, error, notice: file.notice, saving: file.saving, retry: file.retry }),
+    [status, outScene, progress, error, file.notice, file.saving, file.retry],
+  );
 }
 
 /**
@@ -176,7 +175,8 @@ export function RobotModel({ chassis, model, custom, boardSelected, gizmoMode = 
     groundChassis(scene, model.transform);
     root.add(scene);
     return root;
-  }, [useCustom, model?.sha256, model?.transform, custom, board]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Depends on `custom.scene`, not the whole `custom` object (#155): a new-but-equal object must not re-clone.
+  }, [useCustom, model?.sha256, model?.transform, custom.scene, board]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The canvas renders on demand, so a placement change must ask for a new frame (#113).
   const invalidate = useThree((state) => state.invalidate);

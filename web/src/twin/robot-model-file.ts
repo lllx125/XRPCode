@@ -1,7 +1,7 @@
 // The custom 3D model travels with the robot (#141): the GLB is stored on the robot as
 // /lib/xrpcode/model.glb, and IndexedDB (`model-store`) is only a SHA-256-checked local
 // cache. See specs/digital-twin.md -> robot-model-file.ts.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RobotSession } from "@xrpcode/core";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { formatBytes, modelStore, sha256Hex } from "./model-store";
@@ -217,5 +217,6 @@ export function useRobotModel(robot: CurrentRobot, model: TwinFile["model"]): Ro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, key, session, running]);
 
-  return { ...state, retry };
+  // Memoized (#155): consumers use the result as an effect/memo dependency.
+  return useMemo(() => ({ ...state, retry }), [state, retry]);
 }
