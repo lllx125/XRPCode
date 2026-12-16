@@ -20,7 +20,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pytest
-      - run: pnpm install --frozen-lockfile
+      # --ignore-scripts skips native module builds (e.g. @stoprocent/noble via
+      # node-gyp, which needs distutils, gone in Python 3.12). CI does not need
+      # the desktop app's native modules; the Vercel build skips them too.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test

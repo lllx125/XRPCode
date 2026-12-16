@@ -201,7 +201,8 @@ export class LeaseNoticeFilter {
         out.push(bytes[i++]);
         continue;
       }
-      let hold = false;
+      // Every path below either sets hold = true or continues the loop.
+      let hold: boolean;
       if (rest < NOTICE_PREFIX.length) {
         hold = true; // prefix not complete yet
       } else {
