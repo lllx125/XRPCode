@@ -215,6 +215,7 @@ All operations work on a `FileSource`, so they behave the same on the robot and 
   - Menu items that need an active tab show XRPWeb's `no-activetab` alert without one.
 - URL query `?open=<robot path>` (used by Control Panel's "Edit layout"): read with `useSearchParams()`; opens that file as a tab on mount (creating an empty tab if the file does not exist yet), then removes the parameter (`setSearchParams` with `{ replace: true }`).
 - While `robot.session` is `null` in app mode, files can still be edited and saved locally (Save then only writes locally; Run is disabled with "Connect the robot to run").
+- **Read only (#131)**: when Connection's `useLease(robotId).readOnly`, files already open stay readable but nothing can change or talk to the robot: editors are read-only (Monaco `readOnly: true`; the Blockly editor area is `inert` with `opacity-60`), the File tree's actions and drag-and-drop, Save, Run/Stop, New/Upload/Save As/Rename/Delete, Drivers, Backup/Restore, Upload all / Pull and console input are disabled (title "Read only: controlled by another device"), and the panel does no robot reads (the tree keeps its last listing; in app mode the local workspace files stay readable). The page is greyed below the toolbar (`opacity-90`) and Site's `<ReadOnlyBanner>` above it offers **Take over**; when the session becomes controller again everything re-enables and the tree refreshes once.
 - After connect: `PluginManager.check` once.
 
 ### web/src/coding/FileTree.tsx
@@ -436,6 +437,7 @@ MicroPython strings for the robot (output rules of Connection's snippets: one co
 - At 375 px width (mocked `matchMedia`) the editor is not rendered and the laptop message links to `/robot/<slug>/control`.
 - Splitters: dragging the tree splitter by +100 px widens the tree by 100 px and stores the width; a stored width outside 160–600 is clamped; ArrowDown on the console splitter makes the console 16 px smaller (console splitter is above it).
 - File menu: New File creates `name.py` / `name.blocks` and opens it; Convert to Python writes the `.py` next to the `.blocks` file; Increase Font raises the store's font size by 1.
+- #131: with `useLease` mocked as read-only, Run, Save and the File menu edit items are disabled, the Python editor is read-only, and no `session` method is called; switching to controller re-enables them and lists the tree once.
 
 ### tests/e2e/coding-editor.spec.ts (Playwright; `tests/e2e/playwright.config.ts`, run with `pnpm test:e2e`, no robot)
 

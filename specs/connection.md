@@ -93,7 +93,13 @@ Tests:
 - **Slug**: `<name>-<short id>`, used in `xrpcode.cornellcuprobotics.com/robot/<slug>`. The short id is always the last 5 characters, so names may contain `-`. A bare `/robot/<name>` also works (see `resolveSlug`).
 - **Transport kinds and priority**: `"usb" > "wifi" > "bluetooth"` (constant `TRANSPORT_PRIORITY = ["usb", "wifi", "bluetooth"]`).
 - **One active link per robot**: a client uses at most one transport to a robot at a time. Opening a new transport to the same robot closes the old one after the new one is verified (same robot id).
-- **Wi-Fi controller lease**: at most one client id controls a robot over Wi-Fi. A client id belongs to a device: the local app uses one id for all its windows; a browser uses one id per origin (stored in `localStorage`), so all tabs of one browser share it. A different client is refused (`busy`) unless it explicitly takes over (the old client is closed with `taken_over`).
+- **Controller lease (#131, decided 2026-12-16)**: at most one client id controls a robot at a time, over **any** transport (USB, Bluetooth, Wi-Fi). A client id belongs to a device: the local app uses one id for all its windows; a browser uses one id per origin (`getBrowserClientId`, stored in `localStorage`), so all tabs of one browser share it.
+  - The lease lives in the robot service (XRP local `console.py` + `lease.py`) and records the holder's transport. Wi-Fi claims it when the console socket opens (protocol below); USB and Bluetooth claim it with `claimControl` (session.ts) before their first command.
+  - A different client is refused (`busy`) unless it explicitly takes over. Takeover is allowed from any transport to any transport (a cable does not win).
+  - The robot cannot block USB REPL input, so clients cooperate: a session that does not hold the lease is **read-only** (`ControlInfo.state === "read_only"`) and sends nothing to the robot (no commands, console input, XPP or stop) except **Take over** (`claimControl(true)`). The UI greys out every control and shows `<ReadOnlyBanner>`.
+  - **Lease notice**: on every takeover the robot writes `"\x1b]xrp;lease;<transport>;<client id>\x07"` (ESC `]` … BEL) to its console output, which reaches USB and the attached wireless console. Every session strips notices from its byte stream (`LeaseNoticeFilter`); a notice naming another client id makes the session read-only with reason `taken_over`. A Wi-Fi holder is also closed with `4002`, as before.
+  - **Release**: Wi-Fi on socket close; USB/Bluetooth on a user `close()` (`SNIPPET_LEASE_RELEASE`, best effort). There is no expiry and no keepalive (minimal robot rule); a lease left behind by a vanished USB/Bluetooth client is cleared with **Take over**. (This replaces the 30 s expiry proposed in #131.)
+  - A robot without XRP local answers the claim with `none`: the session counts as controller (nothing to enforce).
 - **Running programs**: entering the raw REPL sends Ctrl-C, which interrupts a running program. Connecting therefore does not enter the raw REPL. The first command that needs it does (the official IDE behaves the same on connect).
 - **Stop**:
   - USB: send `"\r\x03"` into the console. While a program uses XPP (see "XPP data channel"), the official `puppet.py` turns Ctrl-C off (`kbd_intr(-1)`) and only turns it back on when it reads a `0x03` outside a frame, so the first Ctrl-C may only end XPP polling. Therefore: wait up to 300 ms for `run()` to end, and repeat, at most 3 times (the official XRPWeb also retries).
@@ -116,12 +122,12 @@ This is the contract between the clients (this module) and the robot service (XR
    "controller": {"client_id": "<id>", "since_ms": 1234} ,
    "running": false, "uptime_ms": 64800}
   ```
-  `controller` is `null` when no Wi-Fi console is attached. `running` is `true` while code started from any console is executing (`null` when the console is on Bluetooth).
+  `controller` is `{"client_id", "since_ms", "transport": "wifi" | "usb" | "bluetooth"}` for the lease holder on any transport (#131), `null` when nobody holds the lease. `running` is `true` while code started from any console is executing (`null` when the console is on Bluetooth).
 - `POST /xrp/identify` → `204`; blinks the on-board LED for 3 s. Works while a program runs.
 - `GET /` → the robot-hosted bootstrap page (HTML). It sets `window.__XRP_ROBOT__ = {"robotPageVersion": 1}` and loads the website's robot-page bundle. The paths in this section are fixed; the bundle uses `location.host` as the robot address.
 - `WS /xrp/console?client=<client id>&takeover=<0|1>` → WebSocket. Binary frames carry raw console bytes in both directions, exactly like a serial port: the robot attaches the socket to the REPL (`os.dupterm` slot 0, taking it from the Bluetooth console).
-  - If another client id holds the lease and `takeover=0`: the robot accepts, then immediately closes with code `4001` (reason `busy`).
-  - With `takeover=1`, the robot closes the previous controller's socket with code `4002` (reason `taken_over`) and attaches the new one.
+  - If another client id holds the lease (over any transport, #131) and `takeover=0`: the robot accepts, then immediately closes with code `4001` (reason `busy`).
+  - With `takeover=1`, the robot closes the previous controller's socket with code `4002` (reason `taken_over`) when the previous holder is on Wi-Fi, attaches the new one, and writes the lease notice (so a USB/Bluetooth holder becomes read-only).
   - A second socket from the **same** client id replaces the first one without `4002`. The client must keep one console socket per robot and per client id.
   - When the robot's console is on Bluetooth (`bluetooth_when_wifi`), the socket is closed with `4003` (reason `bluetooth_console`).
   - Client → robot **text** frame `"I"`: interrupt the running program (see Stop). Binary bytes, including `0x03`, are always passed to the console unchanged; when no program runs, the REPL itself handles a `0x03` byte (e.g. when entering the raw REPL). Other text frames are ignored.
@@ -164,15 +170,17 @@ Carries Control Panel input to the official `XRPLib.gamepad.Gamepad` (and, later
 - `type CloseCode = "user" | "device_lost" | "busy" | "taken_over" | "reset" | "error"`.
 - `interface CloseReason { code: CloseCode; message: string }`.
 - `interface RobotInfo { id: string; shortId: string; name: string; model: string; firmware: string; xrplib: string | null; service: string | null; wifi: { configured: boolean; ssid: string | null; connected: boolean; ip: string | null } }`.
-- `interface RobotStatus`: the JSON of `GET /xrp/status` in camelCase (`shortId`, `wifi`, `controller: {clientId, sinceMs} | null`, `running`, `uptimeMs`, …).
+- `interface RobotStatus`: the JSON of `GET /xrp/status` in camelCase (`shortId`, `wifi`, `controller: {clientId, sinceMs, transport} | null`, `running`, `uptimeMs`, …).
 - `interface DirEntry { name: string; type: "file" | "dir"; size: number }`.
 - `interface ExecResult { stdout: string; stderr: string }`. A non-empty `stderr` means the code raised; the text is the MicroPython traceback.
 - `type ConnectionState = "connecting" | "connected" | "switching" | "disconnected"`.
+- `type ControlState = "pending" | "controller" | "read_only"` and `interface ControlInfo { state: ControlState; holder: TransportKind | null; reason: "busy" | "taken_over" | "running" | null }` (#131). `holder` is the lease holder's transport when known (`read_only` only); `reason`: `busy` = another client holds the lease (the REPL is idle), `taken_over` = another client took over this session, `running` = a program is running and this session cannot tell who started it. `pending` = not claimed yet (USB/Bluetooth before the first command).
 - `interface RobotSummary { id: string | null; shortId: string | null; name: string | null; model: string | null; transports: Partial<Record<TransportKind, { available: boolean; detail: string }>>; best: TransportKind | null; connection: { transport: TransportKind; pinned: boolean; state: ConnectionState } | null; running: boolean | null; portBusy?: boolean; checking?: boolean; lastSeen: number | null }`.
+  - `control: ControlInfo | null` (#131): the connected session's `control` (`null` when not connected). Both managers keep it in sync through `onControl`.
   - `id` is `null` for a USB port or Bluetooth device whose robot has not been identified yet. `detail` is the port name, Bluetooth device name, or IP.
   - For list keys use `summaryKey(s)` (`id`, or `"usb:" + detail` / `"ble:" + detail` while unidentified).
 - Errors: `class RobotError extends Error { code: string }` (named so it never shadows a platform error class), and:
-  - `RobotBusyError` (`"busy"`): a program is running, or another client holds the Wi-Fi lease.
+  - `RobotBusyError` (`"busy"`): a program is running, or another client holds the lease. A read-only session rejects with `new RobotBusyError("Controlled by another device")`.
   - `TransportClosedError` (`"closed"`, carries the `CloseReason`).
   - `ReplProtocolError` (`"protocol"`): unexpected bytes from the raw REPL.
   - `RobotTimeoutError` (`"timeout"`).
@@ -269,6 +277,9 @@ MicroPython source strings used by the session. Each prints compact lines (one J
 - `snippetRun(path)`: first the official memory clean-up from XRPWeb `executeLines` (delete every module from `sys.modules` except `ble`, `ble.*`, `XRPLib*` **and `xrpcode*`** (our robot service), delete user globals, `gc.collect()`), so a second run does not run out of memory and edited imported files are reloaded; then `exec(compile(open(path).read(), path, "exec"))` wrapped in `try`/`finally` that runs the reset-bot code.
 - `SNIPPET_IDENTIFY`: blinks `Pin("LED")` 6 times over 3 s.
 
+- `SNIPPET_LEASE_CLAIM(clientId: string, transport: "usb" | "bluetooth", takeover: boolean)` (#131): `try: from xrpcode import console as _c` / `print(_c.claim(<id>, <transport>, <0|1>))` / `except ImportError: print('{"r":"none","t":null}')`. Prints one JSON line `{"r": "granted" | "replaced_same" | "taken_over" | "busy" | "none", "t": <holder transport> | null}`. `parseLeaseClaim(stdout)` returns it (anything else → `RobotError("protocol")`).
+- `SNIPPET_LEASE_RELEASE(clientId: string)`: `console.release(<id>)` inside the same `try/except ImportError: pass`; prints nothing.
+
 ### core/src/connection/xpp.ts
 
 Port of the frame format in "XPP data channel"; constants and the standard id table copied from the official `XRPLib/puppet.py` (GPL-3.0) and kept in sync by a test.
@@ -285,6 +296,7 @@ Port of the frame format in "XPP data channel"; constants and the standard id ta
   - `push(data: Uint8Array): {console: Uint8Array; frames: XppMessage[]}`: splits a console chunk into plain console bytes and complete XPP frames. Keeps state across chunks: a trailing `AA`, or `AA 55` with an incomplete frame, is held back. A held-back candidate that turns out invalid (bad end bytes, `len > 251`) is released as console bytes unchanged. A candidate held for more than 300 bytes or 200 ms is released as console bytes.
   - `flush(): Uint8Array` (releases held bytes; called when `run()` ends).
   - `pushXppOnly(data: Uint8Array): XppMessage[]` (for Bluetooth `XPP.tx` data, which contains only frames).
+- `class LeaseNoticeFilter` (#131): `push(data: Uint8Array): {bytes: Uint8Array; notices: {transport: TransportKind; clientId: string}[]}` removes complete lease notices (`ESC ] xrp;lease;<transport>;<client id> BEL`) from a chunk. A trailing partial notice (a prefix of `ESC ]xrp;lease;`, or a started notice without its `BEL`) is held back for the next chunk; once held bytes reach 96 without a `BEL`, or stop matching the notice pattern, they are released unchanged. `flush(): Uint8Array` releases held bytes.
 
 ### core/src/connection/session.ts
 
@@ -307,12 +319,24 @@ Port of the frame format in "XPP data channel"; constants and the standard id ta
   - `identify(): Promise<void>`
   - `onClose(cb: (reason: CloseReason) => void): () => void`
   - `close(): Promise<void>`
+  - `readonly control: ControlInfo` and `onControl(cb: (c: ControlInfo) => void): () => void` (#131; fires on every change).
+  - `claimControl(takeover?: boolean): Promise<ControlInfo>` (#131): claims the controller lease (see below); **Take over** calls it with `true`.
   - `readonly xppActive: boolean` (see "XPP data channel": PROGRAM_START seen, program not ended)
   - `onXpp(cb: (msg: XppMessage) => void): () => void`: every decoded robot → client XPP message, from the console stream (USB/Wi-Fi) or `XPP.tx` (Bluetooth).
   - `onXppActive(cb: (active: boolean) => void): () => void`: fires on PROGRAM_START (`true`) and on PROGRAM_END / end of `run()` / close (`false`).
   - `sendXpp(msg: XppMessage): Promise<void>`: sends one message with `transport.writeXpp(encodeXpp(msg))`; a no-op while `!xppActive`. Not queued behind commands (like `consoleWrite`). `var_update` messages sent less than 50 ms after the previous one are merged (per id, latest value wins) and sent when the 50 ms pass.
 - `class ReplRobotSession implements RobotSession`
-  - `constructor(transport: Transport, opts?: { expectedId?: string })`. Owns a `RawRepl`.
+  - `constructor(transport: Transport, opts?: { expectedId?: string; clientId?: string })`. Owns a `RawRepl`. `clientId` is the device's lease id (the browser's `getBrowserClientId()`, the app's id); without it `claimControl` treats the robot as unleased (`controller`).
+  - **Controller lease (#131)**:
+    - Every byte from the transport first passes through a `LeaseNoticeFilter`, before the `RawRepl` and the `XppFilter`, so notices never reach command parsing, `onConsole` or `run()` output. A notice whose client id is not this session's `clientId` sets `control = {state: "read_only", holder: notice.transport, reason: "taken_over"}`; if `run()` is active it resolves with `stderr = "taken over by another device"` and `running` is cleared (nothing is sent to the robot). Notices with its own id are ignored.
+    - Wi-Fi sessions start as `{state: "controller", holder: null, reason: null}` (the open socket is the lease) and never become read-only: losing the lease closes the socket (`taken_over`).
+    - USB/Bluetooth sessions start `pending`. `claimControl(takeover = false)`:
+      1. Unless `takeover` or this session's own `run()` is active: idle check: write `"\r"` and wait up to 500 ms for the filtered output to end with `">>> "` (the same rule as `identifyPorts`). No prompt → `{state: "read_only", holder: null, reason: "running"}`; nothing else is sent.
+      2. With `takeover` and a program running: the interrupt sequence of `stop()` (USB `interrupt()` with retries; Bluetooth `stopByReset()`), even when this session did not start the program.
+      3. Runs `SNIPPET_LEASE_CLAIM(clientId, transportKind, takeover)` as a command (it bypasses the read-only check). `granted`, `replaced_same`, `taken_over`, `none` → `controller`; `busy` → `{state: "read_only", holder: t, reason: "busy"}`.
+    - While `pending`, the first queued command runs `claimControl(false)` first.
+    - While `read_only`: every queued command, `run`, `stop`, `consoleWrite`, `sendXpp` and USB/Bluetooth `identify` reject with `RobotBusyError("Controlled by another device")` without sending anything. Exception: `info()` / `refreshInfo()` are allowed when `reason === "busy"` (the REPL was just seen idle; needed to identify the robot).
+    - `close()`: when `controller`, USB/Bluetooth and not running, runs `SNIPPET_LEASE_RELEASE(clientId)` with a 1 s timeout first (errors ignored).
   - `adoptXpp(active: boolean): void` (not in `RobotSession`; used by the app's `ManagedSession`, bug in issue #44): sets the XPP active window as if PROGRAM_START (`true`) or the end of the program (`false`) had been seen on this session, emitting `onXppActive` when it changes. Needed when a running program is adopted by this session after a USB ↔ Wi-Fi switch: its PROGRAM_START arrived on the previous link.
   - All console bytes pass through an `XppFilter` before reaching `onConsole` and `run()`'s `onOutput`; its frames go to `onXpp`. `transport.onXppData` bytes go through `pushXppOnly`.
   - **Command queue**: all methods except `stop`, `consoleWrite`, `sendXpp`, `identify` over Wi-Fi, the `on*` subscriptions and `close` run one at a time in call order. Each command does `enter()` → snippet(s) → `exit()`, so between commands the robot is in the friendly REPL and the console works.
@@ -386,8 +410,10 @@ Every browser call to the local app goes through the two helpers below (Coding P
   - `connect(robotKey: string, opts?: {transport?: TransportKind; takeover?: boolean}): Promise<void>`.
   - `disconnect(robotId: string): Promise<void>`.
   - `switchTransport(robotId: string, transport: TransportKind | null): Promise<void>`: `null` unpins and returns to automatic.
+  - `takeOver(robotId: string): Promise<ControlInfo>` (#131): `POST /api/connection/robots/{id}/take-over`.
   - `session(robotId: string): AppRobotSession`.
 - `class AppRobotSession implements RobotSession`: each method maps to one route of `api.ts`. `onConsole` and `consoleWrite` use `appSocket("/api/connection/robots/{id}/console")` (binary frames); `sendXpp`, `onXpp` and `onXppActive` use JSON text frames on the same socket. `run` sends the request and streams output from the same console socket until the response arrives. `running` and `xppActive` follow the `state` events and the socket's `xpp_active` frames.
+  - `control` comes from the robot's `RobotSummary.control` in the latest `robots`/`state` event (`pending` until one arrives); `onControl` fires when it changes; `claimControl(takeover)` → `POST /robots/{id}/take-over` when `takeover`, else returns the current `control` (the app claims by itself).
 
 ### web/src/connection/manager.ts
 
@@ -428,6 +454,12 @@ Browser-only connection management, used when the app is not available.
   - `recentRobotPages(): string[]`.
   - No automatic transport upgrade in the browser. When a granted USB port for a connected robot is plugged in (`navigator.serial` `connect` event), it only emits a `"usbAvailable"` event so the UI can offer a switch.
 
+- **Controller lease (#131)** in `BrowserConnectionManager`: sessions are created with `clientId: getBrowserClientId(storage)`.
+  - `connect` over USB/Bluetooth calls `session.claimControl(opts.takeover === true)` right after the transport opens and **before** `info()`. When the result is `read_only` with reason `running`: if the robot id is already known (identified port, remembered device, or `expectedId`), the session is kept read-only, `info()` is skipped and the remembered robot data is used; otherwise the session is closed and `connect` throws `RobotBusyError("A program is running on the robot")` (ConnectionPanel then offers **Take over**).
+  - `connect(summary, {takeover: true})` on a robot that is already connected with a read-only session calls `session.claimControl(true)` instead of reopening the link.
+  - `takeOver(robotId): Promise<ControlInfo>`: `sessionFor(robotId).claimControl(true)`; the robot page's Wi-Fi session reconnects with `takeover: true` instead (a Wi-Fi session is never read-only).
+  - The session's `onControl` updates the robot's `summary.control` and notifies subscribers.
+
 ### web/src/connection/open-wifi.ts
 
 Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) from the HTTPS site, and finds out whether it loaded. The site cannot probe `http://<robot>` itself (mixed content, Private Network Access), so the robot page reports back: the robot-page bundle posts a message to its opener once it reaches the robot (see `specs/site.md` -> robot-page bundle).
@@ -453,6 +485,8 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
   - Re-probes the app every 5 s while in `browser` mode on an `appSupported` device, so launching the app later switches to `app` mode.
 - `useConnection(): { mode; env; robots: RobotSummary[]; connect(summary, opts?: {transport?; takeover?}): Promise<RobotSession>; disconnect(robotId): Promise<void>; switchTransport(robotId, transport | null): Promise<void> ; reconnect(robotId, timeoutMs = 20000, opts?: {transport?: TransportKind}): Promise<RobotSession> }` plus helpers used by the components: `ready: boolean` (first app probe finished), `recheckApp()`, `sessionFor(robotId): RobotSession | null`, `refresh()` (re-read the list now) and `browser: BrowserConnectionManager | null` (`null` in app mode).
   - `reconnect` is used after the robot resets on purpose (Robot setup's `restart`, BOOTSEL, Wi-Fi setup): app mode waits until the robot is available in `robots` again, then `connect`s it; browser mode re-opens the last transport (granted USB port, Bluetooth device, or the robot page's socket) every 1 s until it works. Throws `RobotTimeoutError` after `timeoutMs`. With `opts.transport` (#119): app mode waits until `summary.transports[transport]?.available` and `summary.connection === null`, then `connect(summary, {transport})` (it never falls back to another transport, e.g. Wi-Fi coming up before USB re-enumerates); browser mode passes it through to `BrowserConnectionManager.reconnect(robotId, timeoutMs, transport)`, which uses that kind instead of the last link's kind.
+- `useConnection()` also returns `takeOver(robotId): Promise<ControlInfo>` (#131; browser manager or `AppClient`).
+- `useLease(robotId: string | null): { control: ControlInfo | null; readOnly: boolean; takeOver(): Promise<void> }` (#131): `control` is the robot's `summary.control`; `readOnly` is `control?.state === "read_only"`. Used by every robot subpage to grey out its controls.
 - `useRobot(slug: string): { robots: RobotSummary[]; robot: RobotSummary | null; session: RobotSession | null; state: ConnectionState }`: `robots` is `resolveSlug(slug, all)`. `robot` is the single match, or `null` when there are 0 or several. Used by Site's robot shell.
 - `ThumbnailContext: React.Context<(robotId: string) => string | null>`, default `() => null`. Provided by Digital Twin's `<TwinThumbnailProvider>` (mounted by Site); read by `RobotCard`.
 - After a full page reload in `browser` mode, the provider tries to reopen the last USB port / Bluetooth device of the robot in the URL without a chooser (`grantedXrpPorts`, `grantedXrpDevices`). If that fails, the robot page shows `<ConnectPrompt>`.
@@ -480,7 +514,7 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
 - Clicking a found card:
   - Calls `connect(summary)` (app mode lets the app choose the best transport; browser mode uses the card's section).
   - Then `navigate(robotHref(formatSlug(name, shortId)))` (React Router; `robotHref` from `web/src/site/routes.ts`).
-  - If the connection is refused with `RobotBusyError`, shows "Controlled by another device" with **Take over**, which retries with `takeover: true` (Wi-Fi only). If `connect` or `Search USB` rejects with `RobotError("port_busy")`, shows the localized friendly message `"This USB port is in use by another tab or program. Close it, or unplug and replug the robot, then try again."`.
+  - If the connection is refused with `RobotBusyError`, shows "Controlled by another device" with **Take over**, which retries with `takeover: true` (any transport, #131). If `connect` or `Search USB` rejects with `RobotError("port_busy")`, shows the localized friendly message `"This USB port is in use by another tab or program. Close it, or unplug and replug the robot, then try again."`.
 - **First-connection prompts** (issue #89, decision 2026-12-13), shown after `connect` resolves and **before** navigating (the panel navigates when the last prompt closes), in this order:
   1. **Rename**: if `info().name` is still the default name (`defaultName(info().shortId)`) and the robot id is not in `localStorage["xrpcode.namePrompted"]` (JSON array of ids), opens `<RenameDialog>`. Closing it in any way adds the id to that list (asked once per robot per browser).
   2. **Wi-Fi recommendation**: if the link is not Wi-Fi, `info().service` is null or `info().wifi.configured` is false, and Wi-Fi setup was not dismissed for this robot id (`isWifiSetupDismissed`), opens `<WifiRecommendDialog>` (it replaces opening `<WifiSetupDialog>` directly). **Connect with Wi-Fi** navigates to `robotHref(slug) + "/connection?setup=wifi"` (the Connection subpage opens the Wi-Fi setup there); **Not now** calls `dismissWifiSetup(id)` and navigates as usual.
@@ -525,6 +559,7 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
 ### web/src/components/connection/ConnectionTab.tsx
 
 - `<ConnectionTab robotId>`: the content of Site's Connection subpage. Cards from top to bottom (issue #89, 2026-12-13): **Robot name** (Rename), **Connected over** (current transport and method buttons), `<WirelessModeCard>` (always stacked below Connected over, one column at every width, #120), then Robot setup's `<RobotSetupCard>`.
+  - **Read only (#131)**: when `useLease(robotId).readOnly`, the Robot name card, the transport buttons, `<WirelessModeCard>` and `<RobotSetupCard>` are greyed out and disabled (wrapper `opacity-50 pointer-events-none select-none` with `aria-disabled="true"`, title "Read only: take over to change settings"); only **Disconnect** stays enabled.
   - Query `?setup=wifi` (from the first-connection prompt): opens `<WifiSetupDialog>` once on mount, then removes the parameter (`setSearchParams` with `{replace: true}`).
   - **Connected over** card (#120, #139): a header row with the title "Connected over" (`text-sm font-medium text-muted`) and, on the right, the **Disconnect** button when connected (`session` or `robot.connection.transport` is present; `btn btn-ghost` with an `Unplug` icon, danger text colour, label "Disconnect"; calls `disconnect(robotId)`), so it is clearly separate from the transport buttons. Below it, a segmented row of three equal-width transport buttons, **USB** (`Usb` icon), **Wi-Fi** (`Wifi` icon), **Bluetooth** (`Bluetooth` icon), each with icon + label; the current transport's button is filled with the brand gradient (`btn-primary`, `aria-pressed="true"`; no status dot, #149), the others are outlined (`btn-secondary`). Hover hints (#152, the button's `title`, shown on its wrapper as today): a disabled button shows its reason (as before); the current transport's button says "Connected over <X>"; any other enabled button says "Switch the connection to <X>" (`xrpcode.connection.switchTo`), except the browser-mode Wi-Fi button (see below). When not connected, a muted line "Not connected" replaces the selection (no button is pressed). The raw `"Connected over: usb"` heading text is gone. (In app mode the **Automatic** button stays, as a small link-style button under the row: "Automatic (best available)".)
   - Clicking a method connects (or reconnects) over it right away (bug #59):
@@ -561,6 +596,12 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
     - `no_ip`: "The robot reached the network but got no address. Networks with a login page or device registration (such as RedRover for unregistered devices) may block it; try again."
     - `failed`: "The robot could not join the network. Enterprise networks such as eduroam are not supported."
   - **Not now** sets the per-robot dismiss flag (exported helpers `isWifiSetupDismissed(robotId)` and `dismissWifiSetup(robotId)`).
+
+### web/src/components/connection/ReadOnlyBanner.tsx
+
+- `<ReadOnlyBanner robotId>` (#131): renders nothing unless `useLease(robotId).readOnly`. A `banner banner-warning` row: a `Lock` icon, the text, and a **Take over** button (`btn btn-primary btn-sm`) that calls `takeOver()` (busy spinner while pending; an error is shown inline after the text).
+  - Text by reason: `busy` / `taken_over`: "Read only: <robot name> is controlled by another device{ over USB | over Wi-Fi | over Bluetooth}." (the transport part only when `holder` is known); `running`: "Read only: a program is running on <robot name>, maybe started by another device. Take over to stop it."
+  - Rendered by Site's robot shell under the top bar.
 
 ### web/src/components/connection/AppUpdateBanner.tsx
 
@@ -661,6 +702,8 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
   - `info()` / `refreshInfo()` results update the known robot (name, model, `lastIp`).
   - `close()` is `manager.disconnect(robotId)`.
 
+- **Controller lease (#131)** in the app's `ConnectionManager`: every `ReplRobotSession` gets `clientId` (the app's id). USB/Bluetooth connects (including downgrade-on-loss and `switch`) call `session.claimControl(opts.takeover === true)` before `info()`, with the same `running` rule as the browser manager (known id → keep the read-only session and skip `info()`; unknown → close and throw `RobotBusyError("A program is running on the robot")`). `ManagedSession` exposes `control` / `onControl` / `claimControl` of its current link (a new link starts `pending`). `takeOver(key): Promise<ControlInfo>` = `claimControl(true)` on the current session (a Wi-Fi link reconnects with `takeover: true`). `RobotSummary.control` mirrors the session and changes are sent as `robots` events.
+
 ### app/src/connection/api.ts
 
 - `connectionRoutes(manager: ConnectionManager): FastifyPluginAsync`, registered by the app shell with prefix `/api/connection`. JSON uses the field names of the TypeScript types. Errors go through App shell's error handler (`RobotBusyError` → `409`, unknown robot → `404`, `RobotTimeoutError` → `504`, other `RobotError` → `502`, body `robotErrorToJson(e)`).
@@ -669,6 +712,7 @@ Opens a remembered robot's own page (served by the robot over Wi-Fi, XRP local) 
   - Routes on `{id}` of a robot that is not connected throw `HttpError(404, "not_connected")`.
   - `POST /robots/{key}/connect` body `{"transport"?: kind, "takeover"?: bool}` → `RobotSummary`.
   - `POST /robots/{id}/disconnect` → `204`.
+  - `POST /robots/{id}/take-over` → `ControlInfo` (#131): `manager.takeOver(id)`.
   - `POST /robots/{id}/switch` body `{"transport": kind | null}` → `RobotSummary`.
   - `GET /robots/{id}/info?refresh=0|1` → `RobotInfo`.
   - `POST /robots/{id}/exec` body `{"code", "timeoutMs"?}` → `ExecResult`. The code is never logged (it may carry a Wi-Fi password, see XRP local's `setupWifi`).
@@ -692,6 +736,7 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
   - API used by other modules' tests: `fake.transport` (a `BaseTransport`; open it, then wrap it in `ReplRobotSession`), `fake.handle(prefix, (code, ctx) => stdout | {stdout, stderr})` (`ctx.args` holds `snippetCall` arguments; `ctx.print`, `ctx.sleep`, `ctx.xppStart`/`xppSend`/`xppEnd`), `fake.setProgram(path, program)` with `FakeRobot.programLoop({xpp?})` / `FakeRobot.programPrinting(lines, ms)`, `fake.onExec(cb)`, `fake.disconnect(code)`, the filesystem `fake.files` / `fake.dirs` / `fake.writeFile` / `fake.readText`, and the records `commands`, `received`, `execInput`, `stdin`, `textFrames`, `stopMessages`, `xppReceived`, `xppRxWrites`, `resetBotCount`, `identifyCount`, `resetCount`. Options: `{id, files, kind, mtu, model, firmware, host, wifi: {connected, ip}, missBanners, writeDelayMs}`. `SNIPPET_INFO` answers from the files (`/lib/xrpcode/config.json`, `/lib/XRPLib/version.py`, `/lib/xrpcode/VERSION`) and `wifi`.
 - Shared by the session, manager and API tests and by every other module's tests.
 
+  - Lease (#131): answers `SNIPPET_LEASE_CLAIM` from an in-fake holder `fake.lease: {clientId, transport} | null` (same results as XRP local's `Lease`), clears it on `SNIPPET_LEASE_RELEASE`, and `fake.notice(transport, clientId)` emits a lease notice into the console output. Option `{service: false}` makes the claim print `none`.
 ### tests/core/connection/identity.test.ts
 
 - `shortIdFromId("bd545c596a4d500a") === "d500a"` (the slice `[11:16]`); rejects non-hex and wrong lengths.
@@ -721,10 +766,13 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 - `identify()` over Wi-Fi posts to `/xrp/identify` (mocked `fetch`) even while running; over USB while running → `RobotBusyError`.
 - Bluetooth snippet outputs stay under 160 characters per line for `SNIPPET_INFO` and `snippetReadFileChunk`.
 
+- Controller lease (#131, `FakeRobot` with its lease, see fake-robot): a USB session with `clientId` claims before its first command (`granted` → `controller`); another holder → `read_only`/`busy`, then `listDir`, `run`, `consoleWrite` and `stop` reject with `RobotBusyError` and the fake receives no new input, while `info()` still works; a lease notice with another id during `run()` → `read_only`/`taken_over`, `run()` resolves with "taken over by another device"; a notice with its own id is ignored and never reaches `onConsole`; a running program without a prompt → `read_only`/`running` after only `"\r"` was written; `claimControl(true)` with a running program interrupts it, then claims (`taken_over` → `controller`); a robot without the service (`none`) → `controller`; `close()` as controller sends `SNIPPET_LEASE_RELEASE`; a Wi-Fi session starts as `controller`.
 ### tests/core/connection/console-filter.test.ts
 
 - `XppFilter`: a frame between console text is removed and decoded; frames split at every byte position are still found; console text containing `0xAA` alone, `AA 55` followed by an invalid frame, or binary that never completes (300 bytes / 200 ms) comes out unchanged and in order; `flush` releases held bytes.
 - Session: `sendXpp` is a no-op before PROGRAM_START; over USB and Wi-Fi the frame is written into the console stream (binary); over Bluetooth to `XPP.rx`; ten `var_update` calls within 50 ms produce at most two frames, the last with the latest value per id; `run()` ending fires `onXppActive(false)`. Over Wi-Fi `stop()` sends the text frame `"I"`, never a `0x03` byte; over USB it retries `\r\x03` up to 3 times.
+
+- `LeaseNoticeFilter` (#131): a notice between console text is removed and decoded; a notice split at every byte position is still found; `ESC ]` followed by other text, or 96 bytes without `BEL`, passes through unchanged.
 
 ### tests/core/connection/xpp.test.ts
 
@@ -771,6 +819,7 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 - `openRobotPage("10.49.242.25")` navigates to `http://10.49.242.25/`; `openRobotPage("Alice Bot")` → `http://alice-bot.local/`. Recent list is capped at 10 entries, most recent first.
 - `getBrowserClientId` returns the same id twice and stores it in the given `Storage`.
 
+- Controller lease (#131): a USB `connect` calls `claimControl` before `info()`; a `busy` claim gives `summary.control.state === "read_only"`; `takeOver(id)` calls `claimControl(true)` and the summary becomes `controller`; a `running` claim on an unknown port throws `RobotBusyError`, on a known robot keeps the read-only session without `info()`.
 ### tests/web/connection/open-wifi.test.ts
 
 - With a fake `win` (fake `open`, fake opened window with `focus` and `close`, dispatched `message` events) and fake timers: opens `""` first with the `"XRP: connecting…"` placeholder, calls `win.focus()`, navigates `opened.location.href` to `http://<lastIp>/`; a message from the opened window with the target id calls `opened.focus()` and resolves `{ok: true}`; another id closes `opened` and returns `other_robot` with `otherName`; a message from another source is ignored; no message → after 8 s the window navigates to `http://<name>.local/` (`onTry` called), after another 8 s → closes `opened` and returns `timeout` with both URLs in `tried`; `lastIp: null` starts with `.local`; `open` returning `null` → `popup_blocked`; the window closing → `closed`; with `checkHost` (app path), checks `lastIp` then `.local` before calling `win.open` only on match.
@@ -790,6 +839,7 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 - `FirstConnectDialogs` / `ConnectionPanel` first connection: a robot with the default name not yet prompted → `RenameDialog` first, then (USB link, Wi-Fi not configured) `WifiRecommendDialog`; **Connect with Wi-Fi** navigates to `/<slug>/connection?setup=wifi`; **Not now** dismisses and navigates to the robot page; a second connection of the same robot shows no rename prompt; a robot with a custom name shows none.
 - `WifiSetupDialog` (XRP local helpers mocked): there is no name field and the Bluetooth warning is shown; Save calls `setupWifi` without `name`; while `setupWifi` is pending the progress view shows "Setting up Wi-Fi on the robot..." and the step reported through `onStep` ("Joining home"); a `wifi_failed` error with `status: -3` shows "Wrong password. (status -3)" (the real `wifiFailureReason` is kept in the mock).
 
+- #131: `<ReadOnlyBanner>` shows nothing for a controller; for `{read_only, holder: "wifi", reason: "busy"}` shows "controlled by another device over Wi-Fi" and **Take over** calls `takeOver`; the `running` text; `ConnectionTab` read-only greys out and disables Rename, the transport buttons and the wireless/setup cards while **Disconnect** stays enabled.
 ### tests/app/connection/store.test.ts
 
 - Round trip `upsert` → `load` in a temp folder; a corrupt file is renamed to `.bad` and `load()` returns an empty map.
@@ -823,6 +873,7 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 - A Wi-Fi connect refused with `busy` throws `RobotBusyError`; `takeover: true` succeeds.
 - USB ↔ Wi-Fi while running adopts the program; if PROGRAM_START had arrived on the old link, `xppActive` is `true` again after the switch (one `onXppActive(true)` after the switch) and a `sendXpp` reaches the new transport; the end framing of the adopted run makes it `false`.
 
+- #131: USB connects claim before `info()`; a busy claim shows in `summary.control`; `takeOver` makes it `controller`; a downgrade to a new link starts `pending` and claims again.
 ### tests/app/connection/api.test.ts
 
 - Fastify `inject` (and a WebSocket client against a listening test server) with a manager backed by `FakeRobot`s:
@@ -832,6 +883,7 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
   - `/events` first sends a `robots` message.
   - The app log after an `exec` call does not contain the code.
 
+- `POST /robots/{id}/take-over` returns the session's new `ControlInfo`; `GET /robots` includes `control`.
 ### tests/hardware/connection.test.ts (`hardware` project)
 
 - USB (app `SerialTransport`): `listXrpPorts()[0].serialNumber === info().id`; `info`, file round trip of 10 kB, `run` of a 3-line program with streamed output, and `stop` of `while True: pass` within 1 s, followed by the motor reset.

@@ -123,7 +123,7 @@ except Exception as e:
 - All `/xrp/*` responses carry `Access-Control-Allow-Origin: *` and `Cache-Control: no-store`, so the website and the local app can read them.
 - `status() -> dict`: exactly the JSON of `GET /xrp/status` in `specs/connection.md`:
   - `model`: `sys.implementation._machine`; `firmware`: same rule as Connection's `SNIPPET_INFO`; `xrplib`: the text between the first pair of quotes in `/lib/XRPLib/version.py`, read as a file (never imported, so the library is not loaded), or `null` if missing (read once at start, cached).
-  - `wifi.rssi`: `wlan.status("rssi")`; `controller`: `lease.current()`; `running`: `runstate.running()`; `uptime_ms`: `time.ticks_ms()` at the time of the reply (wraps after ~12 days; acceptable).
+  - `wifi.rssi`: `wlan.status("rssi")`; `controller`: `lease.current()` (includes `transport`, #131); `running`: `runstate.running()`; `uptime_ms`: `time.ticks_ms()` at the time of the reply (wraps after ~12 days; acceptable).
   - Serialized with `json.dumps`, ≤ 512 bytes.
 
 ### robot/lib/xrpcode/netup.py
@@ -163,11 +163,12 @@ RFC 6455 server side, only what the console needs.
 
 ### robot/lib/xrpcode/lease.py (pure)
 
-- `class Lease`: at most one controller client id.
-  - `request(client_id: str, takeover: bool, now_ms: int) -> "granted" | "replaced_same" | "taken_over" | "busy"`:
-    - no holder → `granted`; same id → `replaced_same` (the caller closes the old socket without `4002`); other id with `takeover` → `taken_over` (caller closes the old socket with `4002`); else `busy`.
+- `class Lease`: at most one controller client id, on any transport (robot-wide, #131).
+  - `request(client_id: str, takeover: bool, now_ms: int, transport: str = "wifi") -> "granted" | "replaced_same" | "taken_over" | "busy"`:
+    - no holder → `granted`; same id → `replaced_same` (the holder's transport is updated; for Wi-Fi the caller closes the old socket without `4002`); other id with `takeover` → `taken_over`; else `busy`. On `granted` / `replaced_same` / `taken_over` the holder becomes `(client_id, transport, now_ms)`.
+  - `previous_transport` (attribute): the holder's transport just before the last `request` that returned `taken_over` (so the caller knows whether a Wi-Fi socket must be closed).
   - `release(client_id)`: clears the holder if it matches.
-  - `current(now_ms) -> {"client_id", "since_ms"} | None` (`since_ms` = milliseconds since granted).
+  - `current(now_ms) -> {"client_id", "since_ms", "transport"} | None` (`since_ms` = milliseconds since granted).
 - `client_id` must be 1–64 characters of `[0-9a-zA-Z_-]`; otherwise the console closes with `1008`.
 
 ### robot/lib/xrpcode/console.py
@@ -177,18 +178,22 @@ RFC 6455 server side, only what the console needs.
   - `write(buf) -> int`: called by the REPL for every output byte. Appends to the console connection's `tx` (up to `CONSOLE_TX_BUF`). When no client is attached, output is dropped. When the buffer is full, it waits up to 1 s, flushing the socket directly, then drops the oldest bytes and appends `"\r\n[output dropped]\r\n"` once. So `print` in a tight loop slows the program down instead of using unbounded memory.
   - `ioctl(op, arg)`: `MP_STREAM_POLL` (3) returns readable when the receive buffer is non-empty, and always writable. Polls are **not** counted as idle: the REPL never polls (measured), but XPP's 20 ms `select.poll` timer does while a program runs. XPP reads only when data is waiting, so its reads never find the buffer empty.
 - `install()`: creates the singleton and calls `os.dupterm(stream, 0)`.
+- The module owns the robot-wide `Lease` singleton (#131), so REPL snippets reach the same lease as the Wi-Fi console (`from xrpcode import console` returns the module the service already imported; without the service running, the module still works with a fresh lease).
+- `announce(transport, client_id)` (#131): `sys.stdout.write("\x1b]xrp;lease;%s;%s\x07" % (transport, client_id))`; all exceptions caught. Output reaches USB and the attached wireless console.
+- `claim(client_id, transport, takeover) -> str` (#131, called by the client's `SNIPPET_LEASE_CLAIM` over USB/Bluetooth): an invalid id (see `lease.py`) → `'{"r":"busy","t":null}'`. Otherwise `lease.request(client_id, bool(takeover), now, transport)`; on `taken_over`: if `previous_transport == "wifi"`, closes the attached socket with `4002` / `taken_over` and detaches it (without releasing the new holder's lease), then `announce(transport, client_id)`. Returns `json.dumps({"r": result, "t": holder_transport})`, where `holder_transport` is the holder's transport after the call (the other holder's on `busy`).
+- `release(client_id)` (#131): releases the lease only when `client_id` holds it over USB or Bluetooth (a Wi-Fi lease is released by its socket).
 - `accept(conn, query)`:
   - If dupterm slot 0 is not ours (Bluetooth mode): handshake, then close with `4003` / `bluetooth_console`.
-  - `lease.request(query["client"], query.get("takeover") == "1")`:
+  - `lease.request(query["client"], query.get("takeover") == "1", now, "wifi")` (`busy` also when a USB/Bluetooth client holds the lease, #131):
     - `busy` → handshake, then close with `4001` / `busy` (the client then shows "Controlled by another device").
-    - `taken_over` → close the old socket with `4002` / `taken_over`, attach the new one.
+    - `taken_over` → close the old socket with `4002` / `taken_over` when the previous holder was on Wi-Fi, attach the new one, then `announce("wifi", client)` (#131).
     - `replaced_same` → close the old socket with `1000`, attach the new one.
     - `granted` → attach.
   - Frames from the attached socket:
     - **Binary**: console input bytes, all appended to the receive buffer unchanged (including `0x03`: it may be XPP data; the REPL and `kbd_intr` handle real Ctrl-C bytes when they read them).
     - **Text** `"I"`: `runstate.interrupt()`. Other text → ignored.
     - **Ping** → pong. **Close** → release the lease, detach.
-  - Detach or a socket error releases the lease. Output is then dropped until the next client.
+  - Detach or a socket error releases the lease only if the detached socket's client still holds it over Wi-Fi (a takeover by USB/Bluetooth has already moved it). Output is then dropped until the next client.
 
 ### robot/lib/xrpcode/runstate.py
 
@@ -307,6 +312,7 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 
 - `WsConsole` and `httpd.Conn` with a fake socket: input/output round trip (empty read returns `None` and counts as idle); busy `4001`, takeover `4002`, same client `1000`; bad client id `1008`; Bluetooth mode `4003`; `"I"` text frame calls `runstate.interrupt`; close releases the lease; output dropped without a client and with a marker when the buffer is full; HTTP route response and `400` for a bad request.
 
+- #131: `claim` from USB while a Wi-Fi socket holds the lease → `busy` with `"t":"wifi"`; with takeover → the socket is closed with `4002`, the lease is USB's, and the notice `"\x1b]xrp;lease;usb;<id>\x07"` is written to stdout; a Wi-Fi socket while USB holds → `4001`; Wi-Fi takeover over a USB holder → attached and notice written; `release` by the USB holder clears it, by a Wi-Fi holder or a non-holder does nothing; a detached Wi-Fi socket does not release a lease that USB took over; invalid id → busy.
 ### tests/robot/test_httpparse.py
 
 - A request split into 1-byte chunks parses the same as in one chunk. Query `?client=a%2Db&takeover=1` → `{"client": "a-b", "takeover": "1"}`. A 3000-byte header block raises `BadRequest`. `response(204, {}, b"")` contains `Content-Length: 0`.
@@ -320,6 +326,7 @@ The official library update (and ours, Robot setup's `installLibrary`) deletes a
 
 - Table test for `request`: none → granted; same id → `replaced_same`; other id → `busy`; other id with takeover → `taken_over`; `release` by a non-holder does nothing; `current()` reports `since_ms`.
 
+- #131: `request` with transports: a USB holder makes a Wi-Fi request `busy`; takeover records `previous_transport`; `replaced_same` updates the transport; `current()` reports `transport`.
 ### tests/robot/test_bleshim.py
 
 - After `install()`, `from ble.blerepl import uart` returns the stand-in, `len(uart._connections) == 0`, and the callbacks are no-ops; `install()` does nothing if a real `ble.blerepl` is already imported.
