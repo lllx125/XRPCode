@@ -11,6 +11,10 @@ files:
   - package.json
 # Native modules (serialport, @stoprocent/noble) and the Claude Agent SDK's bundled CLI
 # (run by Agent as a child process) must live outside the asar archive.
+# Both native modules ship N-API prebuilds (prebuilds/win32-x64, darwin-x64+arm64) that load in
+# Electron as-is, so skip @electron/rebuild: compiling from source needs a node-gyp-supported
+# Visual Studio, which the CI Windows image (VS 2026) does not have (#162).
+npmRebuild: false
 asarUnpack:
   - "**/*.node"
   - node_modules/@anthropic-ai/claude-agent-sdk/**
