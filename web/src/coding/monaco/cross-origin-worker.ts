@@ -18,11 +18,9 @@ export function crossOriginWorker(url: URL | string, opts?: WorkerOptions): Work
   const literal = JSON.stringify(target.href);
   const source = opts?.type === "module" ? `import ${literal};` : `importScripts(${literal});`;
   const blobUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
-  try {
-    return new Worker(blobUrl, opts);
-  } finally {
-    // The worker has already fetched its (tiny) script by the time the next task runs,
-    // and keeping the URL alive would leak the blob.
-    URL.revokeObjectURL(blobUrl);
-  }
+  // The blob URL is deliberately NOT revoked (#110): Pyright's worker starts its background
+  // analysis worker with `new Worker(self.location.toString())`, and here `self.location` is
+  // this blob URL. Revoking it would silently disable all type checking. The cost is one tiny
+  // blob kept alive per worker.
+  return new Worker(blobUrl, opts);
 }

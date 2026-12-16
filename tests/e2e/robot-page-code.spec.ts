@@ -65,7 +65,7 @@ test("laptop: edit, save and run a file on the fake robot over Wi-Fi", async ({ 
 
 // Known bug #110 (root cause: the nested background Pyright worker cannot start from the revoked
 // blob shim, see the issue). Switch to `test` once crossOriginWorker keeps the blob alive.
-test.fixme("laptop: a type error gets a Pyright diagnostic marker (#110)", async ({ page }) => {
+test("laptop: a type error gets a Pyright diagnostic marker (#110)", async ({ page }) => {
   await page.goto(`${ROBOT}/`);
   await page.getByText("main.py", { exact: true }).first().click({ timeout: 60_000 });
   const editor = page.locator(".monaco-editor").first();

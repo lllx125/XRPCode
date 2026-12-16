@@ -27,17 +27,17 @@ describe("crossOriginWorker", () => {
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 
-  it("wraps a cross-origin module worker in a blob that imports it, then revokes the blob URL", async () => {
+  it("wraps a cross-origin module worker in a blob that imports it and keeps the blob URL alive (#110)", async () => {
     crossOriginWorker("https://site.example/assets/w.js", { type: "module" });
     expect(workerCtor).toHaveBeenCalledWith("blob:mock-1", { type: "module" });
     expect(await blobs[0].text()).toBe('import "https://site.example/assets/w.js";');
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:mock-1");
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   });
 
   it("uses importScripts for a classic cross-origin worker", async () => {
     crossOriginWorker(new URL("https://site.example/w.js"));
     expect(workerCtor).toHaveBeenCalledWith("blob:mock-1", undefined);
     expect(await blobs[0].text()).toBe('importScripts("https://site.example/w.js");');
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:mock-1");
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   });
 });

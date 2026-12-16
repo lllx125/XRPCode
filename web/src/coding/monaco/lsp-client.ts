@@ -136,7 +136,9 @@ const initializedAndStartLanguageClient = async () => {
     // `pythonWorkerUrl` is an asset URL (never a `data:` URL: see `?url&no-inline` above).
     console.info(`lsp-client.ts, pythonWorkerUrl: ${pythonWorkerUrl}`);
     // On the robot page the script is on the site, not on the page's origin (issue #87).
-    const worker = crossOriginWorker(pythonWorkerUrl, { type: 'module' });
+    // A classic worker (#110): Pyright re-launches `self.location` as a classic worker for its
+    // background analysis, so the cross-origin shim must hold `importScripts(...)`.
+    const worker = crossOriginWorker(pythonWorkerUrl);
     // A worker that cannot start only disables Python checks; editing keeps working.
     worker.addEventListener('error', (e) => {
         console.warn('Pyright worker failed', e);
