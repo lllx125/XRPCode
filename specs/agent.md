@@ -329,7 +329,7 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 
 ### web/src/agent/logos.tsx (#173)
 
-- `<ProviderLogo id: ProviderId; size = 20; className?>`: inline SVG marks (no network, `aria-hidden`, a sibling text label carries the name): Codex = the OpenAI blossom mark (monochrome, `currentColor`), Claude = Anthropic's Claude spark mark (`#D97757`), Antigravity = Google Antigravity's mark (its multicolor Google palette). Used only to identify the provider next to its name (nominative use); never altered or recolored beyond the monochrome variant.
+- `<ProviderLogo id: ProviderId; size = 20; className?>`: the official marks, vendored as SVG files in `web/src/agent/logos/` from Lobe Icons (`@lobehub/icons-static-svg`, MIT; `openai.svg`, `claude-color.svg`, `antigravity-color.svg`; only the fixed `1em` size is changed to `100%` and the `<title>` removed) and inlined with a `?raw` import (no network, `aria-hidden`, `data-logo=<id>`, a sibling text label carries the name). OpenAI's mark uses `currentColor` so it follows the theme. Used only to identify the provider next to its name (nominative use); never altered or recolored beyond the monochrome variant.
 
 ### web/src/agent/ProviderSetup.tsx (#173)
 
