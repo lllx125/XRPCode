@@ -195,8 +195,59 @@ describe("ProviderSetup", () => {
 
   it("a ready provider offers Start chatting", async () => {
     mount();
-    fireEvent.click(await screen.findByLabelText("Agents"));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     fireEvent.click(await screen.findByText("Start chatting"));
     await waitFor(() => expect(client.subscribe).toHaveBeenCalled());
+  });
+});
+
+// #175: sidebar = Settings, New chat (default agent + menu), divider, history.
+describe("Agent sidebar", () => {
+  const twoReady = [ready[0], { ...ready[1], signedIn: true, account: "key" }, ready[2]];
+
+  it("has no provider selector; New chat uses the first ready agent and closes setup", async () => {
+    client.chats.mockResolvedValue([]);
+    client.createChat.mockResolvedValue({ ...chat, id: "c2" });
+    mount();
+    expect(screen.queryByRole("group", { name: "Provider" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    expect(await screen.findByText("Connect an AI agent")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    await waitFor(() => expect(client.createChat).toHaveBeenCalledWith("r1", "codex"));
+    await waitFor(() => expect(screen.queryByText("Connect an AI agent")).toBeNull());
+    expect(localStorage.getItem("xrpcode.agent.lastProvider")).toBe("codex");
+  });
+
+  it("with two ready agents the chevron menu picks one, and it becomes the default", async () => {
+    client.providers.mockResolvedValue(twoReady);
+    client.chats.mockResolvedValue([]);
+    client.createChat.mockResolvedValue({ ...chat, id: "c3", provider: "claude" });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New chat with…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Claude/ }));
+    await waitFor(() => expect(client.createChat).toHaveBeenCalledWith("r1", "claude"));
+    expect(localStorage.getItem("xrpcode.agent.lastProvider")).toBe("claude");
+  });
+
+  it("New chat is disabled when no agent is ready", async () => {
+    client.providers.mockResolvedValue(notReady({}));
+    mount();
+    await screen.findByText("Sign in with ChatGPT");
+    expect((screen.getByRole("button", { name: "New chat" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+// #174: current Chrome's scrollIntoView returns a Promise; the chat view must not return it from an effect.
+describe("ChatView unmount", () => {
+  it("does not crash when scrollIntoView returns a Promise", async () => {
+    const orig = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = (() => Promise.resolve()) as never;
+    try {
+      const r = mount();
+      await waitFor(() => expect(client.subscribe).toHaveBeenCalled());
+      expect(() => r.unmount()).not.toThrow();
+    } finally {
+      Element.prototype.scrollIntoView = orig;
+    }
   });
 });

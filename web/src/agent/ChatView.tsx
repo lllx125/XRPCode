@@ -93,7 +93,11 @@ export function ChatView({ slug, chatId }: { slug: string; chatId: string }) {
     };
   }, [chatId]);
 
-  useEffect(() => bottom.current?.scrollIntoView?.({ block: "end" }), [state.events.length, state.live]);
+  // Block body on purpose (#174): `scrollIntoView` returns a Promise in current Chrome, and an
+  // effect that returns anything but a cleanup function crashes React when the view unmounts.
+  useEffect(() => {
+    void bottom.current?.scrollIntoView?.({ block: "end" });
+  }, [state.events.length, state.live]);
 
   const send = async () => {
     const message = text.trim();

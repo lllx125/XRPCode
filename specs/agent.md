@@ -304,8 +304,12 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 ### web/src/agent/AgentChat.tsx
 
 - `<AgentChat robot: CurrentRobot>` (rendered by Site only in app mode).
-- Left column (collapsible on phones): provider selector (#173: a segmented control of the three providers, each with its `<ProviderLogo>` and a green dot when ready), the robot's chat list (New chat, rename, delete).
-- Main: `<ProviderSetup>` when no provider is ready yet, or the selected one is not ready; else `<ChatView>`. A small **Agents** button (lucide `Settings2`) in the left column header opens `<ProviderSetup>` at any time (to sign out, switch account or set up another agent). No terminal/MCP section (#173).
+- Left column (collapsible on phones; #175, no provider selector), top to bottom:
+  - **Settings**: a full-width ghost row button, lucide `Settings` icon + the label "Settings"; opens `<ProviderSetup>` (set up, sign in or out, switch account). Shown as selected (`aria-pressed`) while the setup page is open.
+  - **+ New chat** (primary button): creates a chat with the default agent and selects it (closing the setup page). Default agent = `localStorage["xrpcode.agent.lastProvider"]` when that agent is ready, else the first ready one in the order Codex, Claude, Antigravity. When two or more agents are ready, a chevron button joined to New chat opens a menu of the ready agents (`<ProviderLogo>` + name); picking one creates the chat with it. Every chat created stores its agent as `lastProvider`. No agent ready: New chat is disabled.
+  - A divider (`border-t border-line`), then the robot's chat history (each row: the chat agent's logo, title, rename, delete).
+- Main: `<ProviderSetup>` when the setup page is open (Settings), when no agent is ready, or when the selected chat's agent is not ready (opened at that agent); else `<ChatView>` for the selected chat, or the "Start a new chat" hint. `ProviderSetup.onReady(id)` closes the setup page. No terminal/MCP section (#173).
+- Effects never return a value other than a cleanup function (#174): effect bodies are blocks, not expression arrows.
 - Without a robot id (never connected): "Connect the robot once to start a chat" (chats are per robot).
 - The selected chat is remembered per robot with `writeLastChat(robotId, chatId)`; on load the selected chat is `readLastChat(robotId)` when it is still in the list, else the newest chat.
 
@@ -324,6 +328,7 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 - Messages: user bubbles; assistant text rendered as markdown (`react-markdown` + GFM, code blocks highlighted, links to `/docs` open in a new tab); `delta` text appended live.
 - Tool cards (collapsed by default): name, short input, status spinner/check/error, output in a scroll box. `file_change` cards show the diff (unified, with "Open in editor" → `/(slug)/code?open=/<path>`).
 - Approval cards: summary, details, **Allow**, **Allow for this chat**, **Decline**. While one is pending, the input box shows "Waiting for your approval".
+- Auto-scroll to the newest event uses a block-bodied effect: `scrollIntoView` returns a Promise in current Chrome, and an effect must not return it (#174).
 - Input: multiline textarea, Enter sends (Shift+Enter newline); **Stop** while a turn runs (→ interrupt). A robot **Stop** is always available in the Site top bar.
 - Chat settings menu: "Ask before robot actions" (default) / "Allow robot actions for this chat" (`policy`).
 
