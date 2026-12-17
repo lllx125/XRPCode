@@ -1,6 +1,6 @@
 {
   "name": "@xrpcode/app",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "xrpVibe desktop app (background Electron app hosting the local API)",
   "author": "Cornell Cup Robotics",

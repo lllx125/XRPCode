@@ -15,7 +15,9 @@ describe("app bundle (#166)", () => {
     const pkg = JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")) as { scripts: { build: string } };
     const out = join(mkdtempSync(join(tmpdir(), "xrp-bundle-")), "main.js");
     const args = pkg.scripts.build.split(" ").slice(1).map((a) => (a.startsWith("--outfile=") ? `--outfile=${out}` : a));
-    execFileSync(require.resolve("esbuild/bin/esbuild"), args, { cwd: appDir, stdio: "pipe" });
+    // `pnpm exec esbuild` finds the right binary on every OS (Windows has no bin/esbuild file).
+    const quoted = args.map((a) => (a.includes(" ") ? `"${a}"` : a));
+    execFileSync("pnpm", ["exec", "esbuild", ...quoted], { cwd: appDir, stdio: "pipe", shell: true });
     const code = readFileSync(out, "utf8");
     expect(code).not.toMatch(/require\(["']@anthropic-ai\/claude-agent-sdk["']\)/);
     expect(code).toMatch(/import\(["']@anthropic-ai\/claude-agent-sdk["']\)/);
