@@ -14,7 +14,6 @@ import { agentRoutes } from "../../../app/src/agent/api";
 import { ApprovalBroker } from "../../../app/src/agent/approvals";
 import { AgentBridge, buildInstructions } from "../../../app/src/agent/bridge";
 import { ChatStore } from "../../../app/src/agent/chats";
-import { Integrations } from "../../../app/src/agent/integrations";
 
 const ROBOT = "00000000000a1b2c";
 
@@ -26,7 +25,11 @@ function fakeProvider(id: "codex" | "claude") {
     label: id,
     hold: false,
     started: [] as { cwd: string; instructions: string; mcpUrl: string }[],
-    status: async () => ({ installed: true, signedIn: true, account: "me", message: null }),
+    canInstall: false,
+    status: async () => ({
+      id, label: id, installed: true, version: "1.0.0", needsUpdate: false, canInstall: p.canInstall,
+      installing: false, installError: null, signedIn: true, account: "me", loginPending: false, message: null,
+    }),
     startChat: async (_c: Chat, cwd: string, instructions: string, mcpUrl: string) => {
       p.started.push({ cwd, instructions, mcpUrl });
       return "sess-" + id;
@@ -40,7 +43,9 @@ function fakeProvider(id: "codex" | "claude") {
     resolveApproval: vi.fn(async () => undefined),
     onStatus: () => undefined,
     close: async () => undefined,
-    login: vi.fn(async () => ({ authUrl: "https://auth" })),
+    install: vi.fn(async () => undefined),
+    login: vi.fn(async () => ({ verificationUrl: "https://device", userCode: "CODE-1" })),
+    cancelLogin: vi.fn(async () => undefined),
     release: () => release(),
   };
   return p;
@@ -67,12 +72,11 @@ beforeEach(async () => {
     workspace: async () => ({}) as never };
   const providers = { codex, claude } as never;
   const bridge = new AgentBridge(store, providers, approvals, workspaces, manager);
-  const integrations = new Integrations({ codexPath: () => null, find: async () => null });
   validate = vi.fn(async (k: string) => k === "good");
   app = Fastify();
   app.setErrorHandler(errorHandler);
   await app.register(websocket);
-  await app.register(agentRoutes({ bridge, store, providers, integrations, validateKey: validate }), { prefix: "/api/agent" });
+  await app.register(agentRoutes({ bridge, store, providers, validateKey: validate }), { prefix: "/api/agent" });
   await app.ready();
 });
 afterEach(async () => {
@@ -89,16 +93,35 @@ async function newChat(provider: "codex" | "claude" = "codex"): Promise<Chat> {
 }
 
 describe("agent routes", () => {
-  it("GET /providers", async () => {
-    const r = await get("/providers");
-    expect(r.json()).toEqual([
-      { id: "codex", label: "codex", installed: true, signedIn: true, account: "me", message: null },
-      { id: "claude", label: "claude", installed: true, signedIn: true, account: "me", message: null },
-    ]);
+  it("GET /providers lists the full ProviderInfo of each wired provider", async () => {
+    const r = (await get("/providers")).json();
+    expect(r.map((p: { id: string }) => p.id)).toEqual(["codex", "claude"]);
+    expect(r[0]).toEqual({
+      id: "codex", label: "codex", installed: true, version: "1.0.0", needsUpdate: false, canInstall: false,
+      installing: false, installError: null, signedIn: true, account: "me", loginPending: false, message: null,
+    });
   });
 
-  it("codex login and the Claude API key", async () => {
-    expect((await post("/providers/codex/login")).json()).toEqual({ authUrl: "https://auth" });
+  it("POST /providers/:id/install starts the install (202) only when installable", async () => {
+    expect((await post("/providers/claude/install")).json().code).toBe("not_installable");
+    expect((await post("/providers/codex/install")).statusCode).toBe(400); // canInstall false
+    codex.canInstall = true;
+    expect((await post("/providers/codex/install")).statusCode).toBe(202);
+    expect(codex.install).toHaveBeenCalledTimes(1);
+    expect((await post("/providers/nope/install")).statusCode).toBe(404);
+  });
+
+  it("codex login returns the device code; an API key signs in; cancel is 204", async () => {
+    expect((await post("/providers/codex/login")).json()).toEqual({ verificationUrl: "https://device", userCode: "CODE-1" });
+    await post("/providers/codex/login", { apiKey: "sk-1" });
+    expect(codex.login).toHaveBeenLastCalledWith({ apiKey: "sk-1" });
+    expect((await post("/providers/codex/login/cancel")).statusCode).toBe(204);
+    expect(codex.cancelLogin).toHaveBeenCalled();
+    delete (claude as Partial<typeof claude>).login; // Claude has no sign-in button
+    expect((await post("/providers/claude/login")).json().code).toBe("not_supported");
+  });
+
+  it("the Claude API key is validated", async () => {
     const bad = await post("/providers/claude/api-key", { apiKey: "nope" });
     expect(bad.statusCode).toBe(400);
     expect(bad.json().code).toBe("invalid_api_key");
@@ -170,14 +193,6 @@ describe("agent routes", () => {
     expect(JSON.parse(first)).toEqual({ type: "user", text: "hello" });
     codex.release();
     ws.terminate();
-  });
-
-  it("integrations routes", async () => {
-    const info = (await get("/integrations")).json();
-    expect(info.codex).toEqual({ installed: false, registered: false });
-    expect(info.commands.codex).toContain("codex mcp add xrpcode");
-    expect((await post("/integrations/vim/register")).statusCode).toBe(404);
-    expect((await post("/integrations/codex/register")).json().code).toBe("cli_not_installed");
   });
 });
 

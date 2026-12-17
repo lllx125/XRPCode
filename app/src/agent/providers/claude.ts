@@ -1,13 +1,14 @@
 // Claude through the Claude Agent SDK (`query()`, one call per turn). Only an Anthropic
 // API key is used; the user's own Claude.ai login is never touched (private config dir).
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import { cutEventText, type AgentEvent, type ApprovalDecision, type Chat } from "@xrpcode/core";
+import { cutEventText, type AgentEvent, type ApprovalDecision, type Chat, type ProviderInfo } from "@xrpcode/core";
 import { dataDir } from "../../paths.js";
 import { getApiKey } from "../secrets.js";
-import { ProviderNotReady, type AgentProvider, type ProviderStatus } from "./base.js";
+import { CLAUDE_MIN_VERSION, cliVersion, compareVersions, installClaudeCode } from "../installers.js";
+import { findCli } from "../spawn-cli.js";
+import { ProviderNotReady, type AgentProvider } from "./base.js";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -18,8 +19,23 @@ export const LOST_MEMORY_NOTE = "Earlier messages are shown above but the agent 
 export interface ClaudeDeps {
   query: (args: { prompt: string; options: Options }) => AsyncIterable<Json> & { interrupt?(): Promise<void> };
   getApiKey(): Promise<string | null>;
-  /** Extra SDK options (e.g. the Electron-as-Node runtime), merged last. */
+  /**
+   * The user's installed Claude Code (#173: never bundled): its path and version, or `null`.
+   * The SDK runs it through `pathToClaudeCodeExecutable`.
+   */
+  findClaude(): Promise<{ path: string; version: string | null } | null>;
+  /** Runs Anthropic's installer (or `claude update`); rejects on failure. */
+  installClaude?: () => Promise<void>;
+  /** The app can install Claude Code on this OS (Windows and macOS). */
+  canInstall?: boolean;
+  /** Extra SDK options (tests), merged last. */
   extraOptions?: () => Partial<Options>;
+}
+
+/** Default lookup: `claude` on PATH or at the native installer's default location. */
+async function defaultFindClaude(): Promise<{ path: string; version: string | null } | null> {
+  const path = await findCli("claude");
+  return path ? { path, version: await cliVersion(path) } : null;
 }
 
 interface Running {
@@ -55,26 +71,72 @@ export class ClaudeProvider implements AgentProvider {
   private readonly envs = new Map<string, ChatEnv>();
   private readonly running = new Map<string, Running>();
   private readonly approvals = new Map<string, PendingApproval>();
+  /** State of a running/failed install started from the page. */
+  private installing = false;
+  private installError: string | null = null;
 
   constructor(
     private readonly deps: ClaudeDeps = {
       query: (a) => lazyQuery(a),
       getApiKey,
-      extraOptions: electronAsNode,
+      findClaude: defaultFindClaude,
+      installClaude: installClaudeCode,
+      canInstall: process.platform === "win32" || process.platform === "darwin",
     },
   ) {}
+
+  /**
+   * One-click install/update of Claude Code (POST /providers/claude/install). Never rejects:
+   * a failure is reported through `status().installError`.
+   */
+  async install(): Promise<void> {
+    if (!this.deps.installClaude || this.installing) return;
+    this.installing = true;
+    this.installError = null;
+    try {
+      await this.deps.installClaude();
+    } catch (err) {
+      this.installError = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.installing = false;
+    }
+  }
+
+  /** The CLI to run, or `null` when it is missing or older than the SDK needs. */
+  private async usableCli(): Promise<{ path: string; version: string | null; tooOld: boolean } | null> {
+    const found = await this.deps.findClaude();
+    if (!found) return null;
+    const tooOld = found.version !== null && compareVersions(found.version, CLAUDE_MIN_VERSION) < 0;
+    return { ...found, tooOld };
+  }
 
   onStatus(): void {
     /* Claude's readiness only changes through the API-key routes; nothing to push. */
   }
 
-  async status(): Promise<ProviderStatus> {
+  async status(): Promise<ProviderInfo> {
     const key = await this.deps.getApiKey();
+    const cli = await this.usableCli();
+    const ready = cli !== null && !cli.tooOld;
     return {
-      installed: true, // the SDK bundles the CLI
-      signedIn: key !== null,
+      id: this.id,
+      label: this.label,
+      installed: cli !== null,
+      version: cli?.version ?? null,
+      needsUpdate: cli?.tooOld ?? false,
+      canInstall: this.deps.canInstall ?? false,
+      installing: this.installing,
+      installError: this.installError,
+      loginPending: false,
+      signedIn: ready && key !== null,
       account: key ? "API key" : null,
-      message: key ? null : "Add your Anthropic API key",
+      message: !cli
+        ? "Claude Code is not installed"
+        : cli.tooOld
+          ? `Claude Code ${cli.version} is too old; update it`
+          : key
+            ? null
+            : "Add your Anthropic API key",
     };
   }
 
@@ -85,6 +147,8 @@ export class ClaudeProvider implements AgentProvider {
   }
 
   async send(chat: Chat, text: string, emit: (e: AgentEvent) => void): Promise<void> {
+    const cli = await this.usableCli();
+    if (!cli || cli.tooOld) throw new ProviderNotReady("Install Claude Code");
     const key = await this.deps.getApiKey();
     if (!key) throw new ProviderNotReady("Add your Anthropic API key");
     const env = this.envs.get(chat.id);
@@ -95,7 +159,7 @@ export class ClaudeProvider implements AgentProvider {
     try {
       let resume = chat.providerSession || undefined;
       for (;;) {
-        const outcome = await this.runQuery(chat, text, env, key, run, resume, emit);
+        const outcome = await this.runQuery(chat, text, env, key, cli.path, run, resume, emit);
         if (outcome === "resume_failed") {
           // The session files are gone: continue in a fresh session and say so.
           chat.providerSession = null;
@@ -116,11 +180,14 @@ export class ClaudeProvider implements AgentProvider {
     text: string,
     env: ChatEnv,
     key: string,
+    cliPath: string,
     run: Running,
     resume: string | undefined,
     emit: (e: AgentEvent) => void,
   ): Promise<"ended" | "resume_failed"> {
     const options: Options = {
+      // The user's installed Claude Code (#173): the SDK's own per-platform binary is not shipped.
+      pathToClaudeCodeExecutable: cliPath,
       cwd: env.cwd,
       resume,
       abortController: run.abort,
@@ -137,7 +204,7 @@ export class ClaudeProvider implements AgentProvider {
       env: {
         ...process.env,
         ANTHROPIC_API_KEY: key,
-        // App-private config folder: the bundled CLI never sees the user's Claude.ai login.
+        // App-private config folder: the CLI never sees the user's own Claude.ai login.
         CLAUDE_CONFIG_DIR: join(dataDir(), "agent", "claude-config"),
       },
       ...this.deps.extraOptions?.(),
@@ -234,18 +301,4 @@ export class ClaudeProvider implements AgentProvider {
     for (const a of this.approvals.values()) a.settle("decline");
     for (const r of this.running.values()) r.abort.abort();
   }
-}
-
-/** In the packaged app there may be no system Node: run the bundled CLI with Electron in Node mode. */
-function electronAsNode(): Partial<Options> {
-  if (!process.versions.electron) return {};
-  return {
-    spawnClaudeCodeProcess: (o) =>
-      spawn(process.execPath, o.args, {
-        cwd: o.cwd,
-        env: { ...o.env, ELECTRON_RUN_AS_NODE: "1" },
-        signal: o.signal,
-        stdio: ["pipe", "pipe", "ignore"],
-      }) as never,
-  };
 }

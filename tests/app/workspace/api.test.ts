@@ -108,9 +108,12 @@ describe("workspace routes", () => {
     const { manager } = await setup();
     expect((await app.inject({ url: url("/git") })).json()).toEqual({ isRepo: false, branch: null, remote: null, ahead: 0, behind: 0, dirty: false });
     expect((await app.inject({ method: "POST", url: url("/git/push"), payload: { message: "" } })).statusCode).toBe(400);
-    const bad = await app.inject({ method: "POST", url: "/api/workspace/git/clone", payload: { url: "file:///etc", parent: "/tmp" } });
+    // #172: identity is validated; pull and clone routes are gone.
+    const bad = await app.inject({ method: "POST", url: "/api/workspace/git/identity", payload: { name: "", email: "x" } });
     expect(bad.statusCode).toBe(400);
-    expect(bad.json().code).toBe("invalid_url");
+    expect(bad.json().code).toBe("invalid_identity");
+    expect((await app.inject({ method: "POST", url: url("/git/pull") })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: "/api/workspace/git/clone", payload: {} })).statusCode).toBe(404);
     manager.close();
   });
 

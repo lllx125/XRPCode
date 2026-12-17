@@ -22,9 +22,23 @@ function fakeQuery(script: Msg[] | (() => AsyncGenerator<Msg>)) {
 const init = { type: "system", subtype: "init", session_id: "sess-1" };
 const done = { type: "result", subtype: "success", is_error: false, result: "ok" };
 
-function setup(script: Msg[] | (() => AsyncGenerator<Msg>), key: string | null = "sk-ant-key") {
+/** The installed Claude Code the provider finds (#173: never bundled). */
+type Cli = { path: string; version: string | null } | null;
+
+function setup(
+  script: Msg[] | (() => AsyncGenerator<Msg>),
+  key: string | null = "sk-ant-key",
+  cli: Cli = { path: "/home/u/.local/bin/claude", version: "2.1.335" },
+  installClaude?: () => Promise<void>,
+) {
   const q = fakeQuery(script);
-  const provider = new ClaudeProvider({ query: q.query, getApiKey: async () => key });
+  const provider = new ClaudeProvider({
+    query: q.query,
+    getApiKey: async () => key,
+    findClaude: async () => cli,
+    installClaude,
+    canInstall: true,
+  });
   const chat = { id: "c1", providerSession: null, allowedTools: [] as string[] } as unknown as Chat;
   return { ...q, provider, chat };
 }
@@ -46,6 +60,7 @@ describe("ClaudeProvider", () => {
     const s = setup([init, done]);
     await run(s);
     const o = s.calls[0].options;
+    expect(o.pathToClaudeCodeExecutable).toBe("/home/u/.local/bin/claude");
     expect(o.env.ANTHROPIC_API_KEY).toBe("sk-ant-key");
     expect(o.env.CLAUDE_CONFIG_DIR).toContain("claude-config");
     expect(o.mcpServers.xrpcode).toEqual({ type: "http", url: "http://127.0.0.1:27823/mcp?chat=c1" });
@@ -145,5 +160,32 @@ describe("ClaudeProvider", () => {
     expect(s.calls[1].options.resume).toBeUndefined();
     expect(ev[0]).toEqual({ type: "assistant", text: LOST_MEMORY_NOTE });
     expect(s.chat.providerSession).toBe("sess-1");
+  });
+
+  // #173: Claude Code is the user's own install, found, installed or updated on one click.
+  it("reports a missing Claude Code as installable and refuses to send", async () => {
+    const s = setup([init, done], "sk-ant-key", null);
+    expect(await s.provider.status()).toMatchObject({
+      installed: false,
+      canInstall: true,
+      signedIn: false,
+      message: "Claude Code is not installed",
+    });
+    await s.provider.startChat(s.chat, "/work", "INSTR", "http://x/mcp");
+    await expect(s.provider.send(s.chat, "hi", () => undefined)).rejects.toThrow("Install Claude Code");
+    expect(s.calls).toHaveLength(0);
+  });
+
+  it("reports an old Claude Code as needing an update", async () => {
+    const s = setup([init, done], "sk-ant-key", { path: "/c", version: "1.0.0" });
+    expect(await s.provider.status()).toMatchObject({ installed: true, version: "1.0.0", needsUpdate: true, signedIn: false });
+  });
+
+  it("install() records a failure instead of rejecting", async () => {
+    const s = setup([init, done], null, null, async () => {
+      throw new Error("installer failed");
+    });
+    await s.provider.install();
+    expect(await s.provider.status()).toMatchObject({ installing: false, installError: "installer failed" });
   });
 });

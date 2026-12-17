@@ -231,24 +231,116 @@ export interface CommitPushDialogProps {
   onClose: () => void;
 }
 
+/** What the push needs before it can work (#172), from the app's `412` error codes. */
+type Setup = null | "git_identity" | "git_auth" | "gcm_missing";
+
 export function CommitPushDialog({ robotId, folder, remote, onDone, onClose }: CommitPushDialogProps) {
   const { t } = useTranslation();
   const [message, setMessage] = useState("Update from XRPCode");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [setup, setSetup] = useState<Setup>(null);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
 
-  const push = async () => {
+  /** Runs `fn`; a setup error switches the view, any other error is shown verbatim. */
+  const attempt = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
-      await workspaceClient.gitPush(robotId, message.trim());
-      onDone();
+      await fn();
     } catch (e) {
-      // git's own output, verbatim (the app already trims it to the last 20 lines).
-      setError(e instanceof Error ? e.message : String(e));
+      const code = (e as { code?: string }).code;
+      if (code === "git_identity" || code === "git_auth" || code === "gcm_missing") setSetup(code);
+      else {
+        // git's own output, verbatim (the app already trims it to the last 20 lines).
+        setError(e instanceof Error ? e.message : String(e));
+      }
       setBusy(false);
     }
   };
+
+  const push = () =>
+    attempt(async () => {
+      await workspaceClient.gitPush(robotId, message.trim());
+      onDone();
+    });
+
+  const saveIdentity = () =>
+    attempt(async () => {
+      await workspaceClient.gitIdentity({ name: name.trim(), email: email.trim() });
+      setSetup(null);
+      await workspaceClient.gitPush(robotId, message.trim());
+      onDone();
+    });
+
+  const signIn = () =>
+    attempt(async () => {
+      await workspaceClient.gitLogin();
+      setSetup(null);
+    });
+
+  const errorBox = error && (
+    <pre role="alert" className="banner banner-danger mb-2 max-h-40 overflow-auto whitespace-pre-wrap text-xs">
+      {error}
+    </pre>
+  );
+
+  if (setup === "git_identity") {
+    return (
+      <Modal title={t("xrpcode.repo.pushTitle", "Commit & push")} onClose={onClose}>
+        <p className="mb-3 text-sm">{t("xrpcode.repo.identityNeeded", "Git needs your name and email for commits")}</p>
+        <Field label={t("xrpcode.repo.identityName", "Name")}>
+          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        </Field>
+        <Field label={t("xrpcode.repo.identityEmail", "Email")}>
+          <input className={inputClass} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Field>
+        {errorBox}
+        <div className="mt-5 flex justify-end gap-2">
+          <Button onClick={onClose}>{t("xrpcode.coding.cancel", "Cancel")}</Button>
+          <Button primary disabled={busy || !name.trim() || !email.includes("@")} onClick={() => void saveIdentity()}>
+            {t("xrpcode.repo.saveAndPush", "Save and push")}
+          </Button>
+        </div>
+      </Modal>
+    );
+  }
+
+  if (setup === "git_auth" || setup === "gcm_missing") {
+    return (
+      <Modal title={t("xrpcode.repo.pushTitle", "Commit & push")} onClose={onClose}>
+        {setup === "gcm_missing" ? (
+          <p className="mb-3 text-sm">
+            {t(
+              "xrpcode.repo.gcmMissing",
+              "Install Git for Windows (includes Git Credential Manager), or sign in once with GitHub Desktop, then try again.",
+            )}{" "}
+            <a className="underline" href="https://git-scm.com/downloads" target="_blank" rel="noopener noreferrer">
+              git-scm.com
+            </a>{" "}
+            <a className="underline" href="https://desktop.github.com" target="_blank" rel="noopener noreferrer">
+              GitHub Desktop
+            </a>
+          </p>
+        ) : (
+          <p className="mb-3 text-sm">{t("xrpcode.repo.authNeeded", "Sign in to GitHub so XRPVibe can push")}</p>
+        )}
+        {errorBox}
+        <div className="mt-5 flex justify-end gap-2">
+          <Button onClick={onClose}>{t("xrpcode.coding.cancel", "Cancel")}</Button>
+          {setup === "git_auth" && (
+            <Button disabled={busy} onClick={() => void signIn()}>
+              {t("xrpcode.repo.signIn", "Sign in to GitHub")}
+            </Button>
+          )}
+          <Button primary disabled={busy} onClick={() => void push()}>
+            {t("xrpcode.repo.tryAgain", "Try again")}
+          </Button>
+        </div>
+      </Modal>
+    );
+  }
 
   return (
     <Modal title={t("xrpcode.repo.pushTitle", "Commit & push")} onClose={onClose}>
@@ -258,11 +350,7 @@ export function CommitPushDialog({ robotId, folder, remote, onDone, onClose }: C
       <p className="mb-3 text-xs text-muted">
         {t("xrpcode.repo.pushNote", "Commits every change in {{folder}} and pushes to {{remote}}", { folder, remote: remote ?? "origin" })}
       </p>
-      {error && (
-        <pre role="alert" className="banner banner-danger mb-2 max-h-40 overflow-auto whitespace-pre-wrap text-xs">
-          {error}
-        </pre>
-      )}
+      {errorBox}
       <div className="mt-5 flex justify-end gap-2">
         <Button onClick={onClose}>{t("xrpcode.coding.cancel", "Cancel")}</Button>
         <Button primary disabled={busy || !message.trim()} onClick={() => void push()}>

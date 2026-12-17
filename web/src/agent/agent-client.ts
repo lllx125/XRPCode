@@ -1,5 +1,5 @@
 // Typed wrappers for the app's `/api/agent` routes and the per-chat event socket.
-import type { AgentEvent, AgentProviderId, ApprovalDecision, Chat, ChatDetail, IntegrationsInfo, ProviderInfo } from "@xrpcode/core";
+import type { AgentEvent, AgentProviderId, ApprovalDecision, Chat, ChatDetail, LoginStart, ProviderInfo } from "@xrpcode/core";
 import { appRequest, appSocket } from "@/connection/app-client";
 
 const BASE = "/api/agent";
@@ -9,9 +9,21 @@ export class AgentClient {
     return appRequest(`${BASE}/providers`);
   }
 
-  /** Codex sign-in; with `apiKey` it signs in directly, else the app opens the browser. */
-  codexLogin(apiKey?: string): Promise<{ authUrl: string | null }> {
-    return appRequest(`${BASE}/providers/codex/login`, { method: "POST", json: apiKey ? { apiKey } : {} });
+  /** Starts the app's one-click install or update of a CLI (returns at once; poll `providers()`). */
+  install(id: AgentProviderId): Promise<void> {
+    return appRequest(`${BASE}/providers/${id}/install`, { method: "POST" });
+  }
+
+  /**
+   * Starts a sign-in. Codex returns a device code (`{verificationUrl, userCode}`), or `{}` when
+   * `apiKey` signs in directly; Antigravity returns `{}` (the app opens the browser itself).
+   */
+  login(id: "codex" | "antigravity", opts: { apiKey?: string } = {}): Promise<LoginStart> {
+    return appRequest(`${BASE}/providers/${id}/login`, { method: "POST", json: opts.apiKey ? { apiKey: opts.apiKey } : {}, timeoutMs: 30_000 });
+  }
+
+  cancelLogin(id: AgentProviderId): Promise<void> {
+    return appRequest(`${BASE}/providers/${id}/login/cancel`, { method: "POST" });
   }
 
   /** Validates and stores the Anthropic key; rejects with `invalid_api_key`. */
@@ -53,14 +65,6 @@ export class AgentClient {
 
   resolve(requestId: string, decision: ApprovalDecision): Promise<void> {
     return appRequest(`${BASE}/approvals/${requestId}`, { method: "POST", json: { decision } });
-  }
-
-  integrations(): Promise<IntegrationsInfo> {
-    return appRequest(`${BASE}/integrations`);
-  }
-
-  setIntegration(cli: "codex" | "claude", register: boolean): Promise<void> {
-    return appRequest(`${BASE}/integrations/${cli}/${register ? "register" : "unregister"}`, { method: "POST", timeoutMs: 40_000 });
   }
 
   /**

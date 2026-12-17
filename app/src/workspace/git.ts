@@ -6,8 +6,6 @@
  * (`GIT_TERMINAL_PROMPT=0`); the user's credential helper / SSH agent still work.
  */
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { GitStatus } from "@xrpcode/core";
 import { HttpError } from "../errors.js";
 
@@ -23,12 +21,12 @@ function lastLines(text: string, n = 20): string {
 }
 
 /** Runs `git <args>` in `cwd`; resolves with the exit code instead of throwing on a non-zero exit. */
-function run(cwd: string, args: string[]): Promise<RunResult> {
+function run(cwd: string, args: string[], timeout = 120_000): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     execFile(
       "git",
       args,
-      { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, timeout: 120_000, maxBuffer: 4 * 1024 * 1024 },
+      { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, timeout, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (!err) return resolve({ code: 0, stdout, stderr });
         const e = err as NodeJS.ErrnoException & { code?: number | string };
@@ -76,28 +74,51 @@ export async function gitStatus(dir: string): Promise<GitStatus> {
   };
 }
 
-/** `git pull --ff-only` (never creates a merge commit). */
-export async function gitPull(dir: string): Promise<void> {
-  await runOk(dir, ["pull", "--ff-only"]);
-}
-
 /** Commits every change under `syncDir` (absolute) with `message` and pushes. */
 export async function gitCommitPush(dir: string, syncDir: string, message: string): Promise<void> {
   await runOk(dir, ["add", "-A", "--", syncDir]);
   const commit = await run(dir, ["commit", "-m", message]);
   // Exit 1 with "nothing to commit" just means there is nothing new to record.
   if (commit.code !== 0 && !/nothing (added )?to commit|no changes added/.test(commit.stdout + commit.stderr)) {
-    throw new HttpError(502, "git_failed", lastLines(commit.stderr + commit.stdout));
+    const out = commit.stderr + commit.stdout;
+    // No name/email configured (#172): the web UI asks for them and calls `gitSetIdentity`.
+    if (/Please tell me who you are|empty ident name/i.test(out)) {
+      throw new HttpError(412, "git_identity", "Git needs your name and email");
+    }
+    throw new HttpError(502, "git_failed", lastLines(out));
   }
-  await runOk(dir, ["push"]);
+  const push = await run(dir, ["push"]);
+  if (push.code !== 0) {
+    const out = push.stderr + push.stdout;
+    // Not signed in to the remote (#172): the web UI offers `gitLogin`.
+    if (/Authentication failed|could not read Username|Permission denied \(publickey\)|terminal prompts disabled|403/i.test(out)) {
+      throw new HttpError(412, "git_auth", "Sign in to GitHub to push");
+    }
+    throw new HttpError(502, "git_failed", lastLines(out));
+  }
 }
 
-/** Clones `url` into `parent/<repo name>` and returns that folder. */
-export async function gitClone(url: string, parent: string): Promise<string> {
-  if (!existsSync(parent)) throw new HttpError(404, "not_found", "Parent folder does not exist");
-  const name = url.replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop() || "repo";
-  const target = join(parent, name);
-  if (existsSync(target)) throw new HttpError(409, "exists", `${target} already exists`);
-  await runOk(parent, ["clone", url, target]);
-  return target;
+/** Sets the global commit identity (#172). */
+export async function gitSetIdentity(name: string, email: string): Promise<void> {
+  const n = typeof name === "string" ? name.trim() : "";
+  const e = typeof email === "string" ? email.trim() : "";
+  if (!n || !e || n.length > 200 || e.length > 200 || !e.includes("@")) {
+    throw new HttpError(400, "invalid_identity", "Enter a name and an email address");
+  }
+  await runOk(process.cwd(), ["config", "--global", "user.name", n]);
+  await runOk(process.cwd(), ["config", "--global", "user.email", e]);
+}
+
+/**
+ * Signs in to GitHub through Git Credential Manager (#172). It opens the browser and
+ * waits for the user, hence the long timeout. A git without GCM answers 501 `gcm_missing`.
+ */
+export async function gitLogin(): Promise<void> {
+  const r = await run(process.cwd(), ["credential-manager", "github", "login"], 300_000);
+  if (r.code === 0) return;
+  const out = r.stderr + r.stdout;
+  if (/is not a git command|credential-manager.*not found/i.test(out)) {
+    throw new HttpError(501, "gcm_missing", "Git Credential Manager is not installed");
+  }
+  throw new HttpError(502, "git_failed", lastLines(out));
 }

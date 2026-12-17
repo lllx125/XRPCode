@@ -1,8 +1,8 @@
 // Toolbar part of repo mode (specs/coding-panel.md -> "RepoBar.tsx and RepoDialogs.tsx", issue #157).
 // Shows "Connect GitHub repo" for custom code, or the linked repository with its state and a Sync button.
-// In app mode with a Git folder it also shows the folder's branch and Git pull / Commit & push.
+// In app mode it adds "Open folder" after the repo controls and "Commit & push…" to the chip menu (#172).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, GitBranch } from "lucide-react";
+import { Check, FolderOpen, GitBranch } from "lucide-react";
 import type { GitStatus } from "@xrpcode/core";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { useTranslation } from "@/site/i18n";
@@ -31,8 +31,6 @@ export function RepoBar({ robot, readOnly, appMode, robotId, onSynced }: RepoBar
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [git, setGit] = useState<GitStatus | null>(null);
   const [folder, setFolder] = useState("");
-  const [gitBusy, setGitBusy] = useState(false);
-  const [gitError, setGitError] = useState<string | null>(null);
   const running = !!session?.running;
   const disabledTitle = readOnly ? t("xrpcode.readOnly.title", "Read only: controlled by another device") : undefined;
 
@@ -70,20 +68,6 @@ export function RepoBar({ robot, readOnly, appMode, robotId, onSynced }: RepoBar
 
   const disabled = readOnly || !session;
   const link = check && check.state !== "custom" ? check.link : null;
-
-  const gitPull = async () => {
-    if (!robotId) return;
-    setGitBusy(true);
-    setGitError(null);
-    try {
-      setGit(await workspaceClient.gitPull(robotId));
-      onSynced();
-    } catch (e) {
-      setGitError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setGitBusy(false);
-    }
-  };
 
   const unlink = async () => {
     if (!session || !link) return;
@@ -133,21 +117,11 @@ export function RepoBar({ robot, readOnly, appMode, robotId, onSynced }: RepoBar
         </>
       )}
 
-      {git?.isRepo && (
-        <>
-          <span className="text-xs text-muted" data-testid="git-state">
-            {git.branch}
-            {git.behind > 0 && ` ↓${git.behind}`}
-            {git.ahead > 0 && ` ↑${git.ahead}`}
-            {git.dirty && " •"}
-          </span>
-          <Button className="btn-sm" disabled={readOnly || gitBusy} title={gitError ?? disabledTitle} onClick={() => void gitPull()}>
-            {t("xrpcode.repo.gitPull", "Git pull")}
-          </Button>
-          <Button className="btn-sm" disabled={readOnly || gitBusy} title={disabledTitle} onClick={() => setDialog("push")}>
-            {t("xrpcode.repo.commitPushButton", "Commit & push…")}
-          </Button>
-        </>
+      {appMode && robotId && (
+        <Button className="btn-sm whitespace-nowrap" onClick={() => void workspaceClient.openFolder(robotId).catch(() => undefined)}>
+          <FolderOpen size={14} aria-hidden />
+          {t("xrpcode.coding.openFolder", "Open folder")}
+        </Button>
       )}
 
       {menu && link && (
@@ -159,6 +133,16 @@ export function RepoBar({ robot, readOnly, appMode, robotId, onSynced }: RepoBar
             { label: t("xrpcode.repo.openGithub", "Open on GitHub"), onSelect: () => window.open(link.url, "_blank", "noopener") },
             { label: t("xrpcode.repo.change", "Change…"), onSelect: () => setDialog("link") },
             { label: t("xrpcode.repo.checkAgain", "Check again"), onSelect: () => void runCheck() },
+            ...(appMode && robotId
+              ? [
+                  {
+                    label: t("xrpcode.repo.commitPushButton", "Commit & push…"),
+                    disabled: readOnly || !git?.isRepo,
+                    title: git?.isRepo ? disabledTitle : t("xrpcode.repo.notGitRepo", "The linked folder is not a Git repository"),
+                    onSelect: () => setDialog("push"),
+                  },
+                ]
+              : []),
             { label: t("xrpcode.repo.unlink", "Unlink"), onSelect: () => void unlink() },
           ]}
         />

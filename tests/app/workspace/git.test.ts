@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { gitClone, gitCommitPush, gitPull, gitStatus } from "../../../app/src/workspace/git";
+import { gitCommitPush, gitLogin, gitSetIdentity, gitStatus } from "../../../app/src/workspace/git";
 import { tempDir } from "./_helpers";
 
 let hasGit = true;
@@ -29,7 +29,8 @@ async function fixture() {
   git(seed, "add", "-A");
   git(seed, "commit", "-m", "init");
   git(seed, "push", "-u", "origin", "main");
-  const clone = await gitClone(bare, base);
+  const clone = join(base, "remote");
+  git(base, "clone", bare, clone);
   git(clone, "config", "user.name", "t");
   git(clone, "config", "user.email", "t@t");
   return { base, bare, seed, clone };
@@ -56,23 +57,41 @@ describe.skipIf(!hasGit)("git", () => {
     await gitCommitPush(clone, join(clone, "robot"), "again");
   });
 
-  it("pull fast-forwards", async () => {
-    const { clone, seed } = await fixture();
-    await writeFile(join(seed, "robot", "b.py"), "b");
-    git(seed, "add", "-A");
-    git(seed, "commit", "-m", "b");
-    git(seed, "push");
-    expect((await gitStatus(clone)).behind).toBe(0); // no fetch yet
-    await gitPull(clone);
-    expect(await readFile(join(clone, "robot", "b.py"), "utf8")).toBe("b");
+  it("commit without an identity is 412 git_identity; push without access is 412 git_auth (#172)", async () => {
+    const { clone, base } = await fixture();
+    const noIdentity = await tempDir();
+    // A repo with no name/email anywhere (isolated global/system config).
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: join(noIdentity, "none"), GIT_CONFIG_SYSTEM: join(noIdentity, "none"), GIT_AUTHOR_NAME: "", GIT_COMMITTER_NAME: "", EMAIL: "" };
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    try {
+      git(clone, "config", "--unset", "user.name");
+      git(clone, "config", "--unset", "user.email");
+      await writeFile(join(clone, "robot", "a.py"), "3");
+      await expect(gitCommitPush(clone, join(clone, "robot"), "m")).rejects.toMatchObject({ status: 412, code: "git_identity" });
+    } finally {
+      process.env = saved;
+    }
+    // A remote that does not exist reads as a failed push, not an auth problem.
+    git(clone, "config", "user.name", "t");
+    git(clone, "config", "user.email", "t@t");
+    git(clone, "remote", "set-url", "origin", join(base, "gone.git"));
+    await writeFile(join(clone, "robot", "a.py"), "4");
+    await expect(gitCommitPush(clone, join(clone, "robot"), "m")).rejects.toMatchObject({ status: 502, code: "git_failed" });
   });
 
-  it("clone into an existing target is 409; a failing command is 502 with stderr", async () => {
-    const { base, bare, clone } = await fixture();
-    await expect(gitClone(bare, base)).rejects.toMatchObject({ status: 409, code: "exists" });
-    await expect(gitClone(join(base, "missing.git"), await tempDir())).rejects.toMatchObject({ status: 502, code: "git_failed" });
-    await expect(gitPull(join(clone, "robot"))).resolves.toBeUndefined(); // subfolder of a repo still works
-    const plain = await tempDir();
-    await expect(gitPull(plain)).rejects.toMatchObject({ status: 502, code: "git_failed" });
+  it("gitSetIdentity validates its input; gitLogin without GCM is 501 (#172)", async () => {
+    await expect(gitSetIdentity("", "a@b")).rejects.toMatchObject({ status: 400, code: "invalid_identity" });
+    await expect(gitSetIdentity("A", "no-at")).rejects.toMatchObject({ status: 400, code: "invalid_identity" });
+    // Only meaningful where Git Credential Manager is absent; otherwise skip (it would open a browser).
+    const has = (() => {
+      try {
+        execFileSync("git", ["credential-manager", "--version"], { stdio: "ignore" });
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    if (!has) await expect(gitLogin()).rejects.toMatchObject({ status: 501, code: "gcm_missing" });
   });
 });

@@ -11,7 +11,7 @@ const sync = vi.hoisted(() => ({
   writeRepoLink: vi.fn(),
 }));
 vi.mock("@/coding/repo/repo-sync", () => sync);
-const client = vi.hoisted(() => ({ gitStatus: vi.fn(), gitPull: vi.fn(), gitPush: vi.fn(), info: vi.fn() }));
+const client = vi.hoisted(() => ({ gitStatus: vi.fn(), gitPush: vi.fn(), gitIdentity: vi.fn(), gitLogin: vi.fn(), openFolder: vi.fn(), info: vi.fn() }));
 vi.mock("@/coding/workspace-client", () => ({ workspaceClient: client }));
 
 import { RepoBar } from "@/coding/repo/RepoBar";
@@ -89,17 +89,74 @@ describe("RepoBar", () => {
     expect(await screen.findByText("Connect GitHub repo")).toBeDisabled();
   });
 
-  it("app mode with a Git folder: Git pull and Commit & push call the client", async () => {
-    sync.checkRepo.mockResolvedValue({ state: "custom" });
-    const status = { isRepo: true, branch: "main", remote: "origin", ahead: 1, behind: 2, dirty: true };
-    client.gitStatus.mockResolvedValue(status);
-    client.gitPull.mockResolvedValue(status);
-    client.gitPush.mockResolvedValue(status);
+  const linked = () => sync.checkRepo.mockResolvedValue({ state: "up_to_date", link, head: "a" });
+  const repoStatus = { isRepo: true, branch: "main", remote: "origin", ahead: 1, behind: 2, dirty: true };
+  const openPush = async () => {
+    fireEvent.click(await screen.findByTitle("https://github.com/o/r"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Commit & push…" }));
+  };
+
+  it("app mode: no Git pull button or branch indicator; Open folder calls the client", async () => {
+    linked();
+    client.gitStatus.mockResolvedValue(repoStatus);
+    client.openFolder.mockResolvedValue(undefined);
     bar({ appMode: true });
-    fireEvent.click(await screen.findByRole("button", { name: "Git pull" }));
-    await waitFor(() => expect(client.gitPull).toHaveBeenCalledWith("r1"));
-    fireEvent.click(screen.getByRole("button", { name: "Commit & push…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open folder" }));
+    expect(client.openFolder).toHaveBeenCalledWith("r1");
+    expect(screen.queryByRole("button", { name: "Git pull" })).toBeNull();
+    expect(screen.queryByTestId("git-state")).toBeNull();
+  });
+
+  it("browser mode has no Open folder", async () => {
+    linked();
+    bar();
+    await screen.findByText("Up to date");
+    expect(screen.queryByRole("button", { name: "Open folder" })).toBeNull();
+  });
+
+  it("chip menu Commit & push… calls gitPush", async () => {
+    linked();
+    client.gitStatus.mockResolvedValue(repoStatus);
+    client.gitPush.mockResolvedValue(repoStatus);
+    bar({ appMode: true });
+    await openPush();
     fireEvent.click(await screen.findByRole("button", { name: "Commit & push" }));
     await waitFor(() => expect(client.gitPush).toHaveBeenCalledWith("r1", "Update from XRPCode"));
+  });
+
+  it("Commit & push… is disabled when the folder is not a repo", async () => {
+    linked();
+    bar({ appMode: true });
+    fireEvent.click(await screen.findByTitle("https://github.com/o/r"));
+    expect(await screen.findByRole("menuitem", { name: "Commit & push…" })).toBeDisabled();
+  });
+
+  it("git_identity shows the name/email form; saving calls gitIdentity then pushes again", async () => {
+    linked();
+    client.gitStatus.mockResolvedValue(repoStatus);
+    client.gitPush.mockRejectedValueOnce(Object.assign(new Error("Git needs your name and email"), { code: "git_identity" })).mockResolvedValue(repoStatus);
+    client.gitIdentity.mockResolvedValue(undefined);
+    bar({ appMode: true });
+    await openPush();
+    fireEvent.click(await screen.findByRole("button", { name: "Commit & push" }));
+    expect(await screen.findByText("Git needs your name and email for commits")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ada" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ada@x.org" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and push" }));
+    await waitFor(() => expect(client.gitPush).toHaveBeenCalledTimes(2));
+    expect(client.gitIdentity).toHaveBeenCalledWith({ name: "Ada", email: "ada@x.org" });
+  });
+
+  it("git_auth shows Sign in to GitHub; gcm_missing shows the install hint", async () => {
+    linked();
+    client.gitStatus.mockResolvedValue(repoStatus);
+    client.gitPush.mockRejectedValue(Object.assign(new Error("Sign in to GitHub to push"), { code: "git_auth" }));
+    client.gitLogin.mockRejectedValueOnce(Object.assign(new Error("gcm"), { code: "gcm_missing" }));
+    bar({ appMode: true });
+    await openPush();
+    fireEvent.click(await screen.findByRole("button", { name: "Commit & push" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in to GitHub" }));
+    await waitFor(() => expect(client.gitLogin).toHaveBeenCalled());
+    expect(await screen.findByText(/Install Git for Windows/)).toBeInTheDocument();
   });
 });

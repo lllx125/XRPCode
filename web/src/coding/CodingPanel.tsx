@@ -390,7 +390,7 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
     <div className="flex h-full flex-col bg-bg text-sm text-fg" onKeyDown={onFontKey}>
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface px-2 py-1.5">
-        {/* Repo mode (#157): GitHub link chip, Sync, and in app mode Git pull / Commit & push. */}
+        {/* Repo mode (#157): GitHub link chip, Sync, and in app mode Open folder. */}
         <RepoBar robot={robot} readOnly={readOnly} appMode={appMode} robotId={robotId} onSynced={onRepoSynced} />
         {appMode && robotId && (
           <>
@@ -420,9 +420,6 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
             </button>
             <button className="btn btn-secondary btn-sm" onClick={() => setDialog({ kind: "sync", first: false })}>
               {t("xrpcode.coding.sync", "Sync…")}
-            </button>
-            <button className="btn btn-secondary btn-sm" onClick={() => void guarded(() => workspaceClient.openFolder(robotId))}>
-              {t("xrpcode.coding.openFolder", "Open folder")}
             </button>
             <span className="ml-2 text-xs text-muted" data-testid="sync-summary">
               {t("xrpcode.coding.syncSummary", "{{up}} to upload · {{down}} to pull · {{c}} conflicts", { up: summary.toUpload, down: summary.toPull, c: summary.conflicts })}

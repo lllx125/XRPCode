@@ -15,11 +15,13 @@ const client = vi.hoisted(() => ({
   send: vi.fn(),
   interrupt: vi.fn(),
   resolve: vi.fn(),
-  integrations: vi.fn(),
+  updateChat: vi.fn(),
   subscribe: vi.fn(),
-  codexLogin: vi.fn(),
+  install: vi.fn(),
+  login: vi.fn(),
+  cancelLogin: vi.fn(),
   saveClaudeKey: vi.fn(),
-  setIntegration: vi.fn(),
+  deleteClaudeKey: vi.fn(),
 }));
 vi.mock("@/agent/agent-client", () => ({ agentClient: client }));
 
@@ -29,7 +31,13 @@ import { readLastChat, writeLastChat } from "@/agent/last-chat";
 
 const robot = { slug: "bot", robotId: "r1", summary: null, session: null, state: {} } as never;
 const chat = { id: "c1", robotId: "r1", provider: "codex", title: "T", created: 1, providerSession: null, policy: "ask", allowedTools: [] };
-const ready = [{ id: "codex", label: "Codex", installed: true, signedIn: true, account: null, message: null }];
+const base = { installed: false, version: null, needsUpdate: false, canInstall: true, installing: false, installError: null, signedIn: false, account: null, loginPending: false, message: null };
+const ready = [
+  { ...base, id: "codex", label: "Codex", installed: true, version: "0.130.0", signedIn: true, account: "me@x.org" },
+  { ...base, id: "claude", label: "Claude", installed: true, canInstall: false },
+  { ...base, id: "antigravity", label: "Antigravity" },
+];
+const notReady = (over: object) => [{ ...ready[0], signedIn: false, account: null, ...over }, ready[1], ready[2]];
 
 function mount() {
   return render(
@@ -45,7 +53,6 @@ beforeEach(() => {
   client.providers.mockResolvedValue(ready);
   client.chats.mockResolvedValue([chat]);
   client.chat.mockResolvedValue({ chat, events: [] });
-  client.integrations.mockResolvedValue({ codex: { installed: true, registered: false }, claude: { installed: false, registered: false }, commands: { codex: "c1", claude: "c2" }, mcpUrl: "u" });
   client.send.mockResolvedValue(undefined);
   client.interrupt.mockResolvedValue(undefined);
   client.resolve.mockResolvedValue(undefined);
@@ -57,9 +64,10 @@ beforeEach(() => {
 
 describe("AgentChat", () => {
   it("shows setup when the provider is not signed in", async () => {
-    client.providers.mockResolvedValue([{ ...ready[0], signedIn: false }]);
+    client.providers.mockResolvedValue(notReady({}));
     mount();
-    expect(await screen.findByText("Sign in to Codex")).toBeTruthy();
+    expect(await screen.findByText("Sign in with ChatGPT")).toBeTruthy();
+    expect(screen.queryByText(/terminal/i)).toBeNull();
   });
 
   it("streams deltas and replaces them with the final message", async () => {
@@ -100,9 +108,10 @@ describe("last opened chat", () => {
     client.chat.mockImplementation(async (id: string) => ({ chat: id === "c0" ? older : chat, events: [] }));
     writeLastChat("r1", "c0");
     mount();
-    const picker = (await screen.findByLabelText("Chat")) as HTMLSelectElement;
-    await waitFor(() => expect(picker.value).toBe("c0"));
-    fireEvent.change(picker, { target: { value: "c1" } });
+    const older0 = await screen.findByText("Older");
+    await waitFor(() => expect(client.subscribe).toHaveBeenCalledWith("c0", expect.any(Function), expect.any(Function)));
+    expect(older0.closest("button")!.getAttribute("aria-current")).toBe("true");
+    fireEvent.click(screen.getByText("T"));
     await waitFor(() => expect(readLastChat("r1")).toBe("c1"));
   });
 
@@ -137,5 +146,57 @@ describe("last opened chat", () => {
     expect(link.getAttribute("href")).toBe("/robot/bot/agent");
     fireEvent.click(screen.getByLabelText("Close agent sidebar"));
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe("ProviderSetup", () => {
+  it("shows three cards with status chips", async () => {
+    client.providers.mockResolvedValue(notReady({ needsUpdate: true }));
+    mount();
+    expect(await screen.findByText("Update needed")).toBeTruthy();
+    expect(screen.getByText("Antigravity")).toBeTruthy();
+    expect(screen.getAllByText("Not set up").length).toBeGreaterThan(0);
+    expect(document.querySelectorAll("[data-logo]").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("Install calls install and shows the spinner while installing", async () => {
+    client.providers.mockResolvedValue(notReady({ installed: false }));
+    client.install.mockResolvedValue(undefined);
+    mount();
+    fireEvent.click(await screen.findByText("Install Codex"));
+    expect(client.install).toHaveBeenCalledWith("codex");
+    client.providers.mockResolvedValue(notReady({ installed: false, installing: true }));
+    expect(await screen.findByText("Downloading Codex…", {}, { timeout: 4000 })).toBeTruthy();
+  });
+
+  it("Codex sign-in shows the user code and opens the verification URL", async () => {
+    client.providers.mockResolvedValue(notReady({}));
+    const win = { location: { href: "" }, close: vi.fn() };
+    const open = vi.spyOn(window, "open").mockReturnValue(win as never);
+    client.login.mockResolvedValue({ verificationUrl: "https://auth.openai.com/device", userCode: "ABCD-1234" });
+    mount();
+    fireEvent.click(await screen.findByText("Sign in with ChatGPT"));
+    expect(open).toHaveBeenCalledWith("", "_blank");
+    expect(await screen.findByText("ABCD-1234")).toBeTruthy();
+    expect(win.location.href).toBe("https://auth.openai.com/device");
+    expect(client.login).toHaveBeenCalledWith("codex");
+    open.mockRestore();
+  });
+
+  it("Claude Save calls the API-key route", async () => {
+    client.providers.mockResolvedValue(notReady({}));
+    client.saveClaudeKey.mockResolvedValue(undefined);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /Claude/ }));
+    fireEvent.change(await screen.findByLabelText("Anthropic API key"), { target: { value: " sk-ant-x " } });
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(client.saveClaudeKey).toHaveBeenCalledWith("sk-ant-x"));
+  });
+
+  it("a ready provider offers Start chatting", async () => {
+    mount();
+    fireEvent.click(await screen.findByLabelText("Agents"));
+    fireEvent.click(await screen.findByText("Start chatting"));
+    await waitFor(() => expect(client.subscribe).toHaveBeenCalled());
   });
 });

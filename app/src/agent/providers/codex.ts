@@ -3,9 +3,10 @@
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
-import { cutEventText, type AgentEvent, type ApprovalDecision, type Chat } from "@xrpcode/core";
-import { findCli, spawnCli } from "../spawn-cli.js";
-import { ProviderNotReady, type AgentProvider, type ProviderStatus } from "./base.js";
+import { cutEventText, type AgentEvent, type ApprovalDecision, type Chat, type LoginStart, type ProviderInfo } from "@xrpcode/core";
+import { CODEX_MIN_VERSION, codexAssetName, compareVersions, installCodex } from "../installers.js";
+import { findCodex, spawnCli } from "../spawn-cli.js";
+import { ProviderNotReady, type AgentProvider } from "./base.js";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -137,6 +138,19 @@ export class CodexRpc {
     }
   }
 
+  /**
+   * Stops the process (and fails what waited for it); the next request starts
+   * it again, e.g. to pick up a Codex that was just installed or updated.
+   */
+  restart(): void {
+    this.kill();
+    for (const [id, p] of this.pending) {
+      clearTimeout(p.timer);
+      p.reject(new Error("Codex was restarted"));
+      this.pending.delete(id);
+    }
+  }
+
   private kill(): void {
     const p = this.proc;
     this.proc = null;
@@ -166,8 +180,6 @@ interface PendingApproval {
   settle(decision: ApprovalDecision): void;
 }
 
-const INSTALL_HELP = "Install Codex: npm install -g @openai/codex (https://developers.openai.com/codex/cli)";
-
 /** Text of an MCP tool result (`content` blocks). */
 function mcpResultText(result: Json | null | undefined): string {
   if (!result) return "";
@@ -184,23 +196,32 @@ export class CodexProvider implements AgentProvider {
   private readonly approvals = new Map<string, PendingApproval>();
   private readonly statusCbs: ((e: AgentEvent) => void)[] = [];
 
+  /** Install / update job in progress (shared by repeated clicks). */
+  private installJob: Promise<void> | null = null;
+  private installError: string | null = null;
+  /** `loginId` of a device-code sign-in the user has not finished yet. */
+  private loginId: string | null = null;
+
   constructor(
     private readonly deps: {
       rpc: CodexRpc;
-      /** Path of the `codex` executable, or `null`. */
-      findCodex(): Promise<string | null>;
-      /** Opens a URL in the user's browser (Electron `shell.openExternal`). */
-      openExternal(url: string): Promise<void>;
+      /** The Codex to use (see `findCodex`), or `null` when none is installed. */
+      findCodex(): Promise<{ path: string; version: string } | null>;
+      /** Downloads / updates Codex into the app's folder; default `installCodex`. */
+      install?(): Promise<string>;
+      /** Whether the app can install Codex on this computer; default: a download exists for it. */
+      canInstall?: boolean;
     },
   ) {
     deps.rpc.onNotification((method, params) => this.onNotification(method, params));
     deps.rpc.onServerRequest((method, params) => this.onServerRequest(method, params));
   }
 
-  /** Default wiring: the user's `codex` CLI, found with `settings.codexPath` first. */
-  static create(settings: { codexPath: string | null }, openExternal: (url: string) => Promise<void>, version?: string): CodexProvider {
-    const findCodex = () => findCli("codex", settings.codexPath);
-    return new CodexProvider({ rpc: new CodexRpc({ findPath: findCodex, version }), findCodex, openExternal });
+  /** Default wiring: Codex from `settings.codexPath`, `PATH` or the app's own folder. */
+  static create(settings: { codexPath: string | null }, version?: string): CodexProvider {
+    const find = () => findCodex(settings.codexPath);
+    const findPath = async () => (await find())?.path ?? null;
+    return new CodexProvider({ rpc: new CodexRpc({ findPath, version }), findCodex: find });
   }
 
   private get rpc(): CodexRpc {
@@ -211,34 +232,88 @@ export class CodexProvider implements AgentProvider {
     this.statusCbs.push(cb);
   }
 
-  async status(): Promise<ProviderStatus> {
-    if (!(await this.deps.findCodex())) {
-      return { installed: false, signedIn: false, account: null, message: INSTALL_HELP };
+  async status(): Promise<ProviderInfo> {
+    const info: ProviderInfo = {
+      id: this.id,
+      label: this.label,
+      installed: false,
+      version: null,
+      needsUpdate: false,
+      canInstall: this.deps.canInstall ?? codexAssetName(process.platform, process.arch) !== null,
+      installing: this.installJob !== null,
+      installError: this.installError,
+      signedIn: false,
+      account: null,
+      loginPending: this.loginId !== null,
+      message: "Codex is not installed",
+    };
+    const found = await this.deps.findCodex();
+    if (!found) return info;
+    info.installed = true;
+    info.version = found.version;
+    if (compareVersions(found.version, CODEX_MIN_VERSION) < 0) {
+      // Too old for the app-server protocol used here: do not even start it.
+      return { ...info, needsUpdate: true, message: `Codex ${found.version} is too old; update it` };
     }
     try {
       const r = await this.rpc.request("account/read", { refreshToken: false });
       const a = r.account as Json | null;
       const account = a ? (a.type === "chatgpt" ? (a.email ?? "ChatGPT account") : a.type === "apiKey" ? "API key" : String(a.type)) : null;
-      return { installed: true, signedIn: a !== null && a !== undefined, account, message: a ? null : "Sign in to Codex" };
+      return { ...info, signedIn: a !== null && a !== undefined, account, message: a ? null : "Sign in to Codex" };
     } catch (e) {
-      return { installed: true, signedIn: false, account: null, message: `Codex could not be started: ${(e as Error).message}` };
+      return { ...info, message: `Codex could not be started: ${(e as Error).message}` };
     }
   }
 
   /**
-   * Starts the sign-in. ChatGPT: returns the URL (also opened in the browser);
-   * completion arrives as `account/login/completed`. API key: signs in at once.
+   * Installs or updates Codex (one job at a time). The running app-server is
+   * stopped first (Windows cannot replace a running .exe) and again after, so
+   * the next request starts the new binary. Never rejects: a failure is kept
+   * in `status().installError`.
    */
-  async login(opts: { apiKey?: string } = {}): Promise<{ authUrl: string | null }> {
+  install(): Promise<void> {
+    if (this.installJob) return this.installJob;
+    this.installError = null;
+    this.rpc.restart();
+    const job = (async () => {
+      try {
+        await (this.deps.install ?? (() => installCodex()))();
+      } catch (e) {
+        this.installError = (e as Error).message || "Could not install Codex";
+      } finally {
+        this.installJob = null;
+        this.rpc.restart();
+        await this.emitStatus();
+      }
+    })();
+    this.installJob = job;
+    return job;
+  }
+
+  /**
+   * Starts a sign-in (the WALI flow). ChatGPT: a device code is returned and
+   * the page shows the code and opens `verificationUrl` itself (the app opens
+   * no browser); completion arrives as `account/login/completed`. A new login
+   * cancels a pending one. API key: signs in at once and returns `{}`.
+   */
+  async login(opts: { apiKey?: string } = {}): Promise<LoginStart> {
     if (opts.apiKey) {
       await this.rpc.request("account/login/start", { type: "apiKey", apiKey: opts.apiKey });
       await this.emitStatus();
-      return { authUrl: null };
+      return {};
     }
-    const r = await this.rpc.request("account/login/start", { type: "chatgpt" });
-    const authUrl = String(r.authUrl);
-    await this.deps.openExternal(authUrl);
-    return { authUrl };
+    await this.cancelLogin();
+    const r = await this.rpc.request("account/login/start", { type: "chatgptDeviceCode" });
+    this.loginId = typeof r.loginId === "string" ? r.loginId : null;
+    return { verificationUrl: String(r.verificationUrl), userCode: String(r.userCode) };
+  }
+
+  /** Abandons the pending device-code sign-in (`account/login/cancel`), if any. */
+  async cancelLogin(): Promise<void> {
+    const loginId = this.loginId;
+    if (!loginId) return;
+    this.loginId = null;
+    await this.rpc.request("account/login/cancel", { loginId }).catch(() => undefined);
   }
 
   private async emitStatus(): Promise<void> {
@@ -318,6 +393,7 @@ export class CodexProvider implements AgentProvider {
 
   private onNotification(method: string, p: Json): void {
     if (method === "account/login/completed") {
+      this.loginId = null;
       void this.emitStatus();
       return;
     }

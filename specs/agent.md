@@ -16,7 +16,7 @@ Decisions (2026-11-20, issue #16):
   - **Codex** through `codex app-server` (JSON-RPC over stdio), signed in with the user's ChatGPT account or API key, using Codex's own login flow.
   - **Claude** through the Claude Agent SDK (TypeScript) with the user's **Anthropic API key**. The chat panel never uses a Claude.ai subscription login (Anthropic does not allow third-party apps to offer it).
   - **Antigravity** (#171) through `agy acp` (Agent Client Protocol, JSON-RPC over stdio), signed in with the user's Google account (`agy login`).
-- **Setup is one click per step, no terminal** (#173, modeled on WALI): the app detects each CLI; a missing or too-old Codex / Antigravity is installed or updated by the app on one click (Codex: OpenAI's official release binary into the app's data folder; Antigravity: Google's official installer script). CLIs are never bundled with xrpVibe (users who never use one don't download it; users who have one keep theirs).
+- **Setup is one click per step, no terminal** (#173, modeled on WALI): the app detects each CLI; a missing or too-old Codex / Antigravity is installed or updated by the app on one click (Codex: OpenAI's official release binary into the app's data folder; Antigravity: Google's official installer script). **No agent is bundled with xrpVibe**, Claude Code included (user decision 2026-12-16): users who never use one don't download it, users who have one keep theirs. Claude: the app keeps only the Agent SDK's JavaScript (about 5 MB) and runs the user's installed Claude Code (`pathToClaudeCodeExecutable`); the SDK's per-platform Claude Code binaries (`@anthropic-ai/claude-agent-sdk-<platform>`, about 400 MB each) are excluded from the installer (App shell).
 - The agent needs the app (browser-only mode shows "needs the app").
 - Minimal robot rule (`specs/xrp-local.md`): tools answer from cached data where possible (status, console buffer); only file, run and exec tools talk to the robot.
 
@@ -40,7 +40,7 @@ Local app (`app/src/agent/`, TypeScript):
 - `app/src/agent/providers/codex.ts` (`CodexProvider`, `CodexRpc`)
 - `app/src/agent/providers/claude.ts` (`ClaudeProvider`)
 - `app/src/agent/providers/antigravity.ts` (`AntigravityProvider`, `AcpClient`; #171)
-- `app/src/agent/installers.ts` (`installCodex`, `installAntigravity`, `cliVersion`; #173)
+- `app/src/agent/installers.ts` (`installCodex`, `installClaudeCode`, `installAntigravity`, `cliVersion`; #173)
 - `app/src/agent/spawn-cli.ts` (`findCli`, `spawnCli`: run an installed CLI on Windows and macOS)
 - `app/src/agent/secrets.ts` (API key with Electron `safeStorage`)
 - `app/src/agent/chats.ts` (`ChatStore`)
@@ -192,7 +192,7 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 
 ### app/src/agent/spawn-cli.ts
 
-- `findCli(name: "codex" | "claude" | "agy", override?: string | null): Promise<string | null>`: `override` if it exists; else a search of `PATH` (with `PATHEXT` on Windows: `.cmd`, `.exe`); else the extra locations (#173): `appBinDir()` (= `dataDir()/agent/bin`, where the app installs Codex) for every name, and for `agy` the installer's defaults `%LOCALAPPDATA%\\agy\\bin\\agy.exe` (Windows) and `~/.local/bin/agy` (macOS).
+- `findCli(name: "codex" | "claude" | "agy", override?: string | null): Promise<string | null>`: `override` if it exists; else a search of `PATH` (with `PATHEXT` on Windows: `.cmd`, `.exe`); else the extra locations (#173): `appBinDir()` (= `dataDir()/agent/bin`, where the app installs Codex) for every name, for `agy` the installer's defaults `%LOCALAPPDATA%\\agy\\bin\\agy.exe` (Windows) and `~/.local/bin/agy` (macOS), and for `claude` the native installer's defaults `%USERPROFILE%\\.local\\bin\\claude.exe` (Windows) and `~/.local/bin/claude` (macOS).
 - `findCodex(override?): Promise<{path: string; version: string} | null>` (#173): every Codex found (override, `PATH`, `appBinDir()`), the first whose `cliVersion` ≥ `CODEX_MIN_VERSION`; if none is new enough, the first found (then `needsUpdate`). Electron apps started from the Dock on macOS get a minimal `PATH`, so on macOS the login shell's `PATH` is read once (`$SHELL -ilc 'echo $PATH'`, 5 s timeout) and used for every search and spawn.
 - `spawnCli(path, args, opts)`: `cross-spawn` (handles Windows `.cmd` shims without `shell: true` and with correct quoting), with that `PATH`.
 
@@ -219,16 +219,18 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 ### app/src/agent/providers/claude.ts
 
 - `class ClaudeProvider implements AgentProvider` using `query()` from `@anthropic-ai/claude-agent-sdk`, one `query` per turn. The default `deps.query` loads the SDK with a dynamic `import()` on first use (#166): the SDK is ESM-only and external to the CommonJS bundle, so a static (value) import compiles to `require()` and the app fails to start; only `import type` may be static:
-  - `status()`: `installed: true` (the SDK bundles the CLI); `signedIn` = an API key is stored (`secrets.getApiKey()`).
+  - Claude Code is the user's own install (#173, not bundled): `findCli("claude")` → `pathToClaudeCodeExecutable` in every `query`'s options.
+  - `status()`: none found → `installed: false`, `canInstall: true` (Windows/macOS), message "Claude Code is not installed". Found → `version` (`cliVersion`), `needsUpdate` when older than `CLAUDE_MIN_VERSION` (installers.ts). `signedIn` = an API key is stored (`secrets.getApiKey()`) and the CLI is installed and new enough. `installing` / `installError` from the installer job.
+  - `install()`: `installClaudeCode()` (never rejects; failure → `installError`).
   - `startChat`: no process yet; returns `""` (the SDK session id is learned from the first turn's init message and stored as `chat.providerSession`).
   - `send(chat, text, emit)`: `query({prompt: text, options})` with `options = {cwd, resume: chat.providerSession || undefined, abortController, settingSources: ["project"] (loads the repo's `CLAUDE.md` and `.claude/` settings; user settings stay out), systemPrompt: {type: "preset", preset: "claude_code", append: instructions}, mcpServers: {xrpcode: {type: "http", url: mcpUrl}}, allowedTools: ["mcp__xrpcode"], permissionMode: "default", canUseTool, includePartialMessages: true, env: {PATH, ANTHROPIC_API_KEY: key, CLAUDE_CONFIG_DIR: dataDir() + "/agent/claude-config"}}`; iterates the messages:
     - `system` init → store `session_id` as `chat.providerSession`; `stream_event` text deltas → `delta`; `assistant` text blocks → `assistant`, `tool_use` blocks → `tool` running; `tool_result` blocks (in the following `user` message) → `tool` done/error; `result` → `turn_end` (`error` when `is_error`).
     - `CLAUDE_CONFIG_DIR` points to an app-private folder so the bundled CLI never picks up the user's own Claude.ai login; only the API key is used.
     - `allowedTools: ["mcp__xrpcode"]` pre-allows the XRP tools in Claude (the `ApprovalBroker` asks for `act` tools instead, so the user sees one prompt, not two).
-    - The SDK runs its bundled CLI with a JavaScript runtime. In the packaged app there may be no system Node, so the runtime is Electron itself in Node mode (`process.execPath` with `ELECTRON_RUN_AS_NODE=1` in `env`), and the CLI files are unpacked from the asar (App shell's `asarUnpack` adds the SDK folder). The first implementation step verifies this in a packaged build; if the SDK's options cannot select that runtime, record a `Bug` issue.
+    - The installed Claude Code is a native executable, so no JavaScript runtime is involved (the former Electron-as-Node `spawnClaudeCodeProcess` is removed, #173).
   - `canUseTool(toolName, input)`: for Claude's own tools that need permission (Bash, Write, Edit, …): if `toolName` is in `chat.allowedTools` → allow; else emit `approval_request` (`kind` `command` for Bash, `file` for edits, with the command or path and a diff preview) and return `{behavior: "allow", updatedInput: input}` or `{behavior: "deny", message: "The user declined."}` on the user's decision. `accept_for_chat` adds the tool name to `chat.allowedTools`.
   - `interrupt`: `abortController.abort()` of the running turn (emits `turn_end` `interrupted`). `close`: aborts running turns.
-  - Missing API key → `send` throws `ProviderNotReady("Add your Anthropic API key")`.
+  - Claude Code missing or too old → `send` throws `ProviderNotReady("Install Claude Code")`; missing API key → `ProviderNotReady("Add your Anthropic API key")`.
   - A `resume` that fails (session files gone) starts a new session with the short note "Earlier messages are shown above but the agent no longer remembers them" (see `chats.ts`).
 
 ### app/src/agent/providers/antigravity.ts (#171)
@@ -255,12 +257,13 @@ Antigravity's CLI `agy` speaks the Agent Client Protocol (ACP, https://agentclie
 
 One-click installs, so setup never needs a terminal. One job per CLI at a time (a second call while one runs returns the same promise); the provider reports `installing` / `installError` from it. Every download is HTTPS from the vendor's official location only.
 
-- `CODEX_MIN_VERSION = "0.166.0"`; `appBinDir() = dataDir()/agent/bin`.
+- `CODEX_MIN_VERSION = "0.166.0"`; `CLAUDE_MIN_VERSION = "2.1.0"` (the Claude Code line the Agent SDK in `app/package.json` is built against; raise it with the SDK); `appBinDir() = dataDir()/agent/bin`.
 - `cliVersion(path): Promise<string | null>`: runs `<path> --version` (10 s), returns the first `\d+\.\d+\.\d+` in the output.
 - `compareVersions(a, b): -1 | 0 | 1` (numeric, by part).
 - `codexAssetName(platform, arch): string | null`: win32 x64 → `codex-x86_64-pc-windows-msvc.exe`, win32 arm64 → `codex-aarch64-pc-windows-msvc.exe`, darwin x64 → `codex-x86_64-apple-darwin.tar.gz`, darwin arm64 → `codex-aarch64-apple-darwin.tar.gz`; anything else → `null` (then `canInstall: false`).
 - `installCodex(deps = {fetch, platform, arch}): Promise<string>`: `GET https://api.github.com/repos/openai/codex/releases/latest` (header `Accept: application/vnd.github+json`) → the asset named `codexAssetName(…)` (missing → `HttpError(502, "install_failed", "No Codex download for this computer")`); downloads its `browser_download_url` to `appBinDir()/.download-<random>`; `.exe` → renamed to `appBinDir()/codex.exe`; `.tar.gz` → extracted with `tar -xzf <file> -C <tmpdir>` (macOS always has `tar`), the single file inside renamed to `appBinDir()/codex`, `chmod 0o755`. Replaces an older copy atomically (rename over it). Returns the path, then `cliVersion` must succeed (else `install_failed`). Errors → `HttpError(502, "install_failed", <message>)`.
 - `installAntigravity(deps = {platform, spawn}): Promise<void>`: runs Google's official installer: Windows `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm https://antigravity.google/cli/install.ps1 | iex"`, macOS `/bin/bash -c "curl -fsSL https://antigravity.google/cli/install.sh | bash"`; no window (`windowsHide`), timeout 5 min; a non-zero exit → `install_failed` with the last 20 output lines. When `agy` is already installed, runs `agy update` instead. Other platforms → `canInstall: false`.
+- `installClaudeCode(deps = {platform, spawn}): Promise<void>`: Anthropic's official native installer: Windows `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"`, macOS `/bin/bash -c "curl -fsSL https://claude.ai/install.sh | bash"`; when `claude` is already installed (too old), `claude update` instead. Same timeout, output and error rules as `installAntigravity`; other platforms → `canInstall: false`.
 - Electron's `PATH` is not refreshed by an install, which is why `findCli` also checks the installers' default locations.
 
 ### app/src/agent/secrets.ts
@@ -286,7 +289,7 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 
 - `agentRoutes(bridge, providers): FastifyPluginAsync`, registered at `/api/agent`. Errors go through App shell's error handler as `{code, message}` (`409 turn_running`, `404 unknown_chat`, `412 provider_not_ready`).
   - `GET /providers` → `ProviderInfo[]` (Codex, Claude, Antigravity in that order).
-  - `POST /providers/:id/install` → `202` (#173): starts `installCodex` / `installAntigravity` (also used for updates); progress is read from `GET /providers`. `400 not_installable` for Claude or when `canInstall` is false.
+  - `POST /providers/:id/install` → `202` (#173): starts `installCodex` / `installAntigravity` (also used for updates); progress is read from `GET /providers`. `400 not_installable` when the provider cannot install or `canInstall` is false.
   - `POST /providers/codex/login` → `{verificationUrl, userCode}` (device code, #173); body `{apiKey}` for API-key sign-in → `{}`. `POST /providers/antigravity/login` → `{}` (the app runs `agy login`, which opens the browser). `POST /providers/:id/login/cancel` → `204`.
   - `POST /providers/claude/api-key` `{apiKey}` → validates and stores (`400 invalid_api_key`); `DELETE /providers/claude/api-key`.
   - `GET /chats?robotId=` → `Chat[]`; `POST /chats` `{robotId, provider}` → `Chat`; `GET /chats/:id` → `{chat, events}`; `PATCH /chats/:id` `{title?, policy?}`; `DELETE /chats/:id`.
@@ -337,7 +340,7 @@ Modeled on WALI's account panel: one click per step, the page checks progress by
 - **Provider cards** (grid, 3 columns ≥ md, 1 on phones), one per provider: `<ProviderLogo size=32>`, name, one line on what you sign in with ("ChatGPT account or OpenAI API key" / "Anthropic API key" / "Google account"), and a status chip: "Ready · <account>" (green), "Update needed" (amber), "Not set up" (muted). Selecting a card (keyboard accessible, `aria-pressed`) shows its steps below; the initial selection is `initial`, else the first not-ready provider.
 - **Steps** of the selected provider: a vertical stepper (`StepBadge` numbers, a check when done, the current step highlighted, later steps dimmed):
   - Codex: ① **Install** — done when `installed && !needsUpdate` (shows "Codex <version> found"); else one button **Install Codex** / **Update Codex** (`agentClient.install("codex")`), while `installing` a spinner "Downloading Codex…", `installError` in red with **Try again**; `canInstall` false → "Install Codex from https://developers.openai.com/codex" link instead. ② **Sign in** — **Sign in with ChatGPT** → `agentClient.login("codex")` → `{verificationUrl, userCode}`: opens `verificationUrl` in a new tab (`window.open` on the click, so popups are allowed) and shows "Enter this code on the OpenAI page:" with the code in large monospace and a **Copy** button, a "Open the sign-in page again" link and **Cancel** (`cancelLogin`); done when `signedIn`. A small link "Use an API key instead" opens the API-key field (password input, **Save**). ③ **Ready** — "Signed in as <account>", **Start chatting** → `onReady("codex")`, and **Sign out** is not offered (Codex manages its own login).
-  - Claude: ① no install step (shown as done: "Built into XRPVibe"). ② **Add your API key** — explains it is billed by Anthropic to the user, a link **Get a key** (https://console.anthropic.com/settings/keys, new tab), password field, **Save** (validation error inline). ③ **Ready** — key shown as `sk-ant-…1234`, **Remove key**, **Start chatting**.
+  - Claude: ① **Install** — like Codex, but **Install Claude Code** / **Update Claude Code** (`install("claude")`, "Installing Claude Code…"); done when `installed && !needsUpdate` ("Claude Code <version> found"); `canInstall` false → link to https://docs.anthropic.com/en/docs/claude-code/setup. ② **Add your API key** — explains it is billed by Anthropic to the user, a link **Get a key** (https://console.anthropic.com/settings/keys, new tab), password field, **Save** (validation error inline). ③ **Ready** — key shown as `sk-ant-…1234`, **Remove key**, **Start chatting**.
   - Antigravity: ① **Install** — **Install Antigravity** (`install("antigravity")`, "Installing Antigravity… (about a minute)"); done when `installed`. ② **Sign in** — **Sign in with Google** → `login("antigravity")`: "Finish signing in in the browser window that opened." with **Cancel**; done when `signedIn`. ③ **Ready** — **Start chatting**.
 - When the selected provider becomes ready while the page shows its steps, step ③ appears; nothing navigates by itself.
 
@@ -385,7 +388,7 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 
 ### tests/app/agent/claude-provider.test.ts (`query` mocked with a scripted message stream)
 
-- Options contain the API key and an app-private `CLAUDE_CONFIG_DIR`, the MCP server URL with the chat id, `allowedTools: ["mcp__xrpcode"]`, and `resume` with the stored session id on the second turn; no key → `ProviderNotReady`; SDK messages map to the documented events; `canUseTool` waits for the user's decision; `interrupt` aborts the controller.
+- Options contain `pathToClaudeCodeExecutable` (the found CLI), the API key and an app-private `CLAUDE_CONFIG_DIR`, the MCP server URL with the chat id, `allowedTools: ["mcp__xrpcode"]`, and `resume` with the stored session id on the second turn; no key → `ProviderNotReady`; SDK messages map to the documented events; `canUseTool` waits for the user's decision; `interrupt` aborts the controller.
 
 ### tests/app/agent/secrets.test.ts and chats.test.ts
 
@@ -401,7 +404,7 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 
 - `codexAssetName` for the four supported platform/arch pairs and `null` for others; `compareVersions`.
 - `installCodex` on win32: picks the right asset from a fake release JSON, writes `appBinDir()/codex.exe`, replaces an existing file; a release without the asset → `502 install_failed`; two concurrent calls share one download. On darwin: extracts with `tar` (spawn mocked to drop a file) and sets mode `0o755`.
-- `installAntigravity`: the exact PowerShell / bash command lines; `agy update` when already installed; non-zero exit → `install_failed` with the output tail.
+- `installAntigravity` and `installClaudeCode`: the exact PowerShell / bash command lines; `agy update` when already installed; non-zero exit → `install_failed` with the output tail.
 
 ### tests/app/agent/antigravity-provider.test.ts (#171; fake ACP agent: a Node script speaking JSON-RPC over stdio)
 

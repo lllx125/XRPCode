@@ -101,14 +101,9 @@ describe("SyncDialog", () => {
   });
 });
 
-describe("LinkFolderDialog clone (#157)", () => {
-  it("Clone fills Folder with the cloned path", async () => {
-    client.gitClone = vi.fn().mockResolvedValue("/home/me/repo");
+describe("LinkFolderDialog (#172)", () => {
+  it("has no Clone from GitHub", () => {
     render(<LinkFolderDialog robotId="r1" slug="xrp" info={null} onLinked={vi.fn()} onClose={() => undefined} />);
-    fireEvent.change(screen.getByPlaceholderText("https://github.com/owner/repo"), { target: { value: "https://github.com/o/repo" } });
-    fireEvent.change(screen.getByLabelText("Parent folder"), { target: { value: "/home/me" } });
-    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
-    await waitFor(() => expect(screen.getByDisplayValue("/home/me/repo")).toBeInTheDocument());
-    expect(client.gitClone).toHaveBeenCalledWith("https://github.com/o/repo", "/home/me");
+    expect(screen.queryByText("Clone from GitHub…")).toBeNull();
   });
 });

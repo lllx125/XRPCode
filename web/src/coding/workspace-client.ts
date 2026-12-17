@@ -81,20 +81,19 @@ export class WorkspaceClient {
     return appRequest(`${base(robotId)}/git`);
   }
 
-  /** `git pull --ff-only` in the linked folder; resolves to the new status. */
-  gitPull(robotId: string): Promise<GitStatus> {
-    return appRequest(`${base(robotId)}/git/pull`, { method: "POST" });
-  }
-
   /** Commits the sync directory and pushes; resolves to the new status. */
   gitPush(robotId: string, message: string): Promise<GitStatus> {
     return appRequest(`${base(robotId)}/git/push`, { method: "POST", json: { message } });
   }
 
-  /** Clones a repository into `parent`; resolves to the new folder's path. */
-  async gitClone(url: string, parent: string): Promise<string> {
-    const r = await appRequest<{ path: string }>("/api/workspace/git/clone", { method: "POST", json: { url, parent } });
-    return r.path;
+  /** Sets the global Git name and email used for commits (#172). */
+  async gitIdentity(identity: { name: string; email: string }): Promise<void> {
+    await appRequest("/api/workspace/git/identity", { method: "POST", json: identity });
+  }
+
+  /** Signs in to GitHub through Git Credential Manager (opens the browser; #172). */
+  async gitLogin(): Promise<void> {
+    await appRequest("/api/workspace/git/login", { method: "POST" });
   }
 
   /** Live events (files changed on disk by an agent, new statuses). Returns the unsubscribe function. */

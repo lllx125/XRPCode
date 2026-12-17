@@ -7,10 +7,12 @@ import { agentRoutes } from "./api.js";
 import { ChatStore } from "./chats.js";
 import { ConsoleLog } from "./console-log.js";
 import { DocsClient } from "./docs-client.js";
-import { Integrations } from "./integrations.js";
 import { createMcpHandler } from "./mcp-server.js";
 import { ClaudeProvider } from "./providers/claude.js";
 import { CodexProvider } from "./providers/codex.js";
+import { AntigravityProvider } from "./providers/antigravity.js";
+import { canInstallAntigravity, cliVersion, installAntigravity } from "./installers.js";
+import { MCP_URL } from "./mcp-server.js";
 import type { ManagerPort, WorkspacesPort } from "./robots.js";
 import { XrpTools } from "./tools.js";
 import { WEBSITE_ORIGIN } from "../constants.js";
@@ -26,14 +28,7 @@ export interface AgentDeps {
   manager: unknown;
   workspaces: unknown;
   settings: { codexPath: string | null };
-  /** Opens a URL in the user's browser; defaults to Electron's `shell.openExternal`. */
-  openExternal?: (url: string) => Promise<void>;
   version?: string;
-}
-
-async function electronOpen(url: string): Promise<void> {
-  const { shell } = await import("electron");
-  await shell.openExternal(url);
 }
 
 export function createAgent(deps: AgentDeps): AgentModule {
@@ -45,15 +40,47 @@ export function createAgent(deps: AgentDeps): AgentModule {
   const approvals = new ApprovalBroker(store);
   const tools = new XrpTools(manager, workspaces, new ConsoleLog(manager), new DocsClient(WEBSITE_ORIGIN), approvals);
   const providers = {
-    codex: CodexProvider.create(deps.settings, deps.openExternal ?? electronOpen, version),
+    codex: CodexProvider.create(deps.settings, version),
     claude: new ClaudeProvider(),
+    antigravity: createAntigravity(version),
   };
   const bridge = new AgentBridge(store, providers, approvals, workspaces, manager);
-  const integrations = new Integrations({ codexPath: () => deps.settings.codexPath });
 
   return {
-    routes: agentRoutes({ bridge, store, providers, integrations }),
+    routes: agentRoutes({ bridge, store, providers }),
     mcpHandler: createMcpHandler(tools, approvals, version),
     close: () => bridge.close(),
   };
+}
+
+/**
+ * Antigravity (#171) plus its one-click installer (#173). The provider itself only reads
+ * the job state; `install()` runs Google's installer (or `agy update`) and records the
+ * outcome so `GET /providers` can show "Installing…" or the error.
+ */
+function createAntigravity(version: string): AntigravityProvider {
+  const job = { installing: false, installError: null as string | null };
+  const provider = new AntigravityProvider({
+    deps: {
+      mcpUrl: MCP_URL,
+      cliVersion,
+      version,
+      canInstall: canInstallAntigravity(),
+      installJob: () => ({ ...job }),
+    },
+  });
+  // `install` is optional on AgentProvider; api.ts calls it for POST /providers/antigravity/install.
+  // It must never reject: failures are reported through `installError`.
+  (provider as AntigravityProvider & { install(): Promise<void> }).install = async () => {
+    job.installing = true;
+    job.installError = null;
+    try {
+      await installAntigravity();
+    } catch (err) {
+      job.installError = err instanceof Error ? err.message : String(err);
+    } finally {
+      job.installing = false;
+    }
+  };
+  return provider;
 }

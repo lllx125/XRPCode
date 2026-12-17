@@ -48,29 +48,6 @@ export function LinkFolderDialog({ robotId, slug, info, onLinked, onClose }: Lin
     }
   };
 
-  // Clone from GitHub (#157): the app runs `git clone` and the result fills Folder.
-  const [cloneUrl, setCloneUrl] = useState("");
-  const [cloneParent, setCloneParent] = useState("");
-  const chooseParent = async () => {
-    try {
-      const picked = await workspaceClient.pickFolder();
-      if (picked) setCloneParent(picked);
-    } catch (e) {
-      setError(describe(e));
-    }
-  };
-  const clone = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      setPath(await workspaceClient.gitClone(cloneUrl.trim(), cloneParent.trim()));
-    } catch (e) {
-      setError(describe(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const link = async () => {
     setBusy(true);
     setError(null);
@@ -96,23 +73,6 @@ export function LinkFolderDialog({ robotId, slug, info, onLinked, onClose }: Lin
           <Button onClick={() => void choose()}>{t("xrpcode.coding.linkChoose", "Choose…")}</Button>
         </div>
       </Field>
-      <details className="mb-3 text-sm">
-        <summary className="cursor-pointer">{t("xrpcode.repo.cloneTitle", "Clone from GitHub…")}</summary>
-        <div className="mt-2">
-          <Field label={t("xrpcode.repo.cloneUrl", "Repository URL")}>
-            <input className={inputClass} value={cloneUrl} onChange={(e) => setCloneUrl(e.target.value)} placeholder="https://github.com/owner/repo" />
-          </Field>
-          <Field label={t("xrpcode.repo.cloneParent", "Parent folder")}>
-            <div className="flex gap-2">
-              <input className={inputClass} value={cloneParent} onChange={(e) => setCloneParent(e.target.value)} />
-              <Button onClick={() => void chooseParent()}>{t("xrpcode.repo.chooseParent", "Choose parent…")}</Button>
-            </div>
-          </Field>
-          <Button disabled={busy || !cloneUrl.trim() || !cloneParent.trim()} onClick={() => void clone()}>
-            {t("xrpcode.repo.clone", "Clone")}
-          </Button>
-        </div>
-      </details>
       <Field label={t("xrpcode.coding.linkSyncRoot", "Sync root")}>
         <input className={inputClass} value={syncRoot} onChange={(e) => setSyncRoot(e.target.value)} />
         <span className="mt-1 block text-xs text-muted">{t("xrpcode.coding.linkSyncRootHint", "Only this subfolder is copied to the robot")}</span>

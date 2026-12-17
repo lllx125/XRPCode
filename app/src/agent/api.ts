@@ -1,39 +1,59 @@
 // HTTP routes of the Agent module, registered by the App shell at `/api/agent`.
 import type { FastifyPluginAsync } from "fastify";
 import type { WebSocket } from "@fastify/websocket";
-import type { ApprovalDecision, ProviderInfo } from "@xrpcode/core";
+import type { AgentProviderId, ApprovalDecision, ProviderInfo } from "@xrpcode/core";
 import { HttpError } from "../errors.js";
 import { setApiKey, deleteApiKey, validateApiKey } from "./secrets.js";
 import type { AgentBridge } from "./bridge.js";
 import type { ChatStore } from "./chats.js";
-import type { Cli, Integrations } from "./integrations.js";
-import type { CodexProvider } from "./providers/codex.js";
-import type { ClaudeProvider } from "./providers/claude.js";
+import type { AgentProvider } from "./providers/base.js";
 
 const DECISIONS: ApprovalDecision[] = ["accept", "accept_for_chat", "decline"];
 
 export interface AgentApiDeps {
   bridge: AgentBridge;
   store: ChatStore;
-  providers: { codex: CodexProvider; claude: ClaudeProvider };
-  integrations: Integrations;
+  /** Every provider by id; Antigravity is present once it is wired in. */
+  providers: Partial<Record<AgentProviderId, AgentProvider>>;
   /** Replaceable for tests. */
   validateKey?: (key: string) => Promise<boolean>;
 }
 
 export function agentRoutes(deps: AgentApiDeps): FastifyPluginAsync {
-  const { bridge, store, providers, integrations } = deps;
+  const { bridge, store, providers } = deps;
+  /** Display order of `GET /providers`. */
+  const ORDER: AgentProviderId[] = ["codex", "claude", "antigravity"];
+  const listed = (): AgentProvider[] => ORDER.flatMap((id) => (providers[id] ? [providers[id]] : []));
+  const provider = (id: string): AgentProvider => {
+    const p = providers[id as AgentProviderId];
+    if (!p) throw new HttpError(404, "unknown_provider", "Unknown provider");
+    return p;
+  };
   const validateKey = deps.validateKey ?? ((k: string) => validateApiKey(k));
 
   return async (fastify) => {
-    fastify.get("/providers", async (): Promise<ProviderInfo[]> => {
-      return Promise.all(
-        [providers.codex, providers.claude].map(async (p) => ({ id: p.id, label: p.label, ...(await p.status()) })),
-      );
+    fastify.get("/providers", async (): Promise<ProviderInfo[]> => Promise.all(listed().map((p) => p.status())));
+
+    // One-click install / update (#173). Starts the job and answers at once;
+    // the page follows `installing` / `installError` in `GET /providers`.
+    fastify.post<{ Params: { id: string } }>("/providers/:id/install", async (req, reply) => {
+      const p = provider(req.params.id);
+      if (!p.install || !(await p.status()).canInstall) throw new HttpError(400, "not_installable", `${p.label} cannot be installed from here`);
+      void p.install().catch(() => undefined); // failures are reported through `installError`
+      reply.status(202).send();
     });
 
-    fastify.post<{ Body: { apiKey?: string } | null }>("/providers/codex/login", async (req) => {
-      return providers.codex.login({ apiKey: req.body?.apiKey });
+    // Sign-in. Codex: `{verificationUrl, userCode}` (device code) or, with
+    // `{apiKey}`, `{}`; Antigravity: `{}` (the app runs `agy login`).
+    fastify.post<{ Params: { id: string }; Body: { apiKey?: string } | null }>("/providers/:id/login", async (req) => {
+      const p = provider(req.params.id);
+      if (!p.login) throw new HttpError(400, "not_supported", `${p.label} has no sign-in button; use its API key`);
+      return p.login({ apiKey: req.body?.apiKey });
+    });
+
+    fastify.post<{ Params: { id: string } }>("/providers/:id/login/cancel", async (req, reply) => {
+      await provider(req.params.id).cancelLogin?.();
+      reply.status(204).send();
     });
 
     fastify.post<{ Body: { apiKey?: string } }>("/providers/claude/api-key", async (req, reply) => {
@@ -51,9 +71,9 @@ export function agentRoutes(deps: AgentApiDeps): FastifyPluginAsync {
 
     fastify.get<{ Querystring: { robotId?: string } }>("/chats", async (req) => store.list(req.query.robotId ?? ""));
 
-    fastify.post<{ Body: { robotId: string; provider: "codex" | "claude" } }>("/chats", async (req) => {
+    fastify.post<{ Body: { robotId: string; provider: AgentProviderId } }>("/chats", async (req) => {
       const { robotId, provider } = req.body ?? ({} as never);
-      if (!robotId || !(provider === "codex" || provider === "claude")) throw new HttpError(400, "bad_request", "robotId and provider are required");
+      if (!robotId || !provider || !providers[provider]) throw new HttpError(400, "bad_request", "robotId and provider are required");
       return store.create(robotId, provider);
     });
 
@@ -103,21 +123,6 @@ export function agentRoutes(deps: AgentApiDeps): FastifyPluginAsync {
         return;
       }
       bridge.subscribe(req.params.id, socket);
-    });
-
-    fastify.get("/integrations", () => integrations.info());
-
-    const cliParam = (v: string): Cli => {
-      if (v !== "codex" && v !== "claude") throw new HttpError(404, "unknown_cli", "Unknown CLI");
-      return v;
-    };
-    fastify.post<{ Params: { cli: string } }>("/integrations/:cli/register", async (req, reply) => {
-      await integrations.register(cliParam(req.params.cli));
-      reply.status(204).send();
-    });
-    fastify.post<{ Params: { cli: string } }>("/integrations/:cli/unregister", async (req, reply) => {
-      await integrations.unregister(cliParam(req.params.cli));
-      reply.status(204).send();
     });
   };
 }

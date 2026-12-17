@@ -3,9 +3,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { PORT } from "../constants.js";
 import type { ApprovalBroker } from "./approvals.js";
 import { ToolError } from "./robots.js";
 import type { XrpTools } from "./tools.js";
+
+/** URL of this server, which CLIs that need a global registration are pointed at. */
+export const MCP_URL = `http://127.0.0.1:${PORT}/mcp`;
 
 const INSTRUCTIONS =
   "Tools for the user's XRP robot. Edit the robot's program files in the workspace folder (~/XRPCode/<robot slug>/), " +

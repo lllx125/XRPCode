@@ -8,7 +8,7 @@ import type { WebSocket } from "@fastify/websocket";
 import type { WorkspaceEvent } from "@xrpcode/core";
 import { HttpError } from "../errors.js";
 import type { WorkspaceManager } from "./manager.js";
-import { gitClone, gitCommitPush, gitPull, gitStatus } from "./git.js";
+import { gitCommitPush, gitLogin, gitSetIdentity, gitStatus } from "./git.js";
 
 export interface WorkspaceRoutesOptions {
   /** Opens a folder in the OS file manager; default is Electron's `shell.openPath` (injected for tests). */
@@ -41,23 +41,18 @@ export function workspaceRoutes(manager: WorkspaceManager, opts: WorkspaceRoutes
       return { path: await opts.pickFolder() };
     });
 
-    // Git (#157): clone, then status / pull / commit+push of the robot's linked folder.
-    fastify.post<{ Body: { url?: string; parent?: string } }>("/git/clone", async (req) => {
-      const { url, parent } = req.body ?? {};
-      if (typeof url !== "string" || !/^(https:\/\/\S+|git@[\w.-]+:\S+)$/.test(url.trim())) {
-        throw new HttpError(400, "invalid_url", "Not a repository URL");
-      }
-      if (typeof parent !== "string" || parent === "") throw new HttpError(400, "bad_request", "parent is required");
-      return { path: await gitClone(url.trim(), parent) };
+    // Git (#157, #172): identity / sign-in helpers, then status and commit+push of the robot's linked folder.
+    fastify.post<{ Body: { name?: string; email?: string } }>("/git/identity", async (req, reply) => {
+      await gitSetIdentity(req.body?.name as string, req.body?.email as string);
+      return reply.status(204).send();
+    });
+
+    fastify.post("/git/login", async (_req, reply) => {
+      await gitLogin();
+      return reply.status(204).send();
     });
 
     fastify.get<P>("/:robotId/git", async (req) => gitStatus(await manager.path(req.params.robotId)));
-
-    fastify.post<P>("/:robotId/git/pull", async (req) => {
-      const dir = await manager.path(req.params.robotId);
-      await gitPull(dir);
-      return gitStatus(dir);
-    });
 
     fastify.post<P & { Body: { message?: string } }>("/:robotId/git/push", async (req) => {
       const message = req.body?.message;

@@ -1,18 +1,25 @@
 // The interface every chat-panel provider (Codex, Claude) implements.
-import type { AgentEvent, AgentProviderId, ApprovalDecision, Chat } from "@xrpcode/core";
+import type { AgentEvent, ApprovalDecision, Chat, LoginStart, ProviderId, ProviderInfo } from "@xrpcode/core";
 import { HttpError } from "../../errors.js";
 
-export interface ProviderStatus {
-  installed: boolean;
-  signedIn: boolean;
-  account: string | null;
-  message: string | null;
-}
-
 export interface AgentProvider {
-  readonly id: AgentProviderId;
+  readonly id: ProviderId;
   readonly label: string;
-  status(): Promise<ProviderStatus>;
+  /** Everything the setup page shows (`GET /providers`); must not throw. */
+  status(): Promise<ProviderInfo>;
+  /**
+   * Optional one-click install / update of the CLI (#173). Starts the job and
+   * resolves when it ended; failures are kept for `status().installError`
+   * (the promise never rejects). Providers without it cannot be installed.
+   */
+  install?(): Promise<void>;
+  /**
+   * Optional sign-in started from the page (#173). Codex returns a device code
+   * (`{verificationUrl, userCode}`) or accepts `{apiKey}`; others return `{}`.
+   */
+  login?(opts?: { apiKey?: string }): Promise<LoginStart>;
+  /** Optional: abandons a sign-in started with `login`. */
+  cancelLogin?(): void | Promise<void>;
   /**
    * Prepares the provider thread / session of `chat` and returns its id. A chat
    * that already has a `providerSession` is resumed; when that is impossible a

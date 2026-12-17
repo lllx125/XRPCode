@@ -62,6 +62,18 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     case "account/read":
       send({ id: m.id, result: { account: { type: "chatgpt", email: "a@b.c", planType: "plus" }, requiresOpenaiAuth: true } });
       break;
+    case "account/login/start":
+      if (m.params.type === "chatgptDeviceCode") {
+        send({ id: m.id, result: { type: "chatgptDeviceCode", loginId: "login-1", verificationUrl: "https://example.test/device", userCode: "ABCD-1234" } });
+        // With FAKE_LOGIN_COMPLETE=1 the user finishes the sign-in shortly after.
+        if (process.env.FAKE_LOGIN_COMPLETE === "1") setTimeout(() => note("account/login/completed", { loginId: "login-1", success: true, error: null }), 30);
+      } else {
+        send({ id: m.id, result: { type: "apiKey" } });
+      }
+      break;
+    case "account/login/cancel":
+      send({ id: m.id, result: { status: "canceled" } });
+      break;
     case "thread/start":
     case "thread/resume":
       if (m.method === "thread/resume" && m.params.threadId === "gone") send({ id: m.id, error: { code: -32600, message: "no rollout" } });

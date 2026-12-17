@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import { CodexProvider, CodexRpc } from "../../../app/src/agent/providers/codex"
 const SCRIPT = join(__dirname, "fake-codex-server.mjs");
 let dir: string;
 let provider: CodexProvider;
+let codexVersion = "0.170.0";
 const chat = { id: "c1", provider: "codex", providerSession: null } as Chat;
 
 /** Messages the fake server received, in order. */
@@ -19,9 +20,11 @@ beforeEach(() => {
   process.env.FAKE_LOG = join(dir, "log.jsonl");
   const findPath = async () => process.execPath;
   const rpc = new CodexRpc({ findPath, args: [SCRIPT] });
-  provider = new CodexProvider({ rpc, findCodex: findPath, openExternal: async () => undefined });
+  codexVersion = "0.170.0";
+  provider = new CodexProvider({ rpc, findCodex: async () => ({ path: process.execPath, version: codexVersion }), canInstall: true });
 });
 afterEach(async () => {
+  delete process.env.FAKE_LOGIN_COMPLETE;
   await provider.close();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -118,6 +121,63 @@ describe("CodexProvider", () => {
   });
 
   it("reports sign-in status from account/read", async () => {
-    expect(await provider.status()).toMatchObject({ installed: true, signedIn: true, account: "a@b.c" });
+    expect(await provider.status()).toMatchObject({
+      id: "codex", installed: true, version: "0.170.0", needsUpdate: false, canInstall: true,
+      installing: false, installError: null, loginPending: false, signedIn: true, account: "a@b.c",
+    });
+  });
+
+  it("reports needsUpdate for a Codex older than the minimum, without starting it", async () => {
+    codexVersion = "0.100.0";
+    const s = await provider.status();
+    expect(s).toMatchObject({ installed: true, needsUpdate: true, signedIn: false, version: "0.100.0" });
+    expect(s.message).toContain("too old");
+    expect(existsSync(join(dir, "log.jsonl"))).toBe(false); // the app-server was never spawned
+  });
+
+  it("login starts a device-code sign-in and returns the code without opening a browser", async () => {
+    expect(await provider.login()).toEqual({ verificationUrl: "https://example.test/device", userCode: "ABCD-1234" });
+    expect(received().find((m) => m.method === "account/login/start")?.params).toEqual({ type: "chatgptDeviceCode" });
+    expect((await provider.status()).loginPending).toBe(true);
+    // The fake server answers a login/cancel and then reports completion.
+    await provider.cancelLogin();
+    expect(received().find((m) => m.method === "account/login/cancel")?.params).toEqual({ loginId: "login-1" });
+    expect((await provider.status()).loginPending).toBe(false);
+  });
+
+  it("account/login/completed clears loginPending and emits a status event", async () => {
+    process.env.FAKE_LOGIN_COMPLETE = "1";
+    const events: AgentEvent[] = [];
+    provider.onStatus((e) => events.push(e));
+    await provider.login();
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: "status", provider: "codex", ready: true })));
+    expect((await provider.status()).loginPending).toBe(false);
+  });
+
+  it("an API-key sign-in sends type apiKey", async () => {
+    expect(await provider.login({ apiKey: "sk-x" })).toEqual({});
+    expect(received().find((m) => m.method === "account/login/start")?.params).toEqual({ type: "apiKey", apiKey: "sk-x" });
+  });
+
+  it("install runs the installer once, restarts the app-server and keeps a failure", async () => {
+    let fail = true;
+    const install = vi.fn(async () => {
+      if (fail) throw new Error("no network");
+      return "/bin/codex";
+    });
+    const rpc = new CodexRpc({ findPath: async () => process.execPath, args: [SCRIPT] });
+    const p = new CodexProvider({ rpc, findCodex: async () => null, install, canInstall: true });
+    const restart = vi.spyOn(rpc, "restart");
+    expect(await p.status()).toMatchObject({ installed: false, canInstall: true });
+    const job = p.install();
+    expect(p.install()).toBe(job); // a second click shares the job
+    await job;
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(restart).toHaveBeenCalled();
+    expect((await p.status()).installError).toBe("no network");
+    fail = false;
+    await p.install();
+    expect((await p.status()).installError).toBeNull();
+    await p.close();
   });
 });
