@@ -1,20 +1,22 @@
 # Agent
 
-Lets users work on their XRP with their own coding agent (**Codex** or **Claude Code**), running locally inside the xrpVibe app with the user's own account. The agent can:
+Lets users work on their XRP with their own coding agent (**Codex**, **Claude Code** or **Google Antigravity**), running locally inside the xrpVibe app with the user's own account. The agent can:
 
 - edit the robot's program files (the Coding Panel's local workspace mirror, then upload),
 - run and stop programs on the robot, read their output (this is how it "runs the robot"),
 - read robot status and wiring notes,
 - read and explain the XRPCode documentation and website features.
 
-Official parity: this module replaces XRPWeb's "AI Buddy" (a Gemini chat in the IDE, `components/chat`, `utils/gemini-client.ts`). It covers AI Buddy's features (chat about the user's code, XRPLib and the curriculum, with the open file as context) and adds tools that act on the robot. Gemini is not offered.
+Official parity: this module replaces XRPWeb's "AI Buddy" (a Gemini chat in the IDE, `components/chat`, `utils/gemini-client.ts`). It covers AI Buddy's features (chat about the user's code, XRPLib and the curriculum, with the open file as context) and adds tools that act on the robot. Gemini models are available through Antigravity (#171).
 
 Decisions (2026-11-20, issue #16):
 
-- The app runs an **MCP server** (`http://127.0.0.1:27823/mcp`) with the XRP tools and docs tools. Users can attach their own terminal/IDE Codex or Claude Code to it.
+- The app runs an **MCP server** (`http://127.0.0.1:27823/mcp`) with the XRP tools and docs tools. Every in-app chat hands this server to its agent itself (per thread/session), so users never register MCP by hand (#173: the former "Use your own Codex / Claude Code in a terminal" setup and `integrations.ts` are removed).
 - The website's `/(slug)/agent` subpage is a **chat panel** that drives an agent through the app:
   - **Codex** through `codex app-server` (JSON-RPC over stdio), signed in with the user's ChatGPT account or API key, using Codex's own login flow.
-  - **Claude** through the Claude Agent SDK (TypeScript) with the user's **Anthropic API key**. The chat panel never uses a Claude.ai subscription login (Anthropic does not allow third-party apps to offer it). Users who want their subscription use their own Claude Code CLI with the MCP server.
+  - **Claude** through the Claude Agent SDK (TypeScript) with the user's **Anthropic API key**. The chat panel never uses a Claude.ai subscription login (Anthropic does not allow third-party apps to offer it).
+  - **Antigravity** (#171) through `agy acp` (Agent Client Protocol, JSON-RPC over stdio), signed in with the user's Google account (`agy login`).
+- **Setup is one click per step, no terminal** (#173, modeled on WALI): the app detects each CLI; a missing or too-old Codex / Antigravity is installed or updated by the app on one click (Codex: OpenAI's official release binary into the app's data folder; Antigravity: Google's official installer script). CLIs are never bundled with xrpVibe (users who never use one don't download it; users who have one keep theirs).
 - The agent needs the app (browser-only mode shows "needs the app").
 - Minimal robot rule (`specs/xrp-local.md`): tools answer from cached data where possible (status, console buffer); only file, run and exec tools talk to the robot.
 
@@ -37,11 +39,12 @@ Local app (`app/src/agent/`, TypeScript):
 - `app/src/agent/providers/base.ts` (`AgentProvider` interface, `ProviderNotReady`)
 - `app/src/agent/providers/codex.ts` (`CodexProvider`, `CodexRpc`)
 - `app/src/agent/providers/claude.ts` (`ClaudeProvider`)
-- `app/src/agent/spawn-cli.ts` (`findCli`, `spawnCli`: run a user-installed CLI on Windows and macOS)
+- `app/src/agent/providers/antigravity.ts` (`AntigravityProvider`, `AcpClient`; #171)
+- `app/src/agent/installers.ts` (`installCodex`, `installAntigravity`, `cliVersion`; #173)
+- `app/src/agent/spawn-cli.ts` (`findCli`, `spawnCli`: run an installed CLI on Windows and macOS)
 - `app/src/agent/secrets.ts` (API key with Electron `safeStorage`)
 - `app/src/agent/chats.ts` (`ChatStore`)
 - `app/src/agent/bridge.ts` (`AgentBridge`: chats ↔ providers ↔ browser)
-- `app/src/agent/integrations.ts` (register the MCP server in the user's Codex / Claude Code CLI)
 - `app/src/agent/api.ts` (`agentRoutes`)
 
 Website (`web/src/agent/`):
@@ -51,8 +54,8 @@ Website (`web/src/agent/`):
 - `web/src/agent/AgentSidebar.tsx` (agent panel next to any subpage, issue #75)
 - `web/src/agent/last-chat.ts` (the last opened chat per robot)
 - `web/src/agent/ChatView.tsx` (messages, tool cards, approvals, input)
-- `web/src/agent/ProviderSetup.tsx` (sign-in / API key)
-- `web/src/agent/TerminalSetup.tsx` ("Use your own Codex / Claude Code")
+- `web/src/agent/ProviderSetup.tsx` (provider cards and the step-by-step setup; #173)
+- `web/src/agent/logos.tsx` (provider logo marks; #173)
 
 Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.test.tsx`.
 
@@ -70,6 +73,8 @@ Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.te
 ## Implementations
 
 ### app/src/agent/index.ts
+
+- #171/#173: `createAgent` builds the three providers (`codex`, `claude`, `antigravity`) and no `Integrations`; `agentRoutes({bridge, store, providers})`.
 
 - `createAgent({manager, workspaces, settings}) -> {routes: FastifyPluginAsync; mcpHandler(req, res, parsedBody): Promise<void>; close(): Promise<void>}`: builds `ConsoleLog(manager)`, `DocsClient()`, `ApprovalBroker()`, `XrpTools(...)`, `createMcpHandler(tools, approvals)`, the providers (`codex`, `claude`), `ChatStore()`, `AgentBridge(...)`, `Integrations()`, and `agentRoutes(...)`. `close()` = `bridge.close()`.
 
@@ -139,6 +144,8 @@ Robot actions physically move a robot, so chat-panel agents ask the user before 
 
 ### app/src/agent/mcp-server.ts
 
+- `MCP_URL = "http://127.0.0.1:" + PORT + "/mcp"` is exported here (moved from the removed `integrations.ts`, #173).
+
 - `createMcpHandler(tools: XrpTools, approvals) -> (req, res, parsedBody) => Promise<void>`: **stateless** Streamable HTTP. For each request:
   - `chatId` = the `chat` query parameter of `req.url` (or `null`).
   - `server = new McpServer({name: "xrpcode", version}, {instructions: <short text: what the tools do, that the robot's files live in the sync directory of the linked project folder (see `workspace_status`: only files under `syncRoot` are synced; dot files, `README.md`, `AGENTS.md`, `CLAUDE.md` and `.xrpignore` patterns never are) and must be uploaded with upload_files before run_program, and that the robot is slow so avoid polling>})`; every tool of `TOOLS` registered with `server.registerTool(name, {description, inputSchema, annotations: {readOnlyHint: kind === "read", destructiveHint: false, openWorldHint: name.startsWith("docs_")}}, args => handler(args, {chatId}))`; a `ToolError` becomes `{isError: true, content: [{type: "text", text: message}]}`.
@@ -167,14 +174,15 @@ Appended to the provider's system/developer instructions for chat-panel agents (
   - `{type: "turn_end", reason: "done" | "interrupted" | "error", error?}`
   - `{type: "status", provider, ready: boolean, message?}`
 - `output` and `diff` are cut to 16 KB in events.
-- `interface ProviderInfo { id: "codex" | "claude"; label: string; installed: boolean; signedIn: boolean; account: string | null; message: string | null }` (the `GET /providers` items).
-- `interface Chat { id: string; robotId: string; provider: "codex" | "claude"; title: string; created: number; providerSession: string | null; policy: "ask" | "allow_robot_actions"; allowedTools: string[] }`.
+- `type ProviderId = "codex" | "claude" | "antigravity"` (#171).
+- `interface ProviderInfo { id: ProviderId; label: string; installed: boolean; version: string | null; needsUpdate: boolean; canInstall: boolean; installing: boolean; installError: string | null; signedIn: boolean; account: string | null; loginPending: boolean; message: string | null }` (the `GET /providers` items; #173 adds `version`, `needsUpdate`, `canInstall` (the app can install/update it on click: Codex and Antigravity on Windows/macOS), `installing`, `installError`, `loginPending`).
+- `interface Chat { id: string; robotId: string; provider: ProviderId; title: string; created: number; providerSession: string | null; policy: "ask" | "allow_robot_actions"; allowedTools: string[] }`.
 
 ### app/src/agent/providers/base.ts
 
 - `interface AgentProvider`:
-  - `id: "codex" | "claude"`, `label: string`.
-  - `status(): Promise<{installed: boolean; signedIn: boolean; account: string | null; message: string | null}>`.
+  - `id: ProviderId`, `label: string`.
+  - `status(): Promise<ProviderInfo>` (fields as in `core/src/agent/types.ts`).
   - `startChat(chat, cwd: string, instructions: string, mcpUrl: string): Promise<string>` (provider thread/session id).
   - `send(chat, text, emit: (e: AgentEvent) => void): Promise<void>` (resolves when the turn ends; emits events meanwhile).
   - `interrupt(chat): Promise<void>`.
@@ -184,7 +192,8 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 
 ### app/src/agent/spawn-cli.ts
 
-- `findCli(name: "codex" | "claude", override?: string | null): Promise<string | null>`: `override` if it exists; else a search of `PATH` (with `PATHEXT` on Windows: `.cmd`, `.exe`). Electron apps started from the Dock on macOS get a minimal `PATH`, so on macOS the login shell's `PATH` is read once (`$SHELL -ilc 'echo $PATH'`, 5 s timeout) and used for every search and spawn.
+- `findCli(name: "codex" | "claude" | "agy", override?: string | null): Promise<string | null>`: `override` if it exists; else a search of `PATH` (with `PATHEXT` on Windows: `.cmd`, `.exe`); else the extra locations (#173): `appBinDir()` (= `dataDir()/agent/bin`, where the app installs Codex) for every name, and for `agy` the installer's defaults `%LOCALAPPDATA%\\agy\\bin\\agy.exe` (Windows) and `~/.local/bin/agy` (macOS).
+- `findCodex(override?): Promise<{path: string; version: string} | null>` (#173): every Codex found (override, `PATH`, `appBinDir()`), the first whose `cliVersion` ≥ `CODEX_MIN_VERSION`; if none is new enough, the first found (then `needsUpdate`). Electron apps started from the Dock on macOS get a minimal `PATH`, so on macOS the login shell's `PATH` is read once (`$SHELL -ilc 'echo $PATH'`, 5 s timeout) and used for every search and spawn.
 - `spawnCli(path, args, opts)`: `cross-spawn` (handles Windows `.cmd` shims without `shell: true` and with correct quoting), with that `PATH`.
 
 ### app/src/agent/providers/codex.ts
@@ -193,8 +202,10 @@ Appended to the provider's system/developer instructions for chat-panel agents (
   - `start(codexPath)`: spawns the process with `spawnCli` (path from `findCli("codex", settings.codexPath)`), sends `initialize {clientInfo: {name: "xrpcode", title: "XRPCode", version}}`, then the `initialized` notification.
   - `request(method, params): Promise<result>` (id counter, pending map, 60 s default timeout), `onNotification(cb)`, `onServerRequest(cb)` (cb returns the response result); restarts the process once if it exits unexpectedly.
 - `class CodexProvider implements AgentProvider`:
-  - `status()`: not installed → `installed: false` with the message "Install Codex: npm install -g @openai/codex" (and a docs link). Else `account/read` → `signedIn` and the account label.
-  - `login({apiKey?})`: `account/login/start {type: "chatgpt"}` → open the returned auth URL with Electron `shell.openExternal`; completion arrives as `account/login/completed` → emit `status`. API-key sign-in: `account/login/start {type: "apiKey", apiKey}` from the setup form.
+  - `start` uses `findCodex(settings.codexPath)`; after an install/update the running app-server is closed so the next request starts the new binary.
+  - `status()`: none found → `installed: false`, `canInstall: true`, message "Codex is not installed". Found → `version`, `needsUpdate` (version < `CODEX_MIN_VERSION`; then `signedIn: false` and message "Codex <v> is too old; update it"). Else `account/read` → `signedIn` and the account label. `installing` / `installError` come from the installer job; `loginPending` while a device-code login is open.
+  - `login({apiKey?})` (#173, the WALI flow): `account/login/start {type: "chatgptDeviceCode"}` → `{loginId, verificationUrl, userCode}`, returned to the page (the app does **not** open a browser; the page opens the link in a new tab and shows the code). A new login cancels a pending one (`account/login/cancel`). Completion arrives as `account/login/completed` → `loginPending` false, status refreshed. API-key sign-in: `account/login/start {type: "apiKey", apiKey}`.
+  - `cancelLogin()`: `account/login/cancel {loginId}` of the pending login.
   - `startChat`: `thread/start {cwd, approvalPolicy: "on-request", sandbox: "workspace-write", developerInstructions: instructions, config: {"mcp_servers.xrpcode.url": mcpUrl}}` → thread id.
   - `send`: `turn/start {threadId, input: [{type: "text", text}]}`, then maps notifications until `turn/completed`:
     - `item/agentMessage/delta` → `delta`; `item/completed` of an agent message → `assistant`.
@@ -203,7 +214,7 @@ Appended to the provider's system/developer instructions for chat-panel agents (
     - `error` notifications → `turn_end` with `error`.
   - Server requests: `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` → emit `approval_request` (`kind` `command` / `file`) and answer `{decision: "accept" | "acceptForSession" | "decline"}` when the user decides (`accept_for_chat` → `acceptForSession`). Approval requests for calls to the `xrpcode` MCP server are answered `accept` automatically (`ApprovalBroker` asks the user itself). Other server requests → JSON-RPC error "not supported".
   - `interrupt`: `turn/interrupt {threadId, turnId}`.
-  - Exact field names follow the protocol schema of the pinned Codex version; `tests/app/agent/codex-schema.test.ts` checks the methods and fields used here against `codex app-server generate-json-schema` output when `codex` is installed.
+  - Exact field names follow the protocol schema of Codex ≥ `CODEX_MIN_VERSION` (`chatgptDeviceCode` was checked on 0.166 in WALI); `tests/app/agent/codex-schema.test.ts` checks the methods and fields used here against `codex app-server generate-json-schema` output when `codex` is installed.
 
 ### app/src/agent/providers/claude.ts
 
@@ -219,6 +230,38 @@ Appended to the provider's system/developer instructions for chat-panel agents (
   - `interrupt`: `abortController.abort()` of the running turn (emits `turn_end` `interrupted`). `close`: aborts running turns.
   - Missing API key → `send` throws `ProviderNotReady("Add your Anthropic API key")`.
   - A `resume` that fails (session files gone) starts a new session with the short note "Earlier messages are shown above but the agent no longer remembers them" (see `chats.ts`).
+
+### app/src/agent/providers/antigravity.ts (#171)
+
+Antigravity's CLI `agy` speaks the Agent Client Protocol (ACP, https://agentclientprotocol.com, protocol version 1) on `agy acp`: JSON-RPC 2.0, one JSON object per line over stdio, the same framing as `CodexRpc`.
+
+- `class AcpClient` (like `CodexRpc`): `start(agyPath)` spawns `agy acp` with `spawnCli`, sends `initialize {protocolVersion: 1, clientCapabilities: {fs: {readTextFile: false, writeTextFile: false}, terminal: false}, clientInfo: {name: "xrpcode", title: "XRPCode", version}}` and keeps the result's `agentCapabilities` (`loadSession`, `mcpCapabilities.http`). `request`, `notify`, `onNotification`, `onServerRequest`; restarts once on an unexpected exit. Agent→client requests other than `session/request_permission` (e.g. `fs/*`, `terminal/*`) → JSON-RPC error "not supported".
+- `class AntigravityProvider implements AgentProvider` (`id: "antigravity"`, label "Antigravity"):
+  - `status()`: `findCli("agy")`; none → `installed: false`, `canInstall: true`. Found → `version` from `agy --version`; `signedIn` = `agy login --status` exits 0 (10 s timeout); `account: null` (the CLI does not report it). `needsUpdate` is always false (Antigravity updates itself; see `installAntigravity`).
+  - `login()`: spawns `agy login` (it opens the browser for the Google sign-in), `loginPending` until it exits (timeout 5 min, then killed). Returns `{}` (nothing for the page to show). `cancelLogin()` kills it.
+  - `startChat(chat, cwd, instructions, mcpUrl)`: `session/new {cwd, mcpServers}` → `sessionId`. `mcpServers` = `[{type: "http", name: "xrpcode", url: mcpUrl, headers: []}]` when `mcpCapabilities.http`; otherwise `[]`, and before the first session the provider registers the server once with `agy mcp add xrpcode <MCP_URL>` (silently, no user step; skipped when `agy mcp list` already lists `xrpcode`). `instructions` are kept and sent as the first text block of the chat's first prompt (ACP has no system-prompt field).
+  - Resume: when `chat.providerSession` is set and `loadSession` is supported → `session/load {sessionId, cwd, mcpServers}` (replayed `session/update`s during the load are ignored); a failed load starts a new session with the "no longer remembers" note (`chats.ts`).
+  - `send(chat, text, emit)`: `session/prompt {sessionId, prompt: [{type: "text", text}]}` (no timeout; the result arrives when the turn ends). Meanwhile `session/update` notifications for that session map to events by `update.sessionUpdate`:
+    - `agent_message_chunk` (text content) → `delta`, accumulated; at the end of the turn the accumulated text → `assistant`.
+    - `tool_call` → `tool` running (`id` = `toolCallId`, `name` = `title`, `input` = `rawInput` JSON); `tool_call_update` with `status` `completed` / `failed` → `tool` done / error with the text of its `content` (or `rawOutput`). A tool call whose `kind` is `edit` with `diff` content → `file_change` (`path`, unified diff built from `oldText` / `newText`).
+    - `agent_thought_chunk`, `plan`, `user_message_chunk`, `available_commands_update` and unknown kinds are ignored.
+    - The prompt result `{stopReason}` → `turn_end`: `end_turn` / `max_tokens` / `max_turn_requests` → `done`, `cancelled` → `interrupted`, `refusal` → `error` ("The agent refused"). A JSON-RPC error → `turn_end` `error` with its message.
+  - `session/request_permission {sessionId, toolCall, options}`: if the tool call belongs to the `xrpcode` MCP server (its `title` or `rawInput` names `xrpcode`, or its title is one of `XrpTools`' tool names) → answer the first `allow_once` option at once (`ApprovalBroker` asks the user itself). Otherwise emit `approval_request` (`kind` `file` when `toolCall.kind` is `edit` / `delete` / `move`, else `command`; summary = `title`) and answer on the user's decision: allow → the `allow_once` option, allow for this chat → `allow_always` (falling back to `allow_once`), decline → `reject_once`; `{outcome: {outcome: "selected", optionId}}`. A turn that is interrupted answers pending requests `{outcome: {outcome: "cancelled"}}`.
+  - `interrupt`: `session/cancel {sessionId}` notification. `close`: kills the process.
+  - Not signed in → `send` throws `ProviderNotReady("Sign in to Antigravity")`.
+  - Field names follow the ACP schema (v1); `tests/app/agent/antigravity-provider.test.ts` uses a fake ACP agent script. The first implementation step checks the real `agy acp` once on the Windows dev runner and records differences as a `Bug` issue.
+
+### app/src/agent/installers.ts (#173)
+
+One-click installs, so setup never needs a terminal. One job per CLI at a time (a second call while one runs returns the same promise); the provider reports `installing` / `installError` from it. Every download is HTTPS from the vendor's official location only.
+
+- `CODEX_MIN_VERSION = "0.166.0"`; `appBinDir() = dataDir()/agent/bin`.
+- `cliVersion(path): Promise<string | null>`: runs `<path> --version` (10 s), returns the first `\d+\.\d+\.\d+` in the output.
+- `compareVersions(a, b): -1 | 0 | 1` (numeric, by part).
+- `codexAssetName(platform, arch): string | null`: win32 x64 → `codex-x86_64-pc-windows-msvc.exe`, win32 arm64 → `codex-aarch64-pc-windows-msvc.exe`, darwin x64 → `codex-x86_64-apple-darwin.tar.gz`, darwin arm64 → `codex-aarch64-apple-darwin.tar.gz`; anything else → `null` (then `canInstall: false`).
+- `installCodex(deps = {fetch, platform, arch}): Promise<string>`: `GET https://api.github.com/repos/openai/codex/releases/latest` (header `Accept: application/vnd.github+json`) → the asset named `codexAssetName(…)` (missing → `HttpError(502, "install_failed", "No Codex download for this computer")`); downloads its `browser_download_url` to `appBinDir()/.download-<random>`; `.exe` → renamed to `appBinDir()/codex.exe`; `.tar.gz` → extracted with `tar -xzf <file> -C <tmpdir>` (macOS always has `tar`), the single file inside renamed to `appBinDir()/codex`, `chmod 0o755`. Replaces an older copy atomically (rename over it). Returns the path, then `cliVersion` must succeed (else `install_failed`). Errors → `HttpError(502, "install_failed", <message>)`.
+- `installAntigravity(deps = {platform, spawn}): Promise<void>`: runs Google's official installer: Windows `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm https://antigravity.google/cli/install.ps1 | iex"`, macOS `/bin/bash -c "curl -fsSL https://antigravity.google/cli/install.sh | bash"`; no window (`windowsHide`), timeout 5 min; a non-zero exit → `install_failed` with the last 20 output lines. When `agy` is already installed, runs `agy update` instead. Other platforms → `canInstall: false`.
+- Electron's `PATH` is not refreshed by an install, which is why `findCli` also checks the installers' default locations.
 
 ### app/src/agent/secrets.ts
 
@@ -239,37 +282,27 @@ Appended to the provider's system/developer instructions for chat-panel agents (
   - One running turn per chat; several chats may run at once (e.g. one per robot).
   - `close()`: interrupts running turns and closes providers (App shell shutdown).
 
-### app/src/agent/integrations.ts
-
-"Use your own Codex / Claude Code" (terminal or IDE) with the MCP server.
-
-- `MCP_URL = "http://127.0.0.1:27823/mcp"`.
-- `status(): Promise<{codex: {installed, registered}, claude: {installed, registered}}>`: `codex mcp list` / `claude mcp list` output contains `xrpcode` and `MCP_URL`.
-- `register(cli: "codex" | "claude")`: runs `codex mcp add xrpcode --url <MCP_URL>` or `claude mcp add --transport http --scope user xrpcode <MCP_URL>` (`spawnCli`, no shell, 30 s timeout). `unregister(cli)`: `codex mcp remove xrpcode` / `claude mcp remove --scope user xrpcode`.
-- `commands() -> {codex: string, claude: string}`: the same commands as text, shown for users who prefer to run them themselves.
-
 ### app/src/agent/api.ts
 
-- `agentRoutes(bridge, providers, integrations): FastifyPluginAsync`, registered at `/api/agent`. Errors go through App shell's error handler as `{code, message}` (`409 turn_running`, `404 unknown_chat`, `412 provider_not_ready`).
-  - `GET /providers` → `[{id, label, installed, signedIn, account, message}]`.
-  - `POST /providers/codex/login` → `{authUrl}` (also opened by the app); body `{apiKey}` for API-key sign-in.
+- `agentRoutes(bridge, providers): FastifyPluginAsync`, registered at `/api/agent`. Errors go through App shell's error handler as `{code, message}` (`409 turn_running`, `404 unknown_chat`, `412 provider_not_ready`).
+  - `GET /providers` → `ProviderInfo[]` (Codex, Claude, Antigravity in that order).
+  - `POST /providers/:id/install` → `202` (#173): starts `installCodex` / `installAntigravity` (also used for updates); progress is read from `GET /providers`. `400 not_installable` for Claude or when `canInstall` is false.
+  - `POST /providers/codex/login` → `{verificationUrl, userCode}` (device code, #173); body `{apiKey}` for API-key sign-in → `{}`. `POST /providers/antigravity/login` → `{}` (the app runs `agy login`, which opens the browser). `POST /providers/:id/login/cancel` → `204`.
   - `POST /providers/claude/api-key` `{apiKey}` → validates and stores (`400 invalid_api_key`); `DELETE /providers/claude/api-key`.
   - `GET /chats?robotId=` → `Chat[]`; `POST /chats` `{robotId, provider}` → `Chat`; `GET /chats/:id` → `{chat, events}`; `PATCH /chats/:id` `{title?, policy?}`; `DELETE /chats/:id`.
   - `POST /chats/:id/messages` `{text}` → `202`; `POST /chats/:id/interrupt` → `204`.
   - `POST /approvals/:requestId` `{decision}` → `204`.
   - `GET /chats/:id/events` (WebSocket) → `AgentEvent` JSON (first messages: the events of a turn still in progress, so a reloaded page catches up).
-  - `GET /integrations` → status + commands; `POST /integrations/:cli/register`, `POST /integrations/:cli/unregister`.
 
 ### web/src/agent/agent-client.ts
 
-- `class AgentClient`: typed wrappers for every route above through Connection's `appRequest` (errors arrive as `RobotError` with the route's `code`); `subscribe(chatId, cb) -> () => void` with `appSocket("/api/agent/chats/{id}/events")` (reconnects every 2 s). Event and chat types come from `core/src/agent/types.ts`.
+- `class AgentClient`: typed wrappers for every route above (#173: `install(id)`, `login(id, {apiKey?})`, `cancelLogin(id)`; the integrations wrappers are removed) through Connection's `appRequest` (errors arrive as `RobotError` with the route's `code`); `subscribe(chatId, cb) -> () => void` with `appSocket("/api/agent/chats/{id}/events")` (reconnects every 2 s). Event and chat types come from `core/src/agent/types.ts`.
 
 ### web/src/agent/AgentChat.tsx
 
 - `<AgentChat robot: CurrentRobot>` (rendered by Site only in app mode).
-- Left column (collapsible on phones): provider selector (Codex / Claude, with readiness), the robot's chat list (New chat, rename, delete).
-- Main: `<ProviderSetup>` when the selected provider is not ready; else `<ChatView>`.
-- Footer link: `<TerminalSetup>` ("Use your own Codex or Claude Code in a terminal").
+- Left column (collapsible on phones): provider selector (#173: a segmented control of the three providers, each with its `<ProviderLogo>` and a green dot when ready), the robot's chat list (New chat, rename, delete).
+- Main: `<ProviderSetup>` when no provider is ready yet, or the selected one is not ready; else `<ChatView>`. A small **Agents** button (lucide `Settings2`) in the left column header opens `<ProviderSetup>` at any time (to sign out, switch account or set up another agent). No terminal/MCP section (#173).
 - Without a robot id (never connected): "Connect the robot once to start a chat" (chats are per robot).
 - The selected chat is remembered per robot with `writeLastChat(robotId, chatId)`; on load the selected chat is `readLastChat(robotId)` when it is still in the list, else the newest chat.
 
@@ -291,14 +324,22 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 - Input: multiline textarea, Enter sends (Shift+Enter newline); **Stop** while a turn runs (→ interrupt). A robot **Stop** is always available in the Site top bar.
 - Chat settings menu: "Ask before robot actions" (default) / "Allow robot actions for this chat" (`policy`).
 
-### web/src/agent/ProviderSetup.tsx
+### web/src/agent/logos.tsx (#173)
 
-- Codex: not installed → install command and docs link, **Check again**; installed, not signed in → **Sign in with ChatGPT** (calls login; the app opens the browser) and "Use an API key instead" (form). Shows the account when signed in.
-- Claude: explains that the chat panel needs an Anthropic API key (billed by Anthropic to the user) and that Claude Pro/Max subscribers can instead use their own Claude Code in a terminal (`<TerminalSetup>`). API key field (password input), **Save** → validation error or success.
+- `<ProviderLogo id: ProviderId; size = 20; className?>`: inline SVG marks (no network, `aria-hidden`, a sibling text label carries the name): Codex = the OpenAI blossom mark (monochrome, `currentColor`), Claude = Anthropic's Claude spark mark (`#D97757`), Antigravity = Google Antigravity's mark (its multicolor Google palette). Used only to identify the provider next to its name (nominative use); never altered or recolored beyond the monochrome variant.
 
-### web/src/agent/TerminalSetup.tsx
+### web/src/agent/ProviderSetup.tsx (#173)
 
-- For each CLI: installed/registered status, **Add XRPCode to Codex** / **Add XRPCode to Claude Code** (register), **Remove**, and the copyable command. Notes that the app must be running while the CLI uses the tools, and the robot's linked project folder (`workspaceClient.info(robotId).path`, copy button), so the user can `cd` there before starting the CLI.
+Modeled on WALI's account panel: one click per step, the page checks progress by itself, no terminal and no "Check again".
+
+- `<ProviderSetup initial?: ProviderId; onReady(id)>`: polls `agentClient.providers()` every 2 s while mounted (1 s while an install or login is pending).
+- Top: a heading "Connect an AI agent" and one line "Your agent runs on this computer with your own account. Pick one to set up."
+- **Provider cards** (grid, 3 columns ≥ md, 1 on phones), one per provider: `<ProviderLogo size=32>`, name, one line on what you sign in with ("ChatGPT account or OpenAI API key" / "Anthropic API key" / "Google account"), and a status chip: "Ready · <account>" (green), "Update needed" (amber), "Not set up" (muted). Selecting a card (keyboard accessible, `aria-pressed`) shows its steps below; the initial selection is `initial`, else the first not-ready provider.
+- **Steps** of the selected provider: a vertical stepper (`StepBadge` numbers, a check when done, the current step highlighted, later steps dimmed):
+  - Codex: ① **Install** — done when `installed && !needsUpdate` (shows "Codex <version> found"); else one button **Install Codex** / **Update Codex** (`agentClient.install("codex")`), while `installing` a spinner "Downloading Codex…", `installError` in red with **Try again**; `canInstall` false → "Install Codex from https://developers.openai.com/codex" link instead. ② **Sign in** — **Sign in with ChatGPT** → `agentClient.login("codex")` → `{verificationUrl, userCode}`: opens `verificationUrl` in a new tab (`window.open` on the click, so popups are allowed) and shows "Enter this code on the OpenAI page:" with the code in large monospace and a **Copy** button, a "Open the sign-in page again" link and **Cancel** (`cancelLogin`); done when `signedIn`. A small link "Use an API key instead" opens the API-key field (password input, **Save**). ③ **Ready** — "Signed in as <account>", **Start chatting** → `onReady("codex")`, and **Sign out** is not offered (Codex manages its own login).
+  - Claude: ① no install step (shown as done: "Built into XRPVibe"). ② **Add your API key** — explains it is billed by Anthropic to the user, a link **Get a key** (https://console.anthropic.com/settings/keys, new tab), password field, **Save** (validation error inline). ③ **Ready** — key shown as `sk-ant-…1234`, **Remove key**, **Start chatting**.
+  - Antigravity: ① **Install** — **Install Antigravity** (`install("antigravity")`, "Installing Antigravity… (about a minute)"); done when `installed`. ② **Sign in** — **Sign in with Google** → `login("antigravity")`: "Finish signing in in the browser window that opened." with **Cancel**; done when `signedIn`. ③ **Ready** — **Start chatting**.
+- When the selected provider becomes ready while the page shows its steps, step ③ appears; nothing navigates by itself.
 
 ## Tests
 
@@ -336,7 +377,7 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 
 ### tests/app/agent/codex-provider.test.ts (fake app-server: a Node script speaking JSON-RPC over stdio)
 
-- `initialize` is sent first; `thread/start` carries `cwd`, `developerInstructions` and the `mcp_servers.xrpcode.url` config; deltas, command items, file changes and `turn/completed` map to the documented events; a command approval request produces an `approval_request` and the response `{decision: "accept"}` after resolution; `acceptForSession` for `accept_for_chat`; an `xrpcode` MCP approval is auto-accepted; `interrupt` sends `turn/interrupt`.
+- `initialize` is sent first; `thread/start` carries `cwd`, `developerInstructions` and the `mcp_servers.xrpcode.url` config; deltas, command items, file changes and `turn/completed` map to the documented events; a command approval request produces an `approval_request` and the response `{decision: "accept"}` after resolution; `acceptForSession` for `accept_for_chat`; an `xrpcode` MCP approval is auto-accepted; `interrupt` sends `turn/interrupt`. `login()` sends `account/login/start {type: "chatgptDeviceCode"}` and returns `{verificationUrl, userCode}` without opening a browser; `account/login/completed` clears `loginPending`; `status()` of a Codex older than `CODEX_MIN_VERSION` reports `needsUpdate`.
 
 ### tests/app/agent/codex-schema.test.ts (skipped when `codex` is not installed)
 
@@ -351,26 +392,40 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 - `safeStorage` mocked: set/get/delete; unavailable encryption → `412`; the key never appears in logs or in `GET /providers`.
 - Chat history round trip (deltas not stored), list order, default title, `update` of `policy`.
 
-### tests/app/agent/spawn-cli.test.ts and integrations.test.ts
+### tests/app/agent/spawn-cli.test.ts
 
-- `findCli` finds a `.cmd` on a Windows-style `PATH` with `PATHEXT` (mocked fs and platform) and uses the override first.
-- With `spawnCli` mocked: the exact register/unregister argument lists for both CLIs; `status` parses `mcp list` output.
+- `findCli` finds a `.cmd` on a Windows-style `PATH` with `PATHEXT` (mocked fs and platform) and uses the override first; falls back to `appBinDir()` and, for `agy`, the installer default paths.
+- `findCodex` prefers a new-enough copy over an older one found first, and returns the old one (to report `needsUpdate`) when none is new enough (`cliVersion` mocked).
+
+### tests/app/agent/installers.test.ts (#173; mocked `fetch`, `spawn`, temp `dataDir`)
+
+- `codexAssetName` for the four supported platform/arch pairs and `null` for others; `compareVersions`.
+- `installCodex` on win32: picks the right asset from a fake release JSON, writes `appBinDir()/codex.exe`, replaces an existing file; a release without the asset → `502 install_failed`; two concurrent calls share one download. On darwin: extracts with `tar` (spawn mocked to drop a file) and sets mode `0o755`.
+- `installAntigravity`: the exact PowerShell / bash command lines; `agy update` when already installed; non-zero exit → `install_failed` with the output tail.
+
+### tests/app/agent/antigravity-provider.test.ts (#171; fake ACP agent: a Node script speaking JSON-RPC over stdio)
+
+- `initialize` first with protocol version 1 and fs/terminal capabilities off; `session/new` carries `cwd` and the http `xrpcode` MCP server when the agent advertises `mcpCapabilities.http`; the first prompt starts with the instructions block.
+- `agent_message_chunk` deltas, `tool_call` / `tool_call_update` and the `end_turn` result map to `delta`, `tool`, `assistant`, `turn_end done`; `cancelled` → `interrupted`.
+- A permission request for a shell command emits `approval_request` and answers the `allow_once` option after `accept`, `allow_always` after `accept_for_chat`, `reject_once` after `decline`; one for an `xrpcode` tool is answered `allow_once` without an event. `interrupt` sends `session/cancel`.
+- `status` maps `agy login --status` exit 0/1 to `signedIn` (spawn mocked); not signed in → `send` throws `ProviderNotReady`.
 
 ### tests/app/agent/api.test.ts (`fastify.inject`)
 
-- Every route's shape; a second message while a turn runs → `409`; the events WebSocket replays the current turn to a late subscriber.
+- Every route's shape (including `POST /providers/:id/install` → `202` and `400 not_installable` for Claude, and the Codex login returning `{verificationUrl, userCode}`); a second message while a turn runs → `409`; the events WebSocket replays the current turn to a late subscriber.
 
 ### tests/web/agent/agent-chat.test.tsx (mocked `AgentClient`)
 
 - The chat stored by `writeLastChat` is selected on load when still listed; choosing another chat stores it.
 - `AgentSidebar`: shows `ChatView` for the stored last chat, falls back to the newest chat, shows "No chat yet." with a link to `/robot/<slug>/agent` when there is none, and the close button calls `onClose`.
+- `ProviderSetup` (#173): three cards with logos and status chips; Install calls `install(id)` and shows the spinner while `installing`; Codex sign-in shows the returned user code and opens the verification URL; Claude's Save calls the API-key route; a ready provider shows **Start chatting**, which calls `onReady`. No terminal/MCP section is rendered.
 - Not-ready providers show `ProviderSetup`; deltas render live and are replaced by the final message; approval buttons call `resolve` with the right decision; Stop calls `interrupt`; a `file_change` card links to the Code subpage with `?open=`.
 
 ## Implementation notes (as built)
 
 - Bundling: `app/package.json` build adds `--loader:.md=text` (for `instructions.md`) and `--external:@anthropic-ai/claude-agent-sdk`. Tests importing the bridge mock `instructions.md`.
 - `ApprovalBroker.onRequest` also emits `approval_resolved` once the user answers; `ConsoleLog` subscribes to both `onConsole` and `onRunOutput` (run output is not on `onConsole`).
-- `AgentProvider` has `onStatus(cb)` for readiness changes (Codex `account/login/completed`); `login` is on `CodexProvider` only. Concurrent sends to a running chat fail with 409 `turn_running`.
+- `AgentProvider` has `onStatus(cb)` for readiness changes (Codex `account/login/completed`); `login` / `cancelLogin` are on `CodexProvider` and `AntigravityProvider` (#171). Concurrent sends to a running chat fail with 409 `turn_running`.
 - The bridge and tools code against local port types for `ConnectionManager` / `WorkspaceManager`, not the concrete classes.
-- `core` adds `cutEventText(text)`; `ChatDetail`, `IntegrationsInfo` (with `commands`, `mcpUrl`) and `ApprovalDecision` are exported from `core/src/agent/types.ts`.
-- Web: `web/src/agent/agent-client.ts` (`agentClient`), `AgentChat`, `ChatView`, `ProviderSetup`, `TerminalSetup`; `remark-gfm` added to `web/package.json`. Codex `file_change` paths are passed unchanged to `?open=`.
+- `core` adds `cutEventText(text)`; `ChatDetail` and `ApprovalDecision` (`IntegrationsInfo` removed in #173) are exported from `core/src/agent/types.ts`.
+- Web: `web/src/agent/agent-client.ts` (`agentClient`), `AgentChat`, `ChatView`, `ProviderSetup` (`TerminalSetup` removed in #173); `remark-gfm` added to `web/package.json`. Codex `file_change` paths are passed unchanged to `?open=`.
