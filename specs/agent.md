@@ -305,6 +305,7 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 ### tests/app/agent/bundle-esm.test.ts
 
 - #166: runs the app's esbuild `build` command into a temp file; the bundle contains `import("@anthropic-ai/claude-agent-sdk")` and no `require("@anthropic-ai/claude-agent-sdk")`.
+- #168: the same bundle loads `pino` with `require("pino")` and does not inline thread-stream (no `thread-stream/lib/worker` path).
 
 All app tests run in the Vitest `app` project with `electron` mocked (`safeStorage`, `shell`).
 

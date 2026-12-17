@@ -6,7 +6,7 @@
   "author": "Cornell Cup Robotics",
   "main": "dist/main.js",
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/main.js --external:electron --external:serialport --external:@stoprocent/noble --external:@anthropic-ai/claude-agent-sdk --loader:.md=text",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/main.js --external:electron --external:serialport --external:@stoprocent/noble --external:@anthropic-ai/claude-agent-sdk --external:pino --external:pino-roll --loader:.md=text",
     "dev": "pnpm run build && electron .",
     "dist": "pnpm run build && electron-builder",
     "typecheck": "tsc --noEmit -p ."

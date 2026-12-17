@@ -19,5 +19,8 @@ describe("app bundle (#166)", () => {
     const code = readFileSync(out, "utf8");
     expect(code).not.toMatch(/require\(["']@anthropic-ai\/claude-agent-sdk["']\)/);
     expect(code).toMatch(/import\(["']@anthropic-ai\/claude-agent-sdk["']\)/);
+    // #168: pino stays external; inlined, its transport worker paths point into dist/ and the logger never starts.
+    expect(code).toMatch(/require\(["']pino["']\)/);
+    expect(code).not.toContain("thread-stream/lib/worker");
   }, 30_000);
 });
