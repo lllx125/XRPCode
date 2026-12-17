@@ -29,7 +29,7 @@ afterEach(async () => {
 /** Starts the chat and runs one turn, collecting events. `onEvent` can react (e.g. approve). */
 async function turn(text: string, onEvent?: (e: AgentEvent) => void): Promise<AgentEvent[]> {
   const events: AgentEvent[] = [];
-  chat.providerSession ??= await provider.startChat(chat, "/work", "INSTR", "http://127.0.0.1:47823/mcp?chat=c1");
+  chat.providerSession ??= await provider.startChat(chat, "/work", "INSTR", "http://127.0.0.1:27823/mcp?chat=c1");
   await provider.send(chat, text, (e) => {
     events.push(e);
     onEvent?.(e);
@@ -52,7 +52,7 @@ describe("CodexProvider", () => {
       cwd: "/work",
       developerInstructions: "INSTR",
       approvalPolicy: "on-request",
-      config: { "mcp_servers.xrpcode.url": "http://127.0.0.1:47823/mcp?chat=c1" },
+      config: { "mcp_servers.xrpcode.url": "http://127.0.0.1:27823/mcp?chat=c1" },
     });
   });
 

@@ -16,7 +16,7 @@ All code is TypeScript (decision 2026-11-20, issue #26). The robot protocol code
 | Shared (`core/`, package `@xrpcode/core`) | Pure TypeScript: no DOM, no React, no Node built-ins; only `fetch`, `WebSocket`, `TextEncoder`, timers | Types, identity rules, transport interface, Wi-Fi WebSocket transport, raw REPL, `ReplRobotSession`, snippets, XPP |
 | Website (`xrpcode.cornellcuprobotics.com`, Vercel) | `web/src/connection/`, React | UI; talks to the local app if present, otherwise opens USB/Bluetooth directly with Web Serial / Web Bluetooth |
 | Robot-hosted page (`http://<robot>/`) | Same website code, loaded by the robot's bootstrap page | Wi-Fi console to the robot it was served from (phones, browsers without the app) |
-| Local app (Windows/macOS, Electron main process) | `app/src/connection/`, Node | Owns all connections when installed; USB through `serialport`, Bluetooth through `@stoprocent/noble`; serves the browser over `http://127.0.0.1:47823` |
+| Local app (Windows/macOS, Electron main process) | `app/src/connection/`, Node | Owns all connections when installed; USB through `serialport`, Bluetooth through `@stoprocent/noble`; serves the browser over `http://127.0.0.1:27823` |
 
 Out of scope (other modules or open issues): the robot-side Wi-Fi service, its config file and Wi-Fi setup helpers (XRP local), library/firmware updates and power checks (Robot setup), the local app process/installer/tray/URL scheme/HTTP server (App shell), the robot page layout at `/(name)-(short id)` (Site), the file manager UI and editor (Coding Panel), agents.
 
@@ -154,16 +154,16 @@ Carries Control Panel input to the official `XRPLib.gamepad.Gamepad` (and, later
 
 ### Local app contract
 
-- The app shell serves this module's routes at `http://127.0.0.1:47823/api/connection` and `GET http://127.0.0.1:47823/api/health` → `{"app": "xrpcode", "version": "<semver>", "client_id": "<app client id>"}`.
+- The app shell serves this module's routes at `http://127.0.0.1:27823/api/connection` and `GET http://127.0.0.1:27823/api/health` → `{"app": "xrpcode", "version": "<semver>", "client_id": "<app client id>"}`.
 - The app shell only accepts requests whose `Origin` is the website origin (or a configured development origin).
 - The URL scheme `xrpcode://open` starts the app (registered by the app shell).
-- `APP_BASE_URL = "http://127.0.0.1:47823"` is a constant in `types.ts`.
+- `APP_BASE_URL = "http://127.0.0.1:27823"` is a constant in `types.ts`.
 
 ### core/src/connection/types.ts
 
 - `type TransportKind = "usb" | "wifi" | "bluetooth"`.
 - `const TRANSPORT_PRIORITY: TransportKind[] = ["usb", "wifi", "bluetooth"]`.
-- `const APP_BASE_URL = "http://127.0.0.1:47823"`.
+- `const APP_BASE_URL = "http://127.0.0.1:27823"`.
 - `const XRP_USB_IDS: {vendorId: number; productId: number}[]`: `[{vendorId: 0x1b4f, productId: 0x0046}` (SparkFun XRP Controller, RP2350), `{vendorId: 0x2e8a, productId: 0x0005}` (MicroPython on Pico W, beta XRP)`]`.
 - `const NUS = {service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e", rx: "6e400002-b5a3-f393-e0a9-e50e24dcca9e", tx: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"}` (rx = client → robot write, tx = robot → client indicate).
 - `const XPP = {rx: "92ae6088-f24d-4360-b1b1-a432a8ed36ff", tx: "92ae6088-f24d-4360-b1b1-a432a8ed36fe"}` (the official binary data characteristics in the NUS service, used for XPP: rx = client → robot write, tx = robot → client notify).
@@ -400,7 +400,7 @@ Port of the frame format in "XPP data channel"; constants and the standard id ta
 Every browser call to the local app goes through the two helpers below (Coding Panel's `WorkspaceClient` and Agent's `AgentClient` use them too), so errors and reconnects behave the same everywhere.
 
 - `appRequest<T>(path: string, init?: {method?; json?: unknown; body?: BodyInit; timeoutMs?: number}): Promise<T>`: `fetch(APP_BASE_URL + path)` with JSON encoding of `json`; parses a JSON response (raw `Uint8Array` when the response is `application/octet-stream`; `undefined` for `204`). A non-2xx response with a `{code, message}` body throws `robotErrorFromJson(body)`; a network failure throws `RobotError("app_unreachable")`.
-- `appSocket(path: string, handlers: {onMessage(data: string | ArrayBuffer): void; onOpen?(): void}): {send(data: string | Uint8Array): void; close(): void}`: a WebSocket to `ws://127.0.0.1:47823<path>` that reconnects every 2 s until `close()` is called.
+- `appSocket(path: string, handlers: {onMessage(data: string | ArrayBuffer): void; onOpen?(): void}): {send(data: string | Uint8Array): void; close(): void}`: a WebSocket to `ws://127.0.0.1:27823<path>` that reconnects every 2 s until `close()` is called.
 - `probeApp(timeoutMs = 800): Promise<AppInfo | null>`: `GET /api/health`. `null` on any failure (app not running, blocked by the browser, or a wrong `app` field). `AppInfo = { version: string; clientId: string; update: {version: string; url: string} | null }` (`update` = App shell's `updates.latest()`: a newer release on GitHub; anything malformed → `null`).
 - `MIN_APP_VERSION` (string constant): the oldest app version whose local API this website supports; raised whenever the site starts using a new app route. `isOlderVersion(a, b): boolean` compares dotted numeric versions (`"0.9.1" < "0.10.0"`; a leading `v` and missing parts count as 0).
 - `launchApp(): void`: sets `location.href = "xrpcode://open"`. Must be called from a click handler.

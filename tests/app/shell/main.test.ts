@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const server = { start: vi.fn(), stop: vi.fn(async () => undefined), manager: {} };
 const createServer = vi.fn(async () => server);
 const loadSettings = vi.fn();
-vi.mock("../../../app/src/server", () => ({ WEBSITE_ORIGIN: "https://xrpcode.cornellcuprobotics.com", PORT: 47823, createServer: (...a: unknown[]) => createServer(...(a as [])) }));
+vi.mock("../../../app/src/server", () => ({ WEBSITE_ORIGIN: "https://xrpcode.cornellcuprobotics.com", PORT: 27823, createServer: (...a: unknown[]) => createServer(...(a as [])) }));
 vi.mock("../../../app/src/settings", () => ({ loadSettings: (...a: unknown[]) => loadSettings(...a), saveSettings: vi.fn() }));
 vi.mock("../../../app/src/paths", () => ({ setWorkspacesOverride: vi.fn() }));
 vi.mock("../../../app/src/tray", () => ({ createTray: vi.fn() }));
@@ -56,7 +56,7 @@ describe("main", () => {
   it("shows an error box and exits with 1 when the port is taken", async () => {
     server.start.mockRejectedValue(Object.assign(new Error("in use"), { code: "EADDRINUSE" }));
     const { app, dialog } = await runMain();
-    expect(dialog.showErrorBox).toHaveBeenCalledWith("xrpVibe", "Port 47823 is used by another program.");
+    expect(dialog.showErrorBox).toHaveBeenCalledWith("xrpVibe", "Port 27823 is used by another program.");
     expect(app.exit).toHaveBeenCalledWith(1);
   });
 

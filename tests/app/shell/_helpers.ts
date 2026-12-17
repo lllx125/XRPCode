@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Settings } from "../../../app/src/settings";
 
-export const HOST_HEADER = "127.0.0.1:47823";
+export const HOST_HEADER = "127.0.0.1:27823";
 export const WEBSITE = "https://xrpcode.cornellcuprobotics.com";
 
 export function makeSettings(over: Partial<Settings> = {}): Settings {

@@ -11,7 +11,7 @@ Official parity: this module replaces XRPWeb's "AI Buddy" (a Gemini chat in the 
 
 Decisions (2026-11-20, issue #16):
 
-- The app runs an **MCP server** (`http://127.0.0.1:47823/mcp`) with the XRP tools and docs tools. Users can attach their own terminal/IDE Codex or Claude Code to it.
+- The app runs an **MCP server** (`http://127.0.0.1:27823/mcp`) with the XRP tools and docs tools. Users can attach their own terminal/IDE Codex or Claude Code to it.
 - The website's `/(slug)/agent` subpage is a **chat panel** that drives an agent through the app:
   - **Codex** through `codex app-server` (JSON-RPC over stdio), signed in with the user's ChatGPT account or API key, using Codex's own login flow.
   - **Claude** through the Claude Agent SDK (TypeScript) with the user's **Anthropic API key**. The chat panel never uses a Claude.ai subscription login (Anthropic does not allow third-party apps to offer it). Users who want their subscription use their own Claude Code CLI with the MCP server.
@@ -234,7 +234,7 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 ### app/src/agent/bridge.ts
 
 - `class AgentBridge(store, providers: Record<string, AgentProvider>, tools, approvals, workspaces, manager)`:
-  - `send(chatId, text)`: rejects if a turn is running in that chat (`HttpError(409, "turn_running")`). Starts the provider chat lazily: `cwd = await workspaces.path(robotId)` (the linked project folder, i.e. the repo root, so the repo's own `AGENTS.md` / `CLAUDE.md` apply; the default folder is created if missing), `instructions` = `instructions.md` filled with the robot's name/slug/model, `SYSTEM_PATHS` and the sync root (from `await workspaces.info(robotId)`: "only files under `<syncRoot>/` are the robot's files"), `mcpUrl = "http://127.0.0.1:47823/mcp?chat=" + chatId`. Emits the `user` event, then runs `provider.send` without awaiting. Every event is stored and broadcast to the chat's WebSocket subscribers.
+  - `send(chatId, text)`: rejects if a turn is running in that chat (`HttpError(409, "turn_running")`). Starts the provider chat lazily: `cwd = await workspaces.path(robotId)` (the linked project folder, i.e. the repo root, so the repo's own `AGENTS.md` / `CLAUDE.md` apply; the default folder is created if missing), `instructions` = `instructions.md` filled with the robot's name/slug/model, `SYSTEM_PATHS` and the sync root (from `await workspaces.info(robotId)`: "only files under `<syncRoot>/` are the robot's files"), `mcpUrl = "http://127.0.0.1:27823/mcp?chat=" + chatId`. Emits the `user` event, then runs `provider.send` without awaiting. Every event is stored and broadcast to the chat's WebSocket subscribers.
   - `interrupt(chatId)`, `resolve(requestId, decision)` (routes to `ApprovalBroker` or the provider that issued it), `subscribe(chatId, socket)`.
   - One running turn per chat; several chats may run at once (e.g. one per robot).
   - `close()`: interrupts running turns and closes providers (App shell shutdown).
@@ -243,7 +243,7 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 
 "Use your own Codex / Claude Code" (terminal or IDE) with the MCP server.
 
-- `MCP_URL = "http://127.0.0.1:47823/mcp"`.
+- `MCP_URL = "http://127.0.0.1:27823/mcp"`.
 - `status(): Promise<{codex: {installed, registered}, claude: {installed, registered}}>`: `codex mcp list` / `claude mcp list` output contains `xrpcode` and `MCP_URL`.
 - `register(cli: "codex" | "claude")`: runs `codex mcp add xrpcode --url <MCP_URL>` or `claude mcp add --transport http --scope user xrpcode <MCP_URL>` (`spawnCli`, no shell, 30 s timeout). `unregister(cli)`: `codex mcp remove xrpcode` / `claude mcp remove --scope user xrpcode`.
 - `commands() -> {codex: string, claude: string}`: the same commands as text, shown for users who prefer to run them themselves.

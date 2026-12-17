@@ -13,7 +13,7 @@ export type TransportKind = "usb" | "wifi" | "bluetooth";
 export const TRANSPORT_PRIORITY: TransportKind[] = ["usb", "wifi", "bluetooth"];
 
 /** Base URL of the local app's HTTP server (served by the App shell). */
-export const APP_BASE_URL = "http://127.0.0.1:47823";
+export const APP_BASE_URL = "http://127.0.0.1:27823";
 
 /** USB vendor/product ids of XRP controllers. */
 export const XRP_USB_IDS: { vendorId: number; productId: number }[] = [

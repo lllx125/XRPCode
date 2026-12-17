@@ -103,7 +103,7 @@ describe("appRequest", () => {
     expect(await appRequest("/a")).toEqual({ a: 1 });
     expect(await appRequest("/b")).toEqual(new Uint8Array([1, 2, 3]));
     expect(await appRequest("/c", { method: "POST", json: { x: 1 } })).toBeUndefined();
-    expect(fetchMock.mock.calls[2][0]).toBe("http://127.0.0.1:47823/c");
+    expect(fetchMock.mock.calls[2][0]).toBe("http://127.0.0.1:27823/c");
     expect(fetchMock.mock.calls[2][1].body).toBe('{"x":1}');
   });
 });
@@ -138,7 +138,7 @@ describe("appSocket", () => {
   it("reconnects after a drop and stops after close()", async () => {
     const onOpen = vi.fn();
     const sock = appSocket("/api/connection/events", { onMessage: () => undefined, onOpen });
-    expect(MockSocket.all[0].url).toBe("ws://127.0.0.1:47823/api/connection/events");
+    expect(MockSocket.all[0].url).toBe("ws://127.0.0.1:27823/api/connection/events");
     MockSocket.all[0].readyState = 1;
     MockSocket.all[0].onopen?.();
     expect(onOpen).toHaveBeenCalledTimes(1);

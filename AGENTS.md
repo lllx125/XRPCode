@@ -157,7 +157,7 @@ The website (`specs/site.md`) is hosted on Vercel. Agent tooling setup follows h
 
 ## Desktop app (xrpVibe)
 
-The app (`specs/app-shell.md`) is an Electron tray program with a local server on `127.0.0.1:47823`; the website in the user's browser talks to it. There is no app window.
+The app (`specs/app-shell.md`) is an Electron tray program with a local server on `127.0.0.1:27823`; the website in the user's browser talks to it. There is no app window.
 
 - **Release (installers for others):** bump `version` in `app/package.json`, commit, push, then push a tag `app-vX.Y.Z`. `.github/workflows/app-release.yml` builds the Windows installer and the macOS dmg (about 5–10 min) and attaches them to the GitHub release (`xrpVibe-Setup.exe`, `xrpVibe.dmg`). Only the user asks for releases.
 - **Dev runner (fast testing, no installer):** this repo stays in WSL for editing, tests, git and Vercel. A second clone at `C:\Users\lilix\XRPCode` is used only to run the app, because WSL cannot reach USB or Bluetooth and Windows needs Windows builds of the native modules (do not point Windows at the WSL folder). Windows has Node 22, Git and pnpm 9.15.4 (installed with `npm install -g pnpm@9.15.4`; `corepack enable` needs admin).
@@ -165,4 +165,4 @@ The app (`specs/app-shell.md`) is an Electron tray program with a local server o
   - Update and run: push from WSL, then `cmd.exe /c "git pull -q && cd app && pnpm run build"`, stop the running `electron.exe` (only ones you started), and start `node_modules\electron\dist\electron.exe .` in `app\` with `XRPCODE_DEV=1` (lets `http://localhost:5173` call the app). Run `pnpm install` again only when the lockfile changes.
   - Quit the installed xrpVibe first; both use the same port and the single-instance lock.
   - Debug a silent start: launch with `--inspect-brk=9229` and drive the inspector over its WebSocket (`http://127.0.0.1:9229/json/list`) from a Windows `node` script; logs are in `%APPDATA%\XRPCode\logs` once the server starts.
-  - WSL here uses `networkingMode=mirrored`, which reserves WSL's ephemeral port range (`/proc/sys/net/ipv4/ip_local_port_range`, currently 44620–48715) on Windows; a Windows program cannot listen on a port inside it.
+  - WSL here uses `networkingMode=mirrored`, which reserves WSL's ephemeral port range (`/proc/sys/net/ipv4/ip_local_port_range`, currently 44620–48715) on Windows; a Windows program cannot listen on a port inside it (why the app port moved from 47823 to 27823, #167).

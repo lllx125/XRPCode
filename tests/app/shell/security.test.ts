@@ -39,7 +39,7 @@ describe("security hook", () => {
     await build();
     expect((await get("/api/x", { host: HOST_HEADER, origin: "https://evil.com" })).statusCode).toBe(403);
     expect((await get("/api/x", { host: HOST_HEADER })).statusCode).toBe(403);
-    expect((await get("/api/x", { host: "evil.com:47823", origin: WEBSITE })).statusCode).toBe(421);
+    expect((await get("/api/x", { host: "evil.com:27823", origin: WEBSITE })).statusCode).toBe(421);
   });
 
   it("refuses a WebSocket upgrade from a foreign origin and accepts the website", async () => {
@@ -73,7 +73,7 @@ describe("security hook", () => {
     expect((await get("/mcp", { host: HOST_HEADER })).statusCode).toBe(200);
     expect((await get("/mcp", { host: HOST_HEADER, origin: "https://evil.com" })).statusCode).toBe(403);
     expect((await get("/mcp", { host: HOST_HEADER, origin: WEBSITE })).statusCode).toBe(403);
-    expect((await get("/mcp", { host: "evil.com:47823" })).statusCode).toBe(421);
+    expect((await get("/mcp", { host: "evil.com:27823" })).statusCode).toBe(421);
   });
 
   it("allows dev origins only in dev mode", async () => {

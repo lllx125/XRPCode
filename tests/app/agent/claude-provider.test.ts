@@ -31,7 +31,7 @@ function setup(script: Msg[] | (() => AsyncGenerator<Msg>), key: string | null =
 
 async function run(s: ReturnType<typeof setup>, text = "hi", onEvent?: (e: AgentEvent) => void): Promise<AgentEvent[]> {
   const events: AgentEvent[] = [];
-  await s.provider.startChat(s.chat, "/work", "INSTR", "http://127.0.0.1:47823/mcp?chat=c1");
+  await s.provider.startChat(s.chat, "/work", "INSTR", "http://127.0.0.1:27823/mcp?chat=c1");
   await s.provider.send(s.chat, text, (e) => {
     events.push(e);
     onEvent?.(e);
@@ -48,7 +48,7 @@ describe("ClaudeProvider", () => {
     const o = s.calls[0].options;
     expect(o.env.ANTHROPIC_API_KEY).toBe("sk-ant-key");
     expect(o.env.CLAUDE_CONFIG_DIR).toContain("claude-config");
-    expect(o.mcpServers.xrpcode).toEqual({ type: "http", url: "http://127.0.0.1:47823/mcp?chat=c1" });
+    expect(o.mcpServers.xrpcode).toEqual({ type: "http", url: "http://127.0.0.1:27823/mcp?chat=c1" });
     expect(o.allowedTools).toEqual(["mcp__xrpcode"]);
     expect(o.systemPrompt).toMatchObject({ preset: "claude_code", append: "INSTR" });
     expect(o.resume).toBeUndefined();

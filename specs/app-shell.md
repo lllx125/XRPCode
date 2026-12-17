@@ -41,7 +41,7 @@ Tests: `tests/app/electron-mock.ts` (the `app` project aliases `electron` to it)
 
 ### Constants (`constants.ts`, re-exported by `server.ts`)
 
-- `HOST = "127.0.0.1"`, `PORT = 47823`, `APP_NAME = "xrpcode"`.
+- `HOST = "127.0.0.1"`, `PORT = 27823` (#167: below Linux's default ephemeral range 32768+ and Windows' dynamic range 49152+; the old 47823 fell inside the range WSL's mirrored networking reserves on Windows, so the app could not listen there), `APP_NAME = "xrpcode"`.
 - `WEBSITE_ORIGIN = "https://xrpcode.cornellcuprobotics.com"`.
 - `DEV_ORIGINS = ["http://localhost:5173", "http://localhost:4173"]` (Vite / React Router dev server and `vite preview`), allowed only when `Settings.devMode` is true or the environment variable `XRPCODE_DEV=1` is set.
 - `RELEASES_URL = "https://api.github.com/repos/lllx125/XRPCode/releases/latest"`.
@@ -81,7 +81,7 @@ The local server accepts requests only from the XRPCode website (any local progr
 
 - `allowedOrigins(settings) -> Set<string>`: `WEBSITE_ORIGIN`, plus `DEV_ORIGINS` in dev mode, plus `settings.extraOrigins`.
 - `securityHook(settings)`: a Fastify `onRequest` hook on the root instance (it also runs before WebSocket upgrades):
-  - **Host check** (DNS-rebinding protection): `Host` must be `127.0.0.1:47823` or `localhost:47823`; otherwise `421`.
+  - **Host check** (DNS-rebinding protection): `Host` must be `127.0.0.1:27823` or `localhost:27823`; otherwise `421`.
   - **Origin check** for every path under `/api/`: `Origin` must be in `allowedOrigins`; otherwise `403` (also for WebSocket upgrades, which are then refused before the handshake). Requests without `Origin` are refused under `/api/`.
   - `/mcp` (Agent's MCP server) has no token (decision 2026-11-20): MCP clients are local programs, which are trusted (they could already reach the robot through the serial port). Browsers always send `Origin` on cross-origin requests, so **any** request to `/mcp` that carries an `Origin` header, even an allowed one, is refused with `403`; this keeps every web page, including the website, away from it. The Host check above still applies.
   - **CORS**: for allowed origins, responses carry `Access-Control-Allow-Origin: <origin>`, `Vary: Origin`, `Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS`, `Access-Control-Allow-Headers: Content-Type`. Preflights (`OPTIONS`) answer `204`.
@@ -109,7 +109,7 @@ The Electron main process; there are no `BrowserWindow`s.
 2. `second-instance` (with its `argv`) and macOS `open-url`: if the start came from the URL scheme (an argument starting with `xrpcode://`), do nothing (the website is already open and polling); otherwise open the website (`shell.openExternal(WEBSITE_ORIGIN)`). The URL content is ignored in v1 (`xrpcode://open` only starts the app).
 3. `app.setAsDefaultProtocolClient("xrpcode")` (Windows: per-user registry entry; macOS: declared in `Info.plist` by electron-builder, see packaging).
 4. `const {settings, firstRun} = await loadSettings()`. When packaged: `app.setLoginItemSettings({openAtLogin: settings.autostart})`.
-5. `createServer(settings)` and `start()`. On `EADDRINUSE`: `dialog.showErrorBox("xrpVibe", "Port 47823 is used by another program.")` (other start errors: `"xrpVibe could not start: <message>"`) and `app.exit(1)`.
+5. `createServer(settings)` and `start()`. On `EADDRINUSE`: `dialog.showErrorBox("xrpVibe", "Port 27823 is used by another program.")` (other start errors: `"xrpVibe could not start: <message>"`) and `app.exit(1)`.
 6. `createTray(...)`.
 7. On first run: open the website. Otherwise the app starts silently (also at login), so no start option is needed.
 8. `window-all-closed` does nothing (there are no windows); `before-quit` waits for `server.stop()`.
@@ -142,9 +142,9 @@ The Electron main process; there are no `BrowserWindow`s.
 
 ### tests/app/shell/security.test.ts
 
-- With `fastify.inject` and a dummy route under `/api/`: an allowed `Origin` gets `200` and the CORS headers; a foreign `Origin` → `403`; no `Origin` → `403`; `Host: evil.com:47823` → `421`. A WebSocket upgrade from a foreign origin is refused with `403`.
+- With `fastify.inject` and a dummy route under `/api/`: an allowed `Origin` gets `200` and the CORS headers; a foreign `Origin` → `403`; no `Origin` → `403`; `Host: evil.com:27823` → `421`. A WebSocket upgrade from a foreign origin is refused with `403`.
 - A preflight with `Access-Control-Request-Private-Network: true` gets `Access-Control-Allow-Private-Network: true`.
-- `/mcp` without `Origin` passes the hook; `/mcp` with any `Origin` (foreign or `WEBSITE_ORIGIN`) → `403`; `/mcp` with `Host: evil.com:47823` → `421`.
+- `/mcp` without `Origin` passes the hook; `/mcp` with any `Origin` (foreign or `WEBSITE_ORIGIN`) → `403`; `/mcp` with `Host: evil.com:27823` → `421`.
 - Dev origins are refused unless dev mode is on.
 
 ### tests/app/shell/errors.test.ts and json-file.test.ts
@@ -174,4 +174,4 @@ The Electron main process; there are no `BrowserWindow`s.
 ### Manual checks (before each release)
 
 - Fresh install on Windows 11 and macOS 14+: the website detects the app (Chrome, Edge, Safari); the Chrome local network prompt appears once; `xrpcode://open` starts the app; Bluetooth works on macOS after the permission prompt; USB and Bluetooth robots appear in the Connection Panel.
-- Safari on macOS: confirm whether `https://xrpcode.cornellcuprobotics.com` may fetch `http://127.0.0.1:47823`. If Safari blocks it, record a `Bug` issue (the app is then unusable from Safari; the Download page would direct Safari users to Chrome).
+- Safari on macOS: confirm whether `https://xrpcode.cornellcuprobotics.com` may fetch `http://127.0.0.1:27823`. If Safari blocks it, record a `Bug` issue (the app is then unusable from Safari; the Download page would direct Safari users to Chrome).

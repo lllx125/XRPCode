@@ -2,7 +2,7 @@
 // own file so `security.ts` and `updates.ts` can use them without an import cycle.
 
 export const HOST = "127.0.0.1";
-export const PORT = 47823;
+export const PORT = 27823;
 export const APP_NAME = "xrpcode";
 export const WEBSITE_ORIGIN = "https://xrpcode.cornellcuprobotics.com";
 /** Vite dev server and `vite preview`; only allowed in dev mode (see `security.ts`). */
