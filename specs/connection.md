@@ -399,7 +399,7 @@ Port of the frame format in "XPP data channel"; constants and the standard id ta
 
 Every browser call to the local app goes through the two helpers below (Coding Panel's `WorkspaceClient` and Agent's `AgentClient` use them too), so errors and reconnects behave the same everywhere.
 
-- `appRequest<T>(path: string, init?: {method?; json?: unknown; body?: BodyInit; timeoutMs?: number}): Promise<T>`: `fetch(APP_BASE_URL + path)` with JSON encoding of `json`; parses a JSON response (raw `Uint8Array` when the response is `application/octet-stream`; `undefined` for `204`). A non-2xx response with a `{code, message}` body throws `robotErrorFromJson(body)`; a network failure throws `RobotError("app_unreachable")`.
+- `appRequest<T>(path: string, init?: {method?; json?: unknown; body?: BodyInit; timeoutMs?: number}): Promise<T>`: `fetch(APP_BASE_URL + path)` with JSON encoding of `json`; parses a JSON response (raw `Uint8Array` when the response is `application/octet-stream`; `undefined` for `204` or any 2xx response with an empty body, e.g. `202` with no body (#176)). A non-2xx response with a `{code, message}` body throws `robotErrorFromJson(body)`; a network failure throws `RobotError("app_unreachable")`.
 - `appSocket(path: string, handlers: {onMessage(data: string | ArrayBuffer): void; onOpen?(): void}): {send(data: string | Uint8Array): void; close(): void}`: a WebSocket to `ws://127.0.0.1:27823<path>` that reconnects every 2 s until `close()` is called.
 - `probeApp(timeoutMs = 800): Promise<AppInfo | null>`: `GET /api/health`. `null` on any failure (app not running, blocked by the browser, or a wrong `app` field). `AppInfo = { version: string; clientId: string; update: {version: string; url: string} | null }` (`update` = App shell's `updates.latest()`: a newer release on GitHub; anything malformed → `null`).
 - `MIN_APP_VERSION` (string constant): the oldest app version whose local API this website supports; raised whenever the site starts using a new app route. `isOlderVersion(a, b): boolean` compares dotted numeric versions (`"0.9.1" < "0.10.0"`; a leading `v` and missing parts count as 0).
@@ -821,7 +821,7 @@ All tests run without hardware unless they are in the `hardware` project (`pnpm 
 
 - `probeApp` returns `null` on network error, timeout and wrong `app` field, and `AppInfo` on success (mocked `fetch`).
 - `waitForApp` polls until success and gives up after the timeout (fake timers).
-- `appRequest` turns a `409 {code: "busy"}` into `RobotBusyError` and `504` into `RobotTimeoutError`; a network failure into `app_unreachable`.
+- `appRequest` turns a `409 {code: "busy"}` into `RobotBusyError` and `504` into `RobotTimeoutError`; a network failure into `app_unreachable`; parses JSON, `Uint8Array`, `204`, and `202` with an empty body as `undefined` (#176).
 - `appSocket` reconnects after the socket drops (mock WebSocket) and stops after `close()`.
 
 ### tests/web/connection/manager.test.ts

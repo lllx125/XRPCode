@@ -93,16 +93,18 @@ describe("appRequest", () => {
     await expect(appRequest("/api/x")).rejects.toMatchObject({ code: "app_unreachable" });
   });
 
-  it("parses JSON, bytes and 204", async () => {
+  it("parses JSON, bytes, 204 and empty 202 (#176)", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(json({ a: 1 }))
       .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "application/octet-stream" } }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 202 }));
     vi.stubGlobal("fetch", fetchMock);
     expect(await appRequest("/a")).toEqual({ a: 1 });
     expect(await appRequest("/b")).toEqual(new Uint8Array([1, 2, 3]));
     expect(await appRequest("/c", { method: "POST", json: { x: 1 } })).toBeUndefined();
+    expect(await appRequest("/d", { method: "POST", json: { text: "hi" } })).toBeUndefined();
     expect(fetchMock.mock.calls[2][0]).toBe("http://127.0.0.1:27823/c");
     expect(fetchMock.mock.calls[2][1].body).toBe('{"x":1}');
   });

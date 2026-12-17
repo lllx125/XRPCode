@@ -37,7 +37,7 @@ export interface AppRequestInit {
 
 /**
  * `fetch` against the app with JSON in and out. Returns the parsed JSON, a
- * `Uint8Array` for `application/octet-stream`, and `undefined` for `204`.
+ * `Uint8Array` for `application/octet-stream`, and `undefined` for `204` or any empty 2xx body.
  * A non-2xx answer with a `{code, message}` body throws the matching
  * `RobotError` subclass; a network failure throws `RobotError("app_unreachable")`.
  */
@@ -73,10 +73,11 @@ export async function appRequest<T>(path: string, init: AppRequestInit = {}): Pr
     if (parsed && typeof parsed.code === "string") throw robotErrorFromJson({ code: parsed.code, message: parsed.message });
     throw new RobotError("app_error", `The xrpVibe app answered HTTP ${res.status}`);
   }
-  if (res.status === 204) return undefined as T;
+  if (res.status === 204 || res.headers.get("content-length") === "0") return undefined as T;
   const type = res.headers.get("content-type") ?? "";
   if (type.includes("application/octet-stream")) return new Uint8Array(await res.arrayBuffer()) as T;
-  return (await res.json()) as T;
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export interface AppSocket {
