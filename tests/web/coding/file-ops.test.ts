@@ -10,6 +10,8 @@ describe("file-ops", () => {
     expect(validateName("ok")).toBeNull();
     expect(withExtension("a", "python")).toBe("a.py");
     expect(withExtension("a.blocks", "blocks")).toBe("a.blocks");
+    expect(withExtension("notes", "markdown")).toBe("notes.md");
+    expect(withExtension("notes.MD", "markdown")).toBe("notes.MD");
   });
 
   it("checks existence, loads text and walks folders", async () => {

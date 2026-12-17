@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Modal } from "@/site/Modal";
 import { useTranslation } from "@/site/i18n";
 import { serializeBlocks } from "../blocks-format";
-import { encodeText, exists, FileOpError, uploadFromComputer, validateName, withExtension } from "../file-ops";
+import { encodeText, exists, FileOpError, uploadFromComputer, validateName, withExtension, type NewFileType } from "../file-ops";
 import { joinPath, type FileSource } from "../file-source";
 import { Actions, ErrorLine, Field, FolderPicker, inputClass } from "./common";
 
@@ -24,7 +24,7 @@ function useAction(setError: (m: string | null) => void) {
 export function NewFileDialog({ source, folder, onCreated, onClose }: { source: FileSource; folder: string; onCreated: (path: string, text: string) => void; onClose: () => void }) {
   const { t } = useTranslation();
   const [name, setName] = useState("");
-  const [type, setType] = useState<"python" | "blocks">("python");
+  const [type, setType] = useState<NewFileType>("python");
   const [dir, setDir] = useState(folder);
   const [error, setError] = useState<string | null>(null);
   const run = useAction(setError);
@@ -45,9 +45,10 @@ export function NewFileDialog({ source, folder, onCreated, onClose }: { source: 
         <input autoFocus className={inputClass} value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label={t("xrpcode.coding.type", "Type")}>
-        <select className={inputClass} value={type} onChange={(e) => setType(e.target.value as "python" | "blocks")}>
+        <select className={inputClass} value={type} onChange={(e) => setType(e.target.value as NewFileType)}>
           <option value="python">Python</option>
           <option value="blocks">Blockly</option>
+          <option value="markdown">Markdown</option>
         </select>
       </Field>
       <FolderPicker source={source} value={dir} onChange={setDir} />

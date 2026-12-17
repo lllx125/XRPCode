@@ -46,6 +46,19 @@ describe("FileTree (#159)", () => {
     expect(src.files.has("/robot.py")).toBe(true);
   });
 
+  it("New File with Markdown creates an empty .md file and opens it (#163)", async () => {
+    const src = new MemorySource({ "/main.py": "1" });
+    const { onOpen } = mount(src);
+    await screen.findByText("main.py");
+    fireEvent.contextMenu(screen.getByRole("tree"));
+    choose("New File");
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "notes" } });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "markdown" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith("/notes.md"));
+    expect(src.text("/notes.md")).toBe("");
+  });
+
   it("Convert to Python on a .blocks file writes the .py and opens it", async () => {
     const src = new MemorySource({ "/x.blocks": serializeBlocks("print(7)\n", "{}") });
     const { onOpen } = mount(src);

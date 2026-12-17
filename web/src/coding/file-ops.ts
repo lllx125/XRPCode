@@ -37,9 +37,13 @@ export function validateName(name: string): string | null {
   return null;
 }
 
-/** New File adds `.py` / `.blocks` when the name lacks it. */
-export function withExtension(name: string, type: "python" | "blocks"): string {
-  const ext = type === "python" ? ".py" : ".blocks";
+/** New File adds `.py` / `.blocks` / `.md` when the name lacks it. */
+export type NewFileType = "python" | "blocks" | "markdown";
+
+const EXTENSIONS: Record<NewFileType, string> = { python: ".py", blocks: ".blocks", markdown: ".md" };
+
+export function withExtension(name: string, type: NewFileType): string {
+  const ext = EXTENSIONS[type];
   return name.toLowerCase().endsWith(ext) ? name : name + ext;
 }
 
