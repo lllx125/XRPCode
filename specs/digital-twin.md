@@ -270,6 +270,7 @@ Notes as floating cards in the scene (issue #101). Rendered inside the canvas, n
 ### web/src/twin/model-store.ts
 
 - `modelStore` (module singleton) on IndexedDB database `xrpcode`, stores `twinModels` (key robot id → `{sha256, bytes}`: since #141 only a cache of the robot's `/lib/xrpcode/model.glb`, so a device downloads it once) and `twinThumbnails` (key robot id → `Blob`), in every mode:
+  - `sha256Hex(data: Uint8Array): Promise<string>` (#154): hashes with `crypto.subtle.digest("SHA-256", ...)` when available, falling back to pure TypeScript SHA-256 (FIPS 180-4) when `crypto.subtle` is absent (e.g. plain `http://<robot ip>`).
   - `getModel(robotId): Promise<{sha256: string; bytes: Uint8Array} | null>`, `putModel(robotId, sha256, bytes): Promise<void>` (verifies the SHA-256, ≤ 20 MB), `deleteModel(robotId): Promise<void>`.
   - `getThumbnail(robotId): Promise<Blob | null>`, `putThumbnail(robotId, blob): Promise<void>` (≤ 200 KB), `listThumbnails(): Promise<Record<string, string>>` (object URLs; the previous URL of a replaced thumbnail is revoked).
   - Calls `navigator.storage.persist()` once on first save.
@@ -282,7 +283,7 @@ Decision (2026-12-16, #141, following the 2026-11-16 platform discussion): the c
 - `robotFreeBytes(session): Promise<number>`: `session.exec("import os;s=os.statvfs('/');print(s[0]*s[3])")`, parsed as an integer (same command shape as the Coding Panel's storage bar).
 - `robotModelBudget(session, currentBytes = 0): Promise<number>`: `min(MAX_ROBOT_MODEL_BYTES, free + currentBytes − ROBOT_FREE_RESERVE_BYTES)`, floored at 0 (`currentBytes` is the size of the robot's current `model.glb`, which the new file replaces).
 - `uploadRobotModel(session, bytes, onProgress?)`: `session.mkdir("/lib")`, `session.mkdir("/lib/xrpcode")`, then `session.writeFile(ROBOT_MODEL_PATH, bytes, onProgress)` (atomic through `.tmp` + rename, Connection). Refuses bytes larger than `MAX_ROBOT_MODEL_BYTES` with `RobotModelTooLargeError`.
-- `downloadRobotModel(session, sha256, onProgress?): Promise<Uint8Array>`: `session.readFile(ROBOT_MODEL_PATH, onProgress)`; a missing file throws `RobotModelMissingError`; a SHA-256 (`crypto.subtle.digest`) different from `sha256` also throws `RobotModelMissingError` (the robot holds another file).
+- `downloadRobotModel(session, sha256, onProgress?): Promise<Uint8Array>`: `session.readFile(ROBOT_MODEL_PATH, onProgress)`; a missing file throws `RobotModelMissingError`; a SHA-256 (`sha256Hex`) different from `sha256` also throws `RobotModelMissingError` (the robot holds another file).
 - `useRobotModel(robot: CurrentRobot, model: TwinFile["model"]): { status: "none" | "ready" | "downloading" | "offline" | "busy" | "missing" | "too-large" | "error"; bytes: Uint8Array | null; progress: number; error: string | null; notice: string | null; saving: boolean; retry(): void }` (`notice`: the "only on this computer" text below; `saving`: a migration upload is in flight, shown as the save chip):
   - `model === null` → `none`.
   - Cached (`modelStore.getModel(robotId)` with the same `sha256`) → `ready` with the cached bytes, without touching the robot.
@@ -342,7 +343,7 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 
 ### tests/web/twin/model-store.test.ts (fake-indexeddb, mocked fetch)
 
-- `modelStore` put/get/delete for models and thumbnails; a wrong SHA-256 or a model over 20 MB is refused; `listThumbnails` returns one URL per stored thumbnail and revokes a replaced one.
+- `modelStore` put/get/delete for models and thumbnails; a wrong SHA-256 or a model over 20 MB is refused; `listThumbnails` returns one URL per stored thumbnail and revokes a replaced one; `sha256Hex` falls back to pure-JS SHA-256 when `crypto.subtle` is missing (#154).
 
 ### tests/web/twin/digital-twin.test.tsx (React Three Fiber test renderer)
 
