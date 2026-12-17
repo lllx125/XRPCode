@@ -5,7 +5,10 @@
  * Pure TypeScript: no DOM, no Node built-ins.
  */
 
-export type AgentProviderId = "codex" | "claude";
+/** The agents the chat panel can drive (#171 adds Antigravity). */
+export type AgentProviderId = "codex" | "claude" | "antigravity";
+/** Spec name for the same type. */
+export type ProviderId = AgentProviderId;
 
 /** The user's answer to an approval card. */
 export type ApprovalDecision = "accept" | "accept_for_chat" | "decline";
@@ -36,9 +39,27 @@ export interface ProviderInfo {
   id: AgentProviderId;
   label: string;
   installed: boolean;
+  /** Version of the CLI that will be used, when known. */
+  version: string | null;
+  /** The CLI is installed but older than the app supports (#173). */
+  needsUpdate: boolean;
+  /** The app can install or update this CLI on one click (#173). */
+  canInstall: boolean;
+  /** An install/update started by the app is running. */
+  installing: boolean;
+  /** Message of the last failed install/update, cleared by the next attempt. */
+  installError: string | null;
   signedIn: boolean;
   account: string | null;
+  /** A sign-in started from the page is still waiting for the user. */
+  loginPending: boolean;
   message: string | null;
+}
+
+/** Result of starting a sign-in (#173): Codex returns a device code; others return nothing. */
+export interface LoginStart {
+  verificationUrl?: string;
+  userCode?: string;
 }
 
 export interface Chat {
@@ -59,21 +80,6 @@ export interface Chat {
 export interface ChatDetail {
   chat: Chat;
   events: AgentEvent[];
-}
-
-/** One CLI in `GET /integrations`. */
-export interface CliIntegration {
-  installed: boolean;
-  registered: boolean;
-}
-
-/** `GET /integrations`: status of "use your own Codex / Claude Code" plus the copyable commands. */
-export interface IntegrationsInfo {
-  codex: CliIntegration;
-  claude: CliIntegration;
-  commands: { codex: string; claude: string };
-  /** The MCP server URL the commands register. */
-  mcpUrl: string;
 }
 
 /** Cuts `text` to `MAX_EVENT_TEXT` characters (for `output` and `diff` fields of events). */
