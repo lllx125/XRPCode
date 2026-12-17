@@ -1,7 +1,10 @@
-// The last opened agent chat per robot (specs/agent.md -> "web/src/agent/last-chat.ts").
-// Shared by the Agent tab and the sidebar so both show the same chat.
+// The last opened agent chat per robot and the default agent provider (specs/agent.md -> "web/src/agent/last-chat.ts").
+// Shared across the Agent tab, sidebar, and provider setup.
+import type { AgentProviderId } from "@xrpcode/core";
 
 const key = (robotId: string) => "xrpcode.agent.lastChat." + robotId;
+/** The agent of the last chat created or picked in Settings (spec: `xrpcode.agent.lastProvider`). */
+const LAST_PROVIDER_KEY = "xrpcode.agent.lastProvider";
 
 export function readLastChat(robotId: string): string | null {
   try {
@@ -17,5 +20,21 @@ export function writeLastChat(robotId: string, chatId: string | null): void {
     else localStorage.removeItem(key(robotId));
   } catch {
     /* storage blocked: the choice lasts until reload */
+  }
+}
+
+export function readLastProvider(): string | null {
+  try {
+    return localStorage.getItem(LAST_PROVIDER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastProvider(id: AgentProviderId): void {
+  try {
+    localStorage.setItem(LAST_PROVIDER_KEY, id);
+  } catch {
+    /* storage blocked: falls back to the first ready agent */
   }
 }

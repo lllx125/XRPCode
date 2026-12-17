@@ -7,6 +7,7 @@ import { useTranslation } from "@/site/i18n";
 import { StepBadge } from "./StepBadge";
 import { ProviderLogo } from "./logos";
 import { agentClient } from "./agent-client";
+import { readLastProvider, writeLastProvider } from "./last-chat";
 
 const ORDER: ProviderId[] = ["codex", "claude", "antigravity"];
 const NAMES: Record<ProviderId, string> = { codex: "Codex", claude: "Claude", antigravity: "Antigravity" };
@@ -31,10 +32,11 @@ function Step({ n, title, done, current, children }: { n: number; title: string;
   );
 }
 
-export function ProviderSetup({ initial, onReady }: { initial?: ProviderId; onReady(id: ProviderId): void }) {
+export function ProviderSetup({ initial, onReady, onSelect }: { initial?: ProviderId; onReady(id: ProviderId): void; onSelect?(id: ProviderId): void }) {
   const { t } = useTranslation();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [selected, setSelected] = useState<ProviderId | null>(initial ?? null);
+  const [defaultId, setDefaultId] = useState<string | null>(() => readLastProvider());
   const [device, setDevice] = useState<LoginStart | null>(null);
   const [useKey, setUseKey] = useState(false);
   const [apiKey, setApiKey] = useState("");
@@ -80,6 +82,9 @@ export function ProviderSetup({ initial, onReady }: { initial?: ProviderId; onRe
   };
   const select = (id: ProviderId) => {
     setSelected(id);
+    writeLastProvider(id);
+    setDefaultId(id);
+    onSelect?.(id);
     setError(null);
     setDevice(null);
     setUseKey(false);
@@ -302,6 +307,8 @@ export function ProviderSetup({ initial, onReady }: { initial?: ProviderId; onRe
     antigravity: t("xrpcode.agent.withAntigravity", "Google account"),
   };
 
+  const defaultCard = ordered.find((p) => p.id === defaultId)?.id ?? ordered.find(isReady)?.id ?? null;
+
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-8">
       <div>
@@ -316,6 +323,7 @@ export function ProviderSetup({ initial, onReady }: { initial?: ProviderId; onRe
               ? { cls: "chip-warning", text: t("xrpcode.agent.updateNeeded", "Update needed") }
               : { cls: "", text: t("xrpcode.agent.notSetUp", "Not set up") };
           const active = info?.id === p.id;
+          const isDefault = defaultCard === p.id;
           return (
             <button
               key={p.id}
@@ -324,7 +332,10 @@ export function ProviderSetup({ initial, onReady }: { initial?: ProviderId; onRe
               onClick={() => select(p.id)}
               className={`card card-interactive flex flex-col items-start gap-2 p-4 text-left ${active ? "ring-2 ring-brand" : ""}`}
             >
-              <ProviderLogo id={p.id} size={32} className="text-fg" />
+              <div className="flex w-full items-start justify-between gap-2">
+                <ProviderLogo id={p.id} size={32} className="text-fg" />
+                {isDefault && <span className="chip chip-brand">{t("xrpcode.agent.default", "Default")}</span>}
+              </div>
               <span className="font-semibold text-fg">{NAMES[p.id]}</span>
               <span className="text-sm text-muted">{signInWith[p.id]}</span>
               <span className={`chip ${chip.cls}`}>{chip.text}</span>

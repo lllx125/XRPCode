@@ -273,3 +273,36 @@ describe("New chat title update (#192)", () => {
     expect(row().textContent).toBe("Drive forward 10 cm");
   });
 });
+
+// #178: selecting an agent card in Settings sets it as default for New chat and shows a "Default" badge.
+describe("Agent Settings default (#178)", () => {
+  const twoReady = [ready[0], { ...ready[1], signedIn: true, account: "key" }, ready[2]];
+
+  it("selecting a ready card in Settings marks it Default and makes New chat use it", async () => {
+    client.providers.mockResolvedValue(twoReady);
+    client.chats.mockResolvedValue([]);
+    client.createChat.mockResolvedValue({ ...chat, id: "c4", provider: "claude" });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    const claudeCard = await screen.findByRole("button", { name: /Claude/ });
+    fireEvent.click(claudeCard);
+    expect(localStorage.getItem("xrpcode.agent.lastProvider")).toBe("claude");
+    expect(claudeCard.textContent).toContain("Default");
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    await waitFor(() => expect(client.createChat).toHaveBeenCalledWith("r1", "claude"));
+  });
+
+  it("selecting an unready card writes lastProvider and shows Default while New chat falls back", async () => {
+    client.providers.mockResolvedValue(twoReady);
+    client.chats.mockResolvedValue([]);
+    client.createChat.mockResolvedValue({ ...chat, id: "c5", provider: "codex" });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    const agyCard = await screen.findByRole("button", { name: /Antigravity/ });
+    fireEvent.click(agyCard);
+    expect(localStorage.getItem("xrpcode.agent.lastProvider")).toBe("antigravity");
+    expect(agyCard.textContent).toContain("Default");
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    await waitFor(() => expect(client.createChat).toHaveBeenCalledWith("r1", "codex"));
+  });
+});

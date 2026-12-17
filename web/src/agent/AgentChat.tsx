@@ -6,7 +6,7 @@ import type { AgentProviderId, Chat, ProviderInfo } from "@xrpcode/core";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { useTranslation } from "@/site/i18n";
 import { agentClient } from "./agent-client";
-import { readLastChat, writeLastChat } from "./last-chat";
+import { readLastChat, readLastProvider, writeLastChat, writeLastProvider } from "./last-chat";
 import { applyFirstMessageTitle, ChatView } from "./ChatView";
 import { ProviderSetup } from "./ProviderSetup";
 import { ProviderLogo } from "./logos";
@@ -14,25 +14,8 @@ import { ProviderLogo } from "./logos";
 /** Agent order for the default choice and the New chat menu. */
 const IDS: AgentProviderId[] = ["codex", "claude", "antigravity"];
 const NAMES: Record<AgentProviderId, string> = { codex: "Codex", claude: "Claude", antigravity: "Antigravity" };
-/** The agent of the last chat created in this browser (spec: `xrpcode.agent.lastProvider`). */
-const LAST_PROVIDER_KEY = "xrpcode.agent.lastProvider";
 
 const isReady = (p?: ProviderInfo) => !!p && p.installed && !p.needsUpdate && p.signedIn;
-
-function readLastProvider(): string | null {
-  try {
-    return localStorage.getItem(LAST_PROVIDER_KEY);
-  } catch {
-    return null;
-  }
-}
-function writeLastProvider(id: AgentProviderId): void {
-  try {
-    localStorage.setItem(LAST_PROVIDER_KEY, id);
-  } catch {
-    /* storage unavailable: the default falls back to the first ready agent */
-  }
-}
 
 export function AgentChat({ robot }: { robot: CurrentRobot }) {
   const { t } = useTranslation();
@@ -42,6 +25,7 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [chats, setChats] = useState<Chat[]>([]);
   const [chatId, setChatId] = useState<string | null>(null);
+  const [lastProvider, setLastProvider] = useState<string | null>(() => readLastProvider());
   const [error, setError] = useState<string | null>(null);
 
   const loadProviders = useCallback(() => {
@@ -72,8 +56,7 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
   }, [robotId, chatId]);
 
   const readyIds = IDS.filter((id) => isReady(providers?.find((p) => p.id === id)));
-  const last = readLastProvider();
-  const defaultAgent: AgentProviderId | null = readyIds.find((id) => id === last) ?? readyIds[0] ?? null;
+  const defaultAgent: AgentProviderId | null = readyIds.find((id) => id === lastProvider) ?? readyIds[0] ?? null;
   const selected = chats.find((c) => c.id === chatId);
   const selectedInfo = selected ? providers?.find((p) => p.id === selected.provider) : undefined;
 
@@ -83,6 +66,7 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
     try {
       const chat = await agentClient.createChat(robotId, id);
       writeLastProvider(id);
+      setLastProvider(id);
       setChats((c) => [chat, ...c]);
       setChatId(chat.id);
       setShowSetup(false); // a new chat replaces the setup page (#174)
@@ -115,7 +99,7 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
   // The setup page shows when asked for (Settings), when no agent is ready, or when the selected
   // chat's agent is not ready; it opens at that agent.
   const needSetup = !!providers && (showSetup || readyIds.length === 0 || (!!selected && !isReady(selectedInfo)));
-  const setupAt: AgentProviderId = (selected && !isReady(selectedInfo) ? selected.provider : null) ?? defaultAgent ?? "codex";
+  const setupAt: AgentProviderId = (selected && !isReady(selectedInfo) ? selected.provider : null) ?? IDS.find((id) => id === lastProvider) ?? defaultAgent ?? "codex";
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg md:flex-row">
@@ -195,6 +179,7 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
           {needSetup ? (
             <ProviderSetup
               initial={setupAt}
+              onSelect={(id) => setLastProvider(id)}
               onReady={() => {
                 setShowSetup(false);
                 loadProviders();
