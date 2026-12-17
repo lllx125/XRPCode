@@ -307,7 +307,7 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 - Left column (collapsible on phones; #175, no provider selector), top to bottom:
   - **Settings**: a full-width ghost row button, lucide `Settings` icon + the label "Settings"; opens `<ProviderSetup>` (set up, sign in or out, switch account). Shown as selected (`aria-pressed`) while the setup page is open.
   - **+ New chat** (primary button): creates a chat with the default agent and selects it (closing the setup page). Default agent = `localStorage["xrpcode.agent.lastProvider"]` when that agent is ready, else the first ready one in the order Codex, Claude, Antigravity. When two or more agents are ready, a chevron button joined to New chat opens a menu of the ready agents (`<ProviderLogo>` + name); picking one creates the chat with it. Every chat created stores its agent as `lastProvider`. No agent ready: New chat is disabled.
-  - A divider (`border-t border-line`), then the robot's chat history (each row: the chat agent's logo, title, rename, delete).
+  - A divider (`border-t border-line`), then the robot's chat history (each row: the chat agent's logo, title, rename, delete). When `<ChatView>` reports a user message (`onUserMessage`), a chat still titled `"New chat"` is updated in place to the normalized first 60 characters without reloading (#192).
 - Main: `<ProviderSetup>` when the setup page is open (Settings), when no agent is ready, or when the selected chat's agent is not ready (opened at that agent); else `<ChatView>` for the selected chat, or the "Start a new chat" hint. `ProviderSetup.onReady(id)` closes the setup page. No terminal/MCP section (#173).
 - Effects never return a value other than a cleanup function (#174): effect bodies are blocks, not expression arrows.
 - Without a robot id (never connected): "Connect the robot once to start a chat" (chats are per robot).
@@ -321,10 +321,11 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 
 - `<AgentSidebar robot: CurrentRobot onClose()>` (decision 2026-12-03, issue #75): a narrow agent panel the robot shell shows next to any subpage except Agent, on laptops in app mode only (never on phones: phones only drive and run programs).
 - Header: "Agent", the chat's title, **Open full screen** (link to `subpageHref(slug, "agent")`, `Maximize2` icon), close button (`aria-label="Close agent sidebar"`) → `onClose`.
-- Body: `<ChatView slug chatId>` for the **last opened chat only** (`readLastChat(robotId)` if `agentClient.chats(robotId)` still lists it, else the newest chat; no chat list or provider selector). No chat (or no robot id): "No chat yet." with a link "Start one in the Agent tab" to the Agent subpage.
+- Body: `<ChatView slug chatId onUserMessage>` for the **last opened chat only** (`readLastChat(robotId)` if `agentClient.chats(robotId)` still lists it, else the newest chat; no chat list or provider selector; updates the header title from `"New chat"` on the first user message, #192). No chat (or no robot id): "No chat yet." with a link "Start one in the Agent tab" to the Agent subpage.
 
 ### web/src/agent/ChatView.tsx
 
+- `<ChatView slug chatId onUserMessage?>`: calls `onUserMessage(text)` when a send succeeds or a `user` event arrives on the socket (#192).
 - Messages: user bubbles; assistant text rendered as markdown (`react-markdown` + GFM, code blocks highlighted, links to `/docs` open in a new tab); `delta` text appended live.
 - Tool cards (collapsed by default): name, short input, status spinner/check/error, output in a scroll box. `file_change` cards show the diff (unified, with "Open in editor" → `/(slug)/code?open=/<path>`).
 - Approval cards: summary, details, **Allow**, **Allow for this chat**, **Decline**. While one is pending, the input box shows "Waiting for your approval".
@@ -427,7 +428,7 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 - The chat stored by `writeLastChat` is selected on load when still listed; choosing another chat stores it.
 - `AgentSidebar`: shows `ChatView` for the stored last chat, falls back to the newest chat, shows "No chat yet." with a link to `/robot/<slug>/agent` when there is none, and the close button calls `onClose`.
 - `ProviderSetup` (#173): three cards with logos and status chips; Install calls `install(id)` and shows the spinner while `installing`; Codex sign-in shows the returned user code and opens the verification URL; Claude's Save calls the API-key route; a ready provider shows **Start chatting**, which calls `onReady`. No terminal/MCP section is rendered.
-- Not-ready providers show `ProviderSetup`; deltas render live and are replaced by the final message; approval buttons call `resolve` with the right decision; Stop calls `interrupt`; a `file_change` card links to the Code subpage with `?open=`.
+- Not-ready providers show `ProviderSetup`; deltas render live and are replaced by the final message; approval buttons call `resolve` with the right decision; Stop calls `interrupt`; a `file_change` card links to the Code subpage with `?open=`; sending the first message in a `"New chat"` updates its title in the list without reloading (#192).
 
 ## Implementation notes (as built)
 

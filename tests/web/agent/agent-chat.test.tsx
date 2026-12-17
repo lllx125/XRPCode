@@ -251,3 +251,25 @@ describe("ChatView unmount", () => {
     }
   });
 });
+
+// #192: sending the first message in a New chat updates its row in the list without reloading.
+describe("New chat title update (#192)", () => {
+  it("updates a 'New chat' row to the first message's first words on send", async () => {
+    client.chats.mockResolvedValue([]);
+    client.createChat.mockResolvedValue({ ...chat, id: "c2", title: "New chat" });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New chat" }));
+    await waitFor(() => expect(client.subscribe).toHaveBeenCalledWith("c2", expect.any(Function), expect.any(Function)));
+    const row = () => screen.getByRole("button", { current: true });
+    expect(row().textContent).toBe("New chat");
+
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "  Drive   forward   10 cm  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(client.send).toHaveBeenCalledWith("c2", "Drive   forward   10 cm"));
+    await waitFor(() => expect(row().textContent).toBe("Drive forward 10 cm"));
+
+    // Subsequent messages do not overwrite the title.
+    act(() => emit({ type: "user", text: "Second message" }));
+    expect(row().textContent).toBe("Drive forward 10 cm");
+  });
+});

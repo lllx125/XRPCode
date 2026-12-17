@@ -8,7 +8,7 @@ import type { CurrentRobot } from "@/site/RobotContext";
 import { useTranslation } from "@/site/i18n";
 import { subpageHref } from "@/site/routes";
 import { agentClient } from "./agent-client";
-import { ChatView } from "./ChatView";
+import { applyFirstMessageTitle, ChatView } from "./ChatView";
 import { readLastChat } from "./last-chat";
 
 export function AgentSidebar({ robot, onClose }: { robot: CurrentRobot; onClose(): void }) {
@@ -56,7 +56,11 @@ export function AgentSidebar({ robot, onClose }: { robot: CurrentRobot; onClose(
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {chat ? (
-          <ChatView slug={robot.slug} chatId={chat.id} />
+          <ChatView
+            slug={robot.slug}
+            chatId={chat.id}
+            onUserMessage={(text) => setChat((c) => (c ? applyFirstMessageTitle(c, text) : c))}
+          />
         ) : (
           loaded && (
             <p className="p-4 text-sm text-muted">

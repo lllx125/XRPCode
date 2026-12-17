@@ -7,7 +7,7 @@ import type { CurrentRobot } from "@/site/RobotContext";
 import { useTranslation } from "@/site/i18n";
 import { agentClient } from "./agent-client";
 import { readLastChat, writeLastChat } from "./last-chat";
-import { ChatView } from "./ChatView";
+import { applyFirstMessageTitle, ChatView } from "./ChatView";
 import { ProviderSetup } from "./ProviderSetup";
 import { ProviderLogo } from "./logos";
 
@@ -201,7 +201,11 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
               }}
             />
           ) : chatId ? (
-            <ChatView slug={robot.slug} chatId={chatId} />
+            <ChatView
+              slug={robot.slug}
+              chatId={chatId}
+              onUserMessage={(text) => setChats((list) => list.map((c) => (c.id === chatId ? applyFirstMessageTitle(c, text) : c)))}
+            />
           ) : (
             <div className="mx-auto flex max-w-md flex-col items-center px-6 py-16 text-center">
               <div aria-hidden="true" className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-brand to-brand-2 text-brand-fg">

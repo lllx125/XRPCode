@@ -4,7 +4,7 @@ import { ArrowUp, Check, FileDiff, ShieldQuestion, Square, Wrench } from "lucide
 import { Link } from "react-router";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { AgentEvent, ApprovalDecision } from "@xrpcode/core";
+import type { AgentEvent, ApprovalDecision, Chat } from "@xrpcode/core";
 import { useTranslation } from "@/site/i18n";
 import { subpageHref } from "@/site/routes";
 import { agentClient } from "./agent-client";
@@ -68,12 +68,23 @@ export function reduce(s: ViewState, e: AgentEvent): ViewState {
   }
 }
 
-export function ChatView({ slug, chatId }: { slug: string; chatId: string }) {
+const DEFAULT_TITLE = "New chat";
+
+/** Renames a still-untitled chat from its first user message, matching ChatStore.append (#192). */
+export function applyFirstMessageTitle(chat: Chat, text: string): Chat {
+  if (chat.title && chat.title !== DEFAULT_TITLE) return chat;
+  const next = text.replace(/\s+/g, " ").trim().slice(0, 60);
+  return next ? { ...chat, title: next } : chat;
+}
+
+export function ChatView({ slug, chatId, onUserMessage }: { slug: string; chatId: string; onUserMessage?: (text: string) => void }) {
   const { t } = useTranslation();
   const [state, setState] = useState<ViewState>(EMPTY);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const onUserMessageRef = useRef(onUserMessage);
+  onUserMessageRef.current = onUserMessage;
 
   // Load history, then follow the live socket. A reconnect replays the running turn, so the
   // history is reloaded first on every (re)open to avoid duplicates.
@@ -86,7 +97,15 @@ export function ChatView({ slug, chatId }: { slug: string; chatId: string }) {
         (e: Error) => alive && setError(e.message),
       );
     };
-    const unsubscribe = agentClient.subscribe(chatId, (e) => alive && setState((s) => reduce(s, e)), reload);
+    const unsubscribe = agentClient.subscribe(
+      chatId,
+      (e) => {
+        if (!alive) return;
+        setState((s) => reduce(s, e));
+        if (e.type === "user") onUserMessageRef.current?.(e.text);
+      },
+      reload,
+    );
     return () => {
       alive = false;
       unsubscribe();
@@ -106,6 +125,7 @@ export function ChatView({ slug, chatId }: { slug: string; chatId: string }) {
     setError(null);
     try {
       await agentClient.send(chatId, message);
+      onUserMessageRef.current?.(message);
     } catch (e) {
       setError((e as Error).message);
       setText(message);
