@@ -13,11 +13,6 @@ These docs collect everything you need while working with the robot.
 | [Control panels](control-panels.md) | Design your own gamepad layouts for the Control page: widgets, named inputs (`$lights`), keys and gamepad maps. |
 | [XRPCode Official Issues](xrpcode-official-issues/index.md) | Known problems in the official XRP software (Bluetooth, Wi-Fi, firmware) and how XRPCode works around them. |
 
-## XRPCode source & issues
-
-- [XRPCode GitHub repository](https://github.com/lllx125/XRPCode): public source code for the XRPCode website and xrpVibe desktop app.
-- [Issue tracker](https://github.com/lllx125/XRPCode/issues): report bugs (`Bug` label) or check known issues.
-
 ## Official XRP resources
 
 - [XRPCode (official editor)](https://xrpcode.wpi.edu): the official browser IDE for the XRP.
