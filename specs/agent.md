@@ -63,9 +63,9 @@ Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.te
 
 ## Imports
 
-- Connection (app side, `app/src/connection/manager.ts`): `ConnectionManager.summaries()`, `.session(robotId)`, `.addListener()`, `.onSession()`; `ManagedSession`.
+- Connection (app side, `app/src/connection/manager.ts`): `ConnectionManager.summaries()`, `.session(robotId)`, `.connect()`, `.disconnect()`, `.switch()`, `.addListener()`, `.onSession()`; `ManagedSession`.
 - Connection (`@xrpcode/core`): `RobotSession` (`info`, `refreshInfo`, `exec`, `run`, `stop`, `listDir`, `readFile`, `onConsole`, `running`), `ExecResult`, `DirEntry`, `RobotError`, `RobotBusyError`, `resolveSlug`, `formatSlug`, `SYSTEM_PATHS`; Coding Panel's `FileStatus`, `SyncResult` (`core/src/workspace/types.ts`).
-- Coding Panel (app side, `app/src/workspace/manager.ts`): `WorkspaceManager.workspace(robotId)`, `Workspace.status`, `.pull`, `.upload`, `WorkspaceManager.path(robotId)`; `gitCommitPush`, `gitStatus` (`app/src/workspace/git.ts`); on the website `CommitPushDialog`, `workspaceClient`, `useCodingStore`, `editorSelection`.
+- Coding Panel (app side, `app/src/workspace/manager.ts`): `WorkspaceManager.workspace(robotId)`, `Workspace.status`, `.pull`, `.upload`, `WorkspaceManager.path(robotId)`; `gitCommitPush`, `gitStatus` (`app/src/workspace/git.ts`); on the website `setupWifi`, `readConfig`, `setName` (`xrp-local`), `restart` (Robot setup), `loadSavedNetworks`, `CommitPushDialog`, `workspaceClient`, `useCodingStore`, `editorSelection`.
 - Digital Twin: `parseTwin` rules and the `/lib/xrpcode/twin.json` format (`specs/digital-twin.md` → `twin-file.ts`), read as a file (the app re-implements only the JSON parse; unknown fields are passed through).
 - Doc: `/docs/<page>.md`, `/llms.txt`, `/docs-index.json` on the website (`specs/doc.md`).
 - App shell: `dataDir()`, `Settings` (`codexPath`), `readJsonFile` / `writeJsonFile`, `HttpError`; App shell registers `routes` at `/api/agent` and hands `/mcp` to `mcpHandler`; the `/mcp` security rule (`specs/app-shell.md` → `security.ts`).
@@ -108,7 +108,7 @@ The link between the app and the robot pages open in the browser.
   - `isOpen(robotId): boolean`.
   - `request<T>(robotId, action: PageAction, args?, timeoutMs = 10 000): Promise<T>`: sends `{type: "request", id, action, args}` and waits for `{type: "reply", id, result}` or `{type: "reply", id, error}`. No page open → `ToolError("The robot's page is not open. Ask the student to open the robot on the XRPCode website, on this computer.")`; an error reply → `ToolError(error)`; no answer in time → `ToolError("The robot's page did not answer.")`.
   - Malformed messages are ignored.
-- `PageAction`: `"current_page" | "open_page" | "screenshot" | "git_setup"`.
+- `PageAction`: `"current_page" | "open_page" | "screenshot" | "git_setup" | "configure_wifi" | "robot_settings"`.
 
 ### app/src/agent/tools.ts
 
@@ -139,6 +139,11 @@ The link between the app and the robot pages open in the browser.
 | `current_page` | read | `robot?` | `{robot: slug, subpage, openFile: string \| null, selection: {text, startLine, endLine} \| null}` of the open robot page (#189) |
 | `open_page` | act | `robot?`, `subpage`: `code`, `control`, `robot`, `connection`, `agent`; `file?` (robot path, only with `code`) | `{opened: subpage}` (#189) |
 | `page_screenshot` | read | `robot?`, `target="page"`: `page` or `twin` | `ImageResult` (PNG) (#189) |
+| `connect` | act | `robot?`, `transport?`: `usb`, `bluetooth`, `wifi` | `{robot, transport, state, running}` after `manager.connect` (#190) |
+| `disconnect` | act | `robot?` | `{robot, transport, state, running}` after `manager.disconnect` (#190) |
+| `switch_transport` | act | `robot?`, `transport`: `usb`, `bluetooth`, `wifi`, `auto` | `{robot, transport, state, running}` after `manager.switch` (`auto` = `null`) (#190) |
+| `configure_wifi` | act | `robot?`, `ssid`, `password?` | `{ip, restarted: true, robot: {robot, transport, state, running}}`, see below (#190) |
+| `robot_settings` | act | `robot?`, `name?` | `{name, wirelessMode: "wifi" \| "bluetooth", wifiNetwork: string \| null}`; `name` renames the robot first (#190) |
 | `docs_index` | read | – | `/llms.txt` |
 | `docs_search` | read | `query` | search results |
 | `docs_read` | read | `path` | page markdown |
@@ -150,6 +155,9 @@ The link between the app and the robot pages open in the browser.
 - `run_scratch` (#186): `readScratch(folder, path, 64 KB)`, approval (the detail shows the code), then `session.run(path, cb, source)`: the code runs through the raw REPL and is never written to the robot. Refused while a program runs. Output and `wait_s` as in `run_program`.
 - `exec_python` refuses code longer than 4 KB and while a program runs.
 - `commit_and_push` (#191): the Code page's **Commit & push** (`gitCommitPush(path, syncDir, message)` of Coding Panel's `git.ts`), run by the app itself, so an agent whose sandbox has no network can still push, with one approval. Needs no robot connection. When Git has no identity, is not signed in, or has no credential manager (`git_identity`, `git_auth`, `gcm_missing`), the page opens its Commit & push dialog at that step with the message filled in (`git_setup`, args `{setup, message}`) and the tool fails with `ToolError("<reason> The robot's page now asks the student for it and pushes from there; wait until the student says it is done.")`; without an open page the text asks to open the Code page and use Commit & push. Other failures return git's own output.
+- Connection tools (#190): `connect`, `disconnect` and `switch_transport` do what the Connection page's buttons do and need no open page. In a chat `connect` is about the chat's robot, also while it is disconnected.
+- `configure_wifi` (#190): done by the open page (`configure_wifi`, up to 180 s) on the same path as the Wi-Fi setup dialog: `setupWifi` (tests the network on the robot, saves only what works), then `restart` with reconnect. Refused while a program runs and while the robot is connected over Wi-Fi (use USB or Bluetooth). Without `password` the page uses the network remembered in this browser; an unknown network fails with a text that asks the student to use **Set up Wi-Fi** on the Connection page. The password is never shown in the approval (`"(hidden)"`). The tool description tells agents not to ask for passwords first, because a chat goes to the agent's provider.
+- `robot_settings` (#190): done by the open page (`readConfig`, `setName`); asks for approval only when `name` is given. Invalid names (`isValidName`) are refused before the approval.
 - The page tools (#189) go through `PageBridge.request`; they never talk to the robot. `page_screenshot` waits up to 30 s.
 - `stop_program` and `open_page` are always allowed without approval (they do not touch files or move the robot).
 - Every other `act` tool call passes through `approvals.check(ctx.chatId, call)` first (see below).
@@ -357,6 +365,9 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
   - `open_page {subpage, file?}`: `navigate(subpageHref(...))`; `robot` is the `twin` route; `file` becomes `?open=<path>`.
   - `screenshot {target}`: `takeScreenshot(target)`.
   - `git_setup {setup, message}`: shows `CommitPushDialog` with `initialSetup`, `initialMessage`; folder and remote from `workspaceClient.info` / `gitStatus`.
+  - `configure_wifi {ssid, password?}` (#190): password from the arguments, else from `loadSavedNetworks()`; `setupWifi`, then `restart(session, () => reconnect(robotId))`; a typed password is remembered only when the browser's "remember" choice is on (as in the dialog); a `WifiFailedError` becomes a plain sentence for its `wifiFailureReason`.
+  - `robot_settings {name?}` (#190): `setName` when given, then `readConfig` → `{name, wirelessMode, wifiNetwork}`.
+  - Without a session both fail with "The robot is disconnected; ask the student to reconnect it."
   - An exception becomes the reply's `error`.
 
 ### web/src/agent/screenshot.ts (#189)
@@ -452,7 +463,7 @@ Modeled on WALI's account panel: one click per step, the page checks progress by
 
 ### tests/web/agent/page-bridge.test.tsx (#189, #191; `appSocket` mocked)
 
-- Sends `active` on open and focus; `current_page` reports subpage, file and selection; `open_page` navigates (with `?open=`); a failing action answers with `error`; `git_setup` shows the dialog with the message.
+- Sends `active` on open and focus; `current_page` reports subpage, file and selection; `open_page` navigates (with `?open=`); a failing action answers with `error`; `git_setup` shows the dialog with the message. `configure_wifi` uses the remembered password, restarts, and explains failures; `robot_settings` renames and reads (#190).
 
 ### tests/app/agent/bundle-esm.test.ts
 
@@ -482,6 +493,7 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 - There is no `write_robot_file` tool.
 
 - `commit_and_push`: commits through a mocked `gitCommitPush`; `git_auth` asks the page for `git_setup` and fails with the explanation; without a page the text names the Code page. `current_page`, `open_page` (file only with `code`) and `page_screenshot` (an `ImageResult`) forward to the page. (#189, #191)
+- `connect`, `disconnect`, `switch_transport` (`auto` → `null`) call the manager and return the new state; `configure_wifi` is refused over Wi-Fi and hides the password in the approval; `robot_settings` asks only when it renames. (#190)
 
 ### tests/app/agent/approvals.test.ts
 

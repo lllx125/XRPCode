@@ -35,6 +35,16 @@ function summarize(call: ApprovalCall): string {
       return `Upload workspace files to ${robot}`;
     case "pull_files":
       return `Download files from ${robot} to the workspace`;
+    case "connect":
+      return `Connect to ${robot}${call.args.transport ? ` over ${String(call.args.transport)}` : ""}`;
+    case "disconnect":
+      return `Disconnect ${robot}`;
+    case "switch_transport":
+      return `Switch the connection of ${robot} to ${String(call.args.transport)}`;
+    case "configure_wifi":
+      return `Set up Wi-Fi "${String(call.args.ssid)}" on ${robot} and restart it`;
+    case "robot_settings":
+      return `Rename ${robot} to ${String(call.args.name)}`;
     case "commit_and_push":
       return `Commit and push the project folder of ${robot}: "${String(call.args.message)}"`;
     case "exec_python":

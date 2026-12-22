@@ -1,6 +1,6 @@
 // The XRP tool table shared by the MCP server and the chat bridge.
 import { z, type ZodRawShape } from "zod";
-import { RobotBusyError, RobotError, TransportClosedError, formatSlug, shortIdFromId, type ExecResult, type RobotSession, type RobotSummary } from "@xrpcode/core";
+import { isValidName, RobotBusyError, RobotError, TransportClosedError, formatSlug, shortIdFromId, type ExecResult, type RobotSession, type RobotSummary } from "@xrpcode/core";
 import { HttpError } from "../errors.js";
 import type { ApprovalBroker } from "./approvals.js";
 import type { ChatStore } from "./chats.js";
@@ -43,6 +43,8 @@ const GIT_SETUP: Record<string, string> = {
   gcm_missing: "Git has no way to sign in to GitHub on this computer.",
 };
 
+/** Installing the robot service over Bluetooth, joining and restarting take a while. */
+const WIFI_SETUP_TIMEOUT_MS = 180_000;
 const SCREENSHOT_TIMEOUT_MS = 30_000;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_EXEC_BYTES = 4 * 1024;
@@ -140,6 +142,17 @@ export class XrpTools {
 
   private summary(id: string): RobotSummary | undefined {
     return this.manager.summaries().find((s) => s.id === id);
+  }
+
+  /** What the connection tools (#190) report: how the robot is connected now. */
+  private connectionState(id: string) {
+    const s = this.summary(id);
+    return {
+      robot: this.label(id),
+      transport: s?.connection?.transport ?? null,
+      state: s?.connection?.state ?? "disconnected",
+      running: s?.running ?? false,
+    };
   }
 
   private slugOf(s: RobotSummary): string | null {
@@ -458,6 +471,76 @@ export class XrpTools {
           const id = await this.robotId(ctx, a.robot);
           const shot = await this.pages.request<{ data: string; mimeType: string }>(id, "screenshot", { target: a.target ?? "page" }, SCREENSHOT_TIMEOUT_MS);
           return new ImageResult(shot.data, shot.mimeType);
+        },
+      },
+      {
+        name: "connect",
+        kind: "act",
+        description: "Connect a robot the app knows (see list_robots), over the best transport or the one you name.",
+        input: { robot: robotArg, transport: z.enum(["usb", "bluetooth", "wifi"]).optional().describe("Default: the best available") },
+        handler: async (a, ctx) => {
+          const id = await this.robotId(ctx, a.robot);
+          await this.approve(ctx, "connect", this.label(id), a);
+          await mgr.connect(id, { transport: a.transport });
+          return this.connectionState(id);
+        },
+      },
+      {
+        name: "disconnect",
+        kind: "act",
+        description: "Disconnect the robot from this computer.",
+        input: { robot: robotArg },
+        handler: async (a, ctx) => {
+          const id = await this.robotId(ctx, a.robot);
+          await this.approve(ctx, "disconnect", this.label(id), a);
+          await mgr.disconnect(id);
+          return this.connectionState(id);
+        },
+      },
+      {
+        name: "switch_transport",
+        kind: "act",
+        description: "Switch the robot's connection to USB, Bluetooth or Wi-Fi and stay on it; auto goes back to the automatic choice.",
+        input: { robot: robotArg, transport: z.enum(["usb", "bluetooth", "wifi", "auto"]) },
+        handler: async (a, ctx) => {
+          const id = await this.robotId(ctx, a.robot);
+          await this.approve(ctx, "switch_transport", this.label(id), a);
+          await mgr.switch(id, a.transport === "auto" ? null : a.transport);
+          return this.connectionState(id);
+        },
+      },
+      {
+        name: "configure_wifi",
+        kind: "act",
+        description:
+          "Set up Wi-Fi on the robot (connected over USB or Bluetooth) and restart it. The robot tests the network first; only 2.4 GHz networks work, enterprise networks (eduroam) do not. Leave out the password to use a network remembered in the student's browser. Do not ask for a password first: this chat is sent to the agent's provider. Needs the robot's page open.",
+        input: { robot: robotArg, ssid: z.string().min(1).max(32), password: z.string().max(63).optional().describe('"" for an open network') },
+        handler: async (a, ctx) => {
+          const { id, session, label } = await this.target(ctx, a.robot);
+          this.requireIdle(session);
+          if (this.summary(id)?.connection?.transport === "wifi") {
+            throw new ToolError("The robot is connected over Wi-Fi. Switch to USB or Bluetooth first, then set up the new network.");
+          }
+          const shown = { ssid: a.ssid, ...(a.password === undefined ? {} : { password: "(hidden)" }) };
+          await this.approve(ctx, "configure_wifi", label, shown);
+          const { ip } = await this.pages.request<{ ip: string }>(id, "configure_wifi", { ssid: a.ssid, password: a.password }, WIFI_SETUP_TIMEOUT_MS);
+          return { ip, restarted: true, robot: this.connectionState(id) };
+        },
+      },
+      {
+        name: "robot_settings",
+        kind: "act",
+        description:
+          "The robot's saved settings: name, wireless mode, Wi-Fi network. Pass name to rename the robot (1-24 lowercase letters, digits and dashes). Needs the robot's page open.",
+        input: { robot: robotArg, name: z.string().optional().describe("New name") },
+        handler: async (a, ctx) => {
+          const { id, session, label } = await this.target(ctx, a.robot);
+          this.requireIdle(session);
+          if (a.name !== undefined) {
+            if (!isValidName(a.name)) throw new ToolError("A robot name has 1-24 lowercase letters, digits and dashes.");
+            await this.approve(ctx, "robot_settings", label, { name: a.name });
+          }
+          return this.pages.request(id, "robot_settings", { name: a.name }, 30_000);
         },
       },
       {

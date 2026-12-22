@@ -7,11 +7,25 @@ import { editorSelection } from "@/coding/editor-selection";
 import type { GitSetup } from "@/coding/repo/RepoDialogs";
 import { useCodingStore } from "@/coding/store";
 import { workspaceClient } from "@/coding/workspace-client";
+import { loadSavedNetworks, rememberChoice, rememberNetwork } from "@/components/connection/saved-networks";
 import { appSocket } from "@/connection/app-client";
+import { useConnection } from "@/connection/react";
+import { restart } from "@/robot-setup/updates";
+import { useCurrentRobot } from "@/site/RobotContext";
 import { subpageHref, type SubpageId } from "@/site/routes";
+import { readConfig, setName, wirelessMode } from "@/xrp-local/robot-config";
+import { setupWifi, wifiFailureReason, type WifiFailedError } from "@/xrp-local/wifi";
 import { takeScreenshot } from "./screenshot";
 
 const CommitPushDialog = lazy(() => import("@/coding/repo/RepoDialogs").then((m) => ({ default: m.CommitPushDialog })));
+
+/** Why the robot could not join, for the agent (the dialog has its own translated texts). */
+const WIFI_FAILURES: Record<ReturnType<typeof wifiFailureReason>, string> = {
+  wrong_password: "Wrong Wi-Fi password.",
+  not_found: "Network not found. The robot only sees 2.4 GHz networks; check the name and move closer.",
+  no_ip: "The robot reached the network but got no address. Networks with a login page or device registration may block it.",
+  failed: "The robot could not join the network. Enterprise networks such as eduroam are not supported.",
+};
 
 export interface PageBridgeProps {
   robotId: string;
@@ -30,7 +44,35 @@ interface PushDialog {
 
 export function PageBridge({ robotId, slug, subpage }: PageBridgeProps) {
   const navigate = useNavigate();
+  const { session } = useCurrentRobot();
+  const { reconnect } = useConnection();
   const [push, setPush] = useState<PushDialog | null>(null);
+
+  const requireSession = () => {
+    if (!session) throw new Error("The robot is disconnected; ask the student to reconnect it.");
+    return session;
+  };
+
+  /** The Wi-Fi dialog's path (#190): test and save on the robot, then restart it onto the network. */
+  const configureWifi = async (ssid: string, typed?: string): Promise<{ ip: string }> => {
+    const robot = requireSession();
+    const password = typed ?? loadSavedNetworks().find((n) => n.ssid === ssid)?.password;
+    if (password === undefined) {
+      throw new Error(`This browser does not remember "${ssid}". Ask the student to use Set up Wi-Fi on the Connection page and type the password there.`);
+    }
+    let ip: string;
+    try {
+      ({ ip } = await setupWifi(robot, { ssid, password }));
+    } catch (e) {
+      const { code, status } = e as WifiFailedError;
+      throw code === "wifi_failed" ? new Error(WIFI_FAILURES[wifiFailureReason(status)]) : e;
+    }
+    if (typed !== undefined && rememberChoice()) rememberNetwork(ssid, typed);
+    await restart(robot, async () => {
+      await reconnect(robotId);
+    });
+    return { ip };
+  };
 
   const answer = async ({ action, args }: AppToPage): Promise<unknown> => {
     switch (action) {
@@ -61,6 +103,14 @@ export function PageBridge({ robotId, slug, subpage }: PageBridgeProps) {
           remote: git.remote,
         });
         return null;
+      }
+      case "configure_wifi":
+        return configureWifi(String(args.ssid), typeof args.password === "string" ? args.password : undefined);
+      case "robot_settings": {
+        const robot = requireSession();
+        if (typeof args.name === "string") await setName(robot, args.name);
+        const config = await readConfig(robot);
+        return { name: config.name, wirelessMode: wirelessMode(config), wifiNetwork: config.wifi?.ssid ?? null };
       }
       default:
         throw new Error("This page does not know that request; reload it.");

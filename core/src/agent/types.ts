@@ -123,7 +123,7 @@ export interface Chat {
 }
 
 /** What an agent tool can ask of the open robot page (#189, #191). */
-export type PageAction = "current_page" | "open_page" | "screenshot" | "git_setup";
+export type PageAction = "current_page" | "open_page" | "screenshot" | "git_setup" | "configure_wifi" | "robot_settings";
 
 /** App → page, over `WS /api/agent/pages/:robotId`. */
 export type AppToPage = { type: "request"; id: string; action: PageAction; args: Record<string, unknown> };

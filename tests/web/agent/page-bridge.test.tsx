@@ -23,6 +23,27 @@ vi.mock("@/coding/repo/RepoDialogs", () => ({
 }));
 vi.mock("@/agent/screenshot", () => ({ takeScreenshot: () => Promise.reject(new Error("no canvas")) }));
 
+const local = vi.hoisted(() => ({
+  setupWifi: vi.fn(async () => ({ ip: "10.0.0.5" })),
+  restart: vi.fn(async (_s: unknown, again: () => Promise<void>) => again()),
+  reconnect: vi.fn(async () => undefined),
+  setName: vi.fn(async () => undefined),
+}));
+vi.mock("@/connection/react", () => ({ useConnection: () => ({ reconnect: local.reconnect }) }));
+vi.mock("@/site/RobotContext", () => ({ useCurrentRobot: () => ({ session: { fake: true } }) }));
+vi.mock("@/robot-setup/updates", () => ({ restart: local.restart }));
+vi.mock("@/components/connection/saved-networks", () => ({
+  loadSavedNetworks: () => [{ ssid: "Lab", password: "saved" }],
+  rememberChoice: () => false,
+  rememberNetwork: vi.fn(),
+}));
+vi.mock("@/xrp-local/wifi", async (original) => ({ ...(await original<object>()), setupWifi: local.setupWifi }));
+vi.mock("@/xrp-local/robot-config", () => ({
+  setName: local.setName,
+  readConfig: async () => ({ name: "bob", wifi: { ssid: "Lab" } }),
+  wirelessMode: () => "wifi",
+}));
+
 import { PageBridge } from "@/agent/PageBridge";
 import { setSelectionReader } from "@/coding/editor-selection";
 
@@ -85,5 +106,21 @@ describe("PageBridge (#189, #191)", () => {
     show("agent");
     await ask("git_setup", { setup: "git_auth", message: "Add turn" });
     expect(await screen.findByText("DIALOG git_auth Add turn /repo/robot github.com/x/y")).toBeTruthy();
+  });
+
+  it("sets up Wi-Fi with the remembered password and restarts (#190)", async () => {
+    show("agent");
+    expect((await ask("configure_wifi", { ssid: "Lab" })).result).toEqual({ ip: "10.0.0.5" });
+    expect(local.setupWifi).toHaveBeenCalledWith({ fake: true }, { ssid: "Lab", password: "saved" });
+    expect(local.reconnect).toHaveBeenCalledWith("a1");
+    expect((await ask("configure_wifi", { ssid: "Other" })).error).toMatch(/does not remember/);
+    local.setupWifi.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "wifi_failed", status: -3 }));
+    expect((await ask("configure_wifi", { ssid: "Lab" })).error).toBe("Wrong Wi-Fi password.");
+  });
+
+  it("renames and reports the settings (#190)", async () => {
+    show("agent");
+    expect((await ask("robot_settings", { name: "bob" })).result).toEqual({ name: "bob", wirelessMode: "wifi", wifiNetwork: "Lab" });
+    expect(local.setName).toHaveBeenCalledWith({ fake: true }, "bob");
   });
 });

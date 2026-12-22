@@ -1,6 +1,6 @@
 // Shared ports and helpers of the Agent module: the minimal views of the
 // Connection and Coding Panel managers that Agent uses, and robot selection.
-import { resolveSlug, type FileStatus, type RobotSession, type RobotSummary, type SyncResult } from "@xrpcode/core";
+import { resolveSlug, type FileStatus, type RobotSession, type RobotSummary, type SyncResult, type TransportKind } from "@xrpcode/core";
 
 /** An error whose message is returned to the agent as the tool's error text (`isError: true`). */
 export class ToolError extends Error {
@@ -15,6 +15,11 @@ export interface ManagerPort {
   summaries(): RobotSummary[];
   /** The connected robot's stable session, `null` when it is not connected. */
   session(robotId: string): RobotSession | null;
+  /** Connects (over the best transport unless one is named). `key` is the robot id. */
+  connect(key: string, opts?: { transport?: TransportKind }): Promise<unknown>;
+  disconnect(robotId: string): Promise<void>;
+  /** Pins a transport and switches to it; `null` = automatic. */
+  switch(robotId: string, transport: TransportKind | null): Promise<RobotSummary>;
   /** Fires once per robot when its session object is first created. */
   onSession(cb: (robotId: string, session: RobotSession) => void): () => void;
 }

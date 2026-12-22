@@ -51,6 +51,9 @@ async function setup(files: Record<string, string> = {}, folder = "/tmp/ws") {
   const manager = {
     summaries: () => [summary],
     session: () => session as RobotSession,
+    connect: vi.fn(async () => undefined),
+    disconnect: vi.fn(async () => undefined),
+    switch: vi.fn(async () => summary),
     onSession: (cb: (id: string, s: RobotSession) => void) => {
       listeners.push(cb);
       return () => undefined;
@@ -78,7 +81,7 @@ async function setup(files: Record<string, string> = {}, folder = "/tmp/ws") {
   const approvals = new ApprovalBroker(store);
   const pages = new PageBridge();
   const tools = new XrpTools(manager, workspaces, consoleLog, docs as never, approvals, store, pages);
-  return { pages, manager, store, fake, session, tools, uploads, setUpload: (r: SyncResult) => (uploadResult = r), dir };
+  return { summary, approvals, pages, manager, store, fake, session, tools, uploads, setUpload: (r: SyncResult) => (uploadResult = r), dir };
 }
 
 let cleanup: string[] = [];
@@ -274,5 +277,39 @@ describe("page tools and commit_and_push (#189, #191)", () => {
     const shot = await call(t.tools, "page_screenshot", { target: "twin" });
     expect(shot).toBeInstanceOf(ImageResult);
     expect(requests.map((r) => r.action)).toEqual(["current_page", "open_page", "screenshot"]);
+  });
+
+  it("connects, disconnects and switches transports (#190)", async () => {
+    const t = await setup();
+    const state = { robot: "alice-a1b2c", transport: "usb", state: "connected", running: false };
+    expect(await call(t.tools, "connect", { transport: "wifi" })).toEqual(state);
+    expect(t.manager.connect).toHaveBeenCalledWith(ID, { transport: "wifi" });
+    expect(await call(t.tools, "switch_transport", { transport: "auto" })).toEqual(state);
+    expect(t.manager.switch).toHaveBeenCalledWith(ID, null);
+    await call(t.tools, "disconnect");
+    expect(t.manager.disconnect).toHaveBeenCalledWith(ID);
+  });
+
+  it("sets up Wi-Fi through the page, never over Wi-Fi, and hides the password (#190)", async () => {
+    const t = await setup();
+    const asked = vi.spyOn(t.approvals, "check");
+    const requests = openPage(t, () => ({ ip: "10.0.0.5" }));
+    const result = await call(t.tools, "configure_wifi", { ssid: "Lab", password: "s3cret-pw" });
+    expect(result).toMatchObject({ ip: "10.0.0.5", restarted: true });
+    expect(requests).toEqual([{ action: "configure_wifi", args: { ssid: "Lab", password: "s3cret-pw" } }]);
+    expect(JSON.stringify(asked.mock.calls)).not.toContain("s3cret-pw");
+    t.summary.connection!.transport = "wifi";
+    await expect(call(t.tools, "configure_wifi", { ssid: "Lab" })).rejects.toThrow(/USB or Bluetooth/);
+  });
+
+  it("asks only when robot_settings renames (#190)", async () => {
+    const t = await setup();
+    const asked = vi.spyOn(t.approvals, "check");
+    openPage(t, () => ({ name: "bob" }));
+    await call(t.tools, "robot_settings");
+    expect(asked).not.toHaveBeenCalled();
+    await expect(call(t.tools, "robot_settings", { name: "Not Valid!" })).rejects.toThrow(/lowercase/);
+    await call(t.tools, "robot_settings", { name: "bob" });
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 });
