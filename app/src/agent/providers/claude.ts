@@ -266,9 +266,9 @@ export class ClaudeProvider implements AgentProvider {
       includePartialMessages: true,
       thinking: { type: "adaptive", display: "summarized" }, // shown in the work log (#179)
       ...(chat.model ? { model: chat.model } : {}),
-      // Load the repo's CLAUDE.md and .claude/ settings (the cwd is the linked project folder);
-      // the user's own global Claude settings stay out.
-      settingSources: ["project"],
+      // No settings files: the bridge adds the project's instruction files for every agent (#184),
+      // and the user's own global Claude settings stay out.
+      settingSources: [],
       canUseTool: (name, input) => this.canUseTool(chat, name, input as Json, emit),
       env: this.cliEnv(key),
       ...this.deps.extraOptions?.(),

@@ -67,6 +67,7 @@ describe("ClaudeProvider", () => {
     expect(o.env.ANTHROPIC_API_KEY).toBe("sk-ant-key");
     expect(o.env.CLAUDE_CONFIG_DIR).toContain("claude-config");
     expect(o.mcpServers.xrpcode).toEqual({ type: "http", url: "http://127.0.0.1:27823/mcp?chat=c1" });
+    expect(o.settingSources).toEqual([]);
     expect(o.allowedTools).toEqual(["mcp__xrpcode"]);
     expect(o.systemPrompt).toMatchObject({ preset: "claude_code", append: "INSTR" });
     expect(o.resume).toBeUndefined();

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -12,7 +12,7 @@ vi.mock("../../../app/src/agent/instructions.md", () => ({ default: "Robot {name
 import { errorHandler } from "../../../app/src/errors";
 import { agentRoutes } from "../../../app/src/agent/api";
 import { ApprovalBroker } from "../../../app/src/agent/approvals";
-import { AgentBridge, buildInstructions } from "../../../app/src/agent/bridge";
+import { AgentBridge, buildInstructions, projectInstructions } from "../../../app/src/agent/bridge";
 import { ChatStore } from "../../../app/src/agent/chats";
 import type { LocalImage } from "../../../app/src/agent/providers/base";
 
@@ -236,5 +236,21 @@ describe("buildInstructions", () => {
     expect(text).toContain("Robot alice alice-a1b2c XRP.");
     expect(text).toContain("Root robot.");
     expect(text).not.toContain("{");
+  });
+});
+
+describe("projectInstructions (#184)", () => {
+  it("adds the project's instruction files once each, in order", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "agent-project-"));
+    expect(await projectInstructions(folder)).toBe("");
+    writeFileSync(join(folder, "GEMINI.md"), "Be brief.");
+    writeFileSync(join(folder, "AGENTS.md"), "Use tabs.\n");
+    writeFileSync(join(folder, "CLAUDE.md"), "Use tabs.");
+    const text = await projectInstructions(folder);
+    expect(text).toContain("## Project instructions");
+    expect(text.indexOf("### AGENTS.md\n\nUse tabs.")).toBeGreaterThan(0);
+    expect(text).not.toContain("### CLAUDE.md");
+    expect(text.indexOf("### GEMINI.md\n\nBe brief.")).toBeGreaterThan(text.indexOf("Use tabs."));
+    rmSync(folder, { recursive: true, force: true });
   });
 });

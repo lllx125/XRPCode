@@ -1,4 +1,6 @@
 // Runs chat turns: connects the chat store, the providers and the browser sockets.
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { SYSTEM_PATHS, formatSlug, isTransientEvent, shortIdFromId, type AgentEvent, type ApprovalDecision, type Chat, type ImageUpload } from "@xrpcode/core";
 import { HttpError } from "../errors.js";
 import { PORT } from "../constants.js";
@@ -21,6 +23,30 @@ const LOST_MEMORY_NOTE = "Earlier messages are shown above but the agent no long
 export function buildInstructions(info: { name: string; slug: string; model: string; syncRoot: string }): string {
   const vars: Record<string, string> = { ...info, systemPaths: SYSTEM_PATHS.join(", ") };
   return instructionsTemplate.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m);
+}
+
+/** Instruction files of a project, in the order they are added (#184). */
+const PROJECT_FILES = ["AGENTS.md", "CLAUDE.md", "GEMINI.md"];
+/** Longest text taken from one of them. */
+const MAX_PROJECT_FILE = 32 * 1024;
+
+/**
+ * The project's own instruction files as a "Project instructions" section, or "" when there are
+ * none. Every agent gets the same text. Files that are copies of (or links to) an earlier one
+ * are left out.
+ */
+export async function projectInstructions(folder: string): Promise<string> {
+  const sections: string[] = [];
+  const seen = new Set<string>();
+  for (const name of PROJECT_FILES) {
+    const text = (await readFile(join(folder, name), "utf8").catch(() => "")).trim();
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    const cut = text.length > MAX_PROJECT_FILE ? `${text.slice(0, MAX_PROJECT_FILE)}\n… (cut; read ${name} for the rest)` : text;
+    sections.push(`### ${name}\n\n${cut}`);
+  }
+  if (sections.length === 0) return "";
+  return `\n\n## Project instructions\n\nFrom the files in the project folder. The rules above win when they disagree.\n\n${sections.join("\n\n")}\n`;
 }
 
 /** A message sent while a turn runs waits this long for that turn to end (#197). */
@@ -118,7 +144,7 @@ export class AgentBridge {
     const name = s?.name ?? "robot";
     const slug = s?.name && s.shortId ? formatSlug(s.name, s.shortId) : shortIdFromId(chat.robotId);
     const { syncRoot } = await this.workspaces.info(chat.robotId);
-    const instructions = buildInstructions({ name, slug, model: s?.model ?? "XRP", syncRoot });
+    const instructions = buildInstructions({ name, slug, model: s?.model ?? "XRP", syncRoot }) + (await projectInstructions(cwd));
     const mcpUrl = `http://127.0.0.1:${PORT}/mcp?chat=${chat.id}`;
     const before = chat.providerSession;
     const session = await provider.startChat(chat, cwd, instructions, mcpUrl);

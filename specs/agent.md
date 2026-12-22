@@ -194,14 +194,15 @@ Robot actions physically move a robot, so chat-panel agents ask the user before 
 
 ### app/src/agent/instructions.md
 
-Appended to the provider's system/developer instructions for chat-panel agents (template variables in `{}`):
+The app's system prompt, appended to the provider's own one for chat-panel agents (rewritten in #184; bundled, users cannot change it). Order: the agent's own prompt → this file → the project's instruction files (`projectInstructions`, `bridge.ts`). Template variables: `{name}`, `{slug}`, `{model}`, `{syncRoot}`, `{systemPaths}` (from `SYSTEM_PATHS`). Only operating rules for agents belong here; what a human would also want to read goes into the docs.
 
-- You are helping a student program the XRP robot `{name}` (`{slug}`, model `{model}`) with MicroPython and XRPLib.
-- Working directory = the robot's linked project folder (often a Git repo; follow its own `AGENTS.md` / `CLAUDE.md`). Only files under `{syncRoot}/` are the robot's files (`{syncRoot}/start.py` is the robot's `/start.py`, the program that runs when the robot turns on; `/main.py` is a fixed launcher owned by XRPCode, never edit it); keep robot code there. Edit files with your normal file tools, then call `upload_files`; use `run_program` to test; read `robot_wiring` before writing code that uses motors, servos or sensors; use `docs_search` / `docs_read` for XRPLib and XRPCode questions (cite the docs URL).
-- The robot is slow and moves physically: keep programs bounded (timeouts, `stop` conditions), never loop on `read_console` faster than every 2 s, call `stop_program` if the robot behaves unexpectedly.
-- Do not edit {systemPaths} (filled from `SYSTEM_PATHS`).
-- If you suspect a bug in the xrpVibe app or the XRPCode website, look up the public GitHub repository link in the documentation (`docs_search` / `docs_read`), review the code, and try to debug it; if it is an issue with the app or the website, file a GitHub issue labeled `Bug`.
-- Explain what you changed in plain language suitable for students.
+- Before `## Rules`: the robot of this chat, the working directory, only files under `{syncRoot}/` are the robot's, `upload_files` after editing.
+- From `## Rules` on (no chat-specific variables, so external agents get the same text, see `mcp-server.ts`); these win over project instructions:
+  - Audience: elementary to high school; plain words, short sentences, terms explained; say what will change before changing it; a comment per block of code.
+  - Safety: bounded programs, motors stopped at the end, free space on the floor, `stop_program`; never edit `{systemPaths}`; a declined approval is not worked around.
+  - Robot: `run_program`, tests in `.xrpcode/tmp/` with `run_scratch`, one-off sensor readings with `exec_python`, `read_console` at most every 2 s, the connection, Wi-Fi (no passwords in the chat) and page tools, `commit_and_push` only when wanted.
+  - Wiring: `robot_wiring` before code that uses parts; assume the twin is right; ask the student to check the plug when a part fails; when asked to (re)wire, `twin_update` plus instructions for the student, never computer use; a motor is a model plus a note on the same port.
+  - Docs: `docs_search` / `docs_read`; link the page, never the `.md`; the app/website bug rule (#199: GitHub repository from the docs, debug, issue labeled `Bug`).
 
 ### core/src/agent/types.ts
 
@@ -275,7 +276,7 @@ Appended to the provider's system/developer instructions for chat-panel agents (
   - `status()`: none found → `installed: false`, `canInstall: true` (Windows/macOS), message "Claude Code is not installed". Found → `version` (`cliVersion`), `needsUpdate` when older than `CLAUDE_MIN_VERSION` (installers.ts). `signedIn` = an API key is stored (`secrets.getApiKey()`) and the CLI is installed and new enough. `installing` / `installError` from the installer job.
   - `install()`: `installClaudeCode()` (never rejects; failure → `installError`).
   - `startChat`: no process yet; returns `""` (the SDK session id is learned from the first turn's init message and stored as `chat.providerSession`).
-  - `send(chat, text, emit)`: `query({prompt: text, options})` with `options = {cwd, resume: chat.providerSession || undefined, abortController, settingSources: ["project"] (loads the repo's `CLAUDE.md` and `.claude/` settings; user settings stay out), systemPrompt: {type: "preset", preset: "claude_code", append: instructions}, mcpServers: {xrpcode: {type: "http", url: mcpUrl}}, allowedTools: ["mcp__xrpcode"], permissionMode: "default", canUseTool, includePartialMessages: true, env: {PATH, ANTHROPIC_API_KEY: key, CLAUDE_CONFIG_DIR: dataDir() + "/agent/claude-config"}}`; iterates the messages:
+  - `send(chat, text, emit)`: `query({prompt: text, options})` with `options = {cwd, resume: chat.providerSession || undefined, abortController, settingSources: [] (no settings files; the bridge adds the project's instruction files, #184), systemPrompt: {type: "preset", preset: "claude_code", append: instructions}, mcpServers: {xrpcode: {type: "http", url: mcpUrl}}, allowedTools: ["mcp__xrpcode"], permissionMode: "default", canUseTool, includePartialMessages: true, env: {PATH, ANTHROPIC_API_KEY: key, CLAUDE_CONFIG_DIR: dataDir() + "/agent/claude-config"}}`; iterates the messages:
     - `system` init → store `session_id` as `chat.providerSession`; `stream_event` text deltas → `delta`; `assistant` text blocks → `assistant`, `tool_use` blocks → `tool` running; `tool_result` blocks (in the following `user` message) → `tool` done/error; `result` → `turn_end` (`error` when `is_error`).
     - `CLAUDE_CONFIG_DIR` points to an app-private folder so the bundled CLI never picks up the user's own Claude.ai login; only the API key is used.
     - `allowedTools: ["mcp__xrpcode"]` pre-allows the XRP tools in Claude (the `ApprovalBroker` asks for `act` tools instead, so the user sees one prompt, not two).
@@ -336,7 +337,8 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 ### app/src/agent/bridge.ts
 
 - `class AgentBridge(store, providers: Record<string, AgentProvider>, tools, approvals, workspaces, manager)`:
-  - `send(chatId, text, images: ImageUpload[] = [])`: when a turn is running in that chat (#197), interrupts it (repeated every 500 ms until it ended, because a turn that is just starting may miss an interrupt), waits for its cleanup, then starts the new turn; a turn that does not end within 10 s → `HttpError(409, "turn_running")`. Several waiting sends run in the order they came. Images are saved with `ChatStore.saveImage` before the running turn is interrupted. Starts the provider chat lazily: `cwd = await workspaces.path(robotId)` (the linked project folder, i.e. the repo root, so the repo's own `AGENTS.md` / `CLAUDE.md` apply; the default folder is created if missing), `instructions` = `instructions.md` filled with the robot's name/slug/model, `SYSTEM_PATHS` and the sync root (from `await workspaces.info(robotId)`: "only files under `<syncRoot>/` are the robot's files"), `mcpUrl = "http://127.0.0.1:27823/mcp?chat=" + chatId`. Emits the `user` event, then runs `provider.send` without awaiting. Every event gets its `at`, is stored (unless transient) and broadcast to the chat's WebSocket subscribers.
+  - `send(chatId, text, images: ImageUpload[] = [])`: when a turn is running in that chat (#197), interrupts it (repeated every 500 ms until it ended, because a turn that is just starting may miss an interrupt), waits for its cleanup, then starts the new turn; a turn that does not end within 10 s → `HttpError(409, "turn_running")`. Several waiting sends run in the order they came. Images are saved with `ChatStore.saveImage` before the running turn is interrupted. Starts the provider chat lazily: `cwd = await workspaces.path(robotId)` (the linked project folder, i.e. the repo root, whose instruction files are added below; the default folder is created if missing), `instructions` = `instructions.md` filled with the robot's name/slug/model, `SYSTEM_PATHS` and the sync root (from `await workspaces.info(robotId)`: "only files under `<syncRoot>/` are the robot's files"), `mcpUrl = "http://127.0.0.1:27823/mcp?chat=" + chatId`. Emits the `user` event, then runs `provider.send` without awaiting. Every event gets its `at`, is stored (unless transient) and broadcast to the chat's WebSocket subscribers.
+  - `projectInstructions(folder) -> string` (#184): "" or a `## Project instructions` section with the root's `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` (missing, empty and identical files left out, each cut at 32 K characters), appended to `instructions` for every agent. Codex also loads `AGENTS.md` itself (harmless duplicate).
   - `interrupt(chatId)`, `resolve(requestId, decision)` (routes to `ApprovalBroker` or the provider that issued it), `subscribe(chatId, socket)`.
   - One running turn per chat; several chats may run at once (e.g. one per robot).
   - `close()`: interrupts running turns and closes providers (App shell shutdown).
@@ -545,6 +547,7 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 
 ### tests/app/agent/api.test.ts (`fastify.inject`)
 
+- `projectInstructions`: the three files in order, copies once, nothing without files. (#184)
 - Every route's shape (including `POST /providers/:id/install` → `202` and `400 not_installable` for Claude, and the Codex login returning `{verificationUrl, userCode}`); a second message while a turn runs interrupts it and then runs (#197); images are stored, served and passed to the provider (#193); models list and `PATCH` `model` (#181); the events WebSocket replays the current turn to a late subscriber.
 
 ### tests/web/agent/chat-state.test.ts and dictation.test.ts
