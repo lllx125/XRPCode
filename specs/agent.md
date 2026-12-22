@@ -32,6 +32,8 @@ Local app (`app/src/agent/`, TypeScript):
 - `app/src/agent/robots.ts` (`resolveRobot`, `ToolError`)
 - `app/src/agent/console-log.ts` (`ConsoleLog`: recent console output per robot)
 - `app/src/agent/docs-client.ts` (`DocsClient`: fetch docs from the website)
+- `app/src/agent/pages.ts` (`PageBridge`: the open robot pages, for tools that show or read the page, #189)
+- `web/src/agent/PageBridge.tsx`, `web/src/agent/screenshot.ts` (the page's side of it)
 - `app/src/agent/tools.ts` (`XrpTools`: tool table and implementations, shared by MCP and the chat bridge)
 - `app/src/agent/approvals.ts` (`ApprovalBroker`)
 - `app/src/agent/mcp-server.ts` (`createMcpHandler`)
@@ -63,7 +65,7 @@ Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.te
 
 - Connection (app side, `app/src/connection/manager.ts`): `ConnectionManager.summaries()`, `.session(robotId)`, `.addListener()`, `.onSession()`; `ManagedSession`.
 - Connection (`@xrpcode/core`): `RobotSession` (`info`, `refreshInfo`, `exec`, `run`, `stop`, `listDir`, `readFile`, `onConsole`, `running`), `ExecResult`, `DirEntry`, `RobotError`, `RobotBusyError`, `resolveSlug`, `formatSlug`, `SYSTEM_PATHS`; Coding Panel's `FileStatus`, `SyncResult` (`core/src/workspace/types.ts`).
-- Coding Panel (app side, `app/src/workspace/manager.ts`): `WorkspaceManager.workspace(robotId)`, `Workspace.status`, `.pull`, `.upload`, `WorkspaceManager.path(robotId)`.
+- Coding Panel (app side, `app/src/workspace/manager.ts`): `WorkspaceManager.workspace(robotId)`, `Workspace.status`, `.pull`, `.upload`, `WorkspaceManager.path(robotId)`; `gitCommitPush`, `gitStatus` (`app/src/workspace/git.ts`); on the website `CommitPushDialog`, `workspaceClient`, `useCodingStore`, `editorSelection`.
 - Digital Twin: `parseTwin` rules and the `/lib/xrpcode/twin.json` format (`specs/digital-twin.md` → `twin-file.ts`), read as a file (the app re-implements only the JSON parse; unknown fields are passed through).
 - Doc: `/docs/<page>.md`, `/llms.txt`, `/docs-index.json` on the website (`specs/doc.md`).
 - App shell: `dataDir()`, `Settings` (`codexPath`), `readJsonFile` / `writeJsonFile`, `HttpError`; App shell registers `routes` at `/api/agent` and hands `/mcp` to `mcpHandler`; the `/mcp` security rule (`specs/app-shell.md` → `security.ts`).
@@ -97,9 +99,21 @@ Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.te
   - `read(path: string): Promise<string>`: accepts `connection/index`, `/docs/connection`, `/docs/connection.md`, or a full URL on the site; fetches `/docs/<path>.md`; strips `#anchor`.
   - `search(query: string, limit = 8): Promise<{title, url, snippet}[]>`: downloads `GET /docs-index.json` (cached like other URLs) and searches it locally (the site is static, there is no search endpoint). Query split into lowercase words; score per page = Σ over words of 5 × hits in `title` + 3 × hits in `headings` + 1 × hits in `text` (case-insensitive substring counts); pages with score 0 dropped; sorted by score, then title. `snippet` = up to 200 characters of `text` around the first hit of the first matching word (whitespace collapsed). `url` is the entry's `.md` URL.
 
+### app/src/agent/pages.ts (#189)
+
+The link between the app and the robot pages open in the browser.
+
+- `class PageBridge` (messages: `AppToPage` / `PageToApp` in `core/src/agent/types.ts`):
+  - `attach(robotId, socket)`: called by `WS /api/agent/pages/:robotId`. The page sends `{type: "active"}` when it opens and whenever its window gets the focus; the last active page of a robot answers the requests. Closing the socket detaches the page and fails its open requests.
+  - `isOpen(robotId): boolean`.
+  - `request<T>(robotId, action: PageAction, args?, timeoutMs = 10 000): Promise<T>`: sends `{type: "request", id, action, args}` and waits for `{type: "reply", id, result}` or `{type: "reply", id, error}`. No page open → `ToolError("The robot's page is not open. Ask the student to open the robot on the XRPCode website, on this computer.")`; an error reply → `ToolError(error)`; no answer in time → `ToolError("The robot's page did not answer.")`.
+  - Malformed messages are ignored.
+- `PageAction`: `"current_page" | "open_page" | "screenshot" | "git_setup"`.
+
 ### app/src/agent/tools.ts
 
-- `class XrpTools(manager, workspaces, consoleLog, docs, approvals, chats: Pick<ChatStore, "get">)`.
+- `class ImageResult {data: string (base64), mimeType: string}`: a tool result that MCP returns as an image content block.
+- `class XrpTools(manager, workspaces, consoleLog, docs, approvals, chats: Pick<ChatStore, "get">, pages = new PageBridge())`.
   - **One robot per chat (#183)**: in a chat (`ctx.chatId` set) a missing `robot` means the chat's robot (connected or not), and naming another robot is `ToolError("This chat is about <label>. Open the other robot's Agent tab to work with it.")`. External CLIs (`chatId: null`) use `resolveRobot` and may address any robot.
   - **Disconnects (#183)**: a tool that talks to the robot waits up to 10 s (`RECONNECT_WAIT_MS`, checked every 250 ms) for `manager.session(id)`, then fails with `ToolError("The robot is disconnected; ask the student to reconnect it.")`. The same text is returned when the connection ends during a call (`TransportClosedError`). The turn and the chat go on; tools that need no robot (`list_robots`, `robot_status`, `workspace_status`, `read_console`, docs) keep working.
   - `TOOLS: ToolDef[]` where `ToolDef = {name; kind: "read" | "act"; description; input: ZodRawShape; handler(args, ctx: {chatId: string | null}): Promise<unknown>}`. Results are JSON-serializable (returned to MCP as one text content block with the JSON, or the string itself).
@@ -121,6 +135,10 @@ Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.te
 | `run_scratch` | act | `robot?`, `path`, `wait_s=20` | like `run_program`, see below |
 | `stop_program` | act | `robot?` | `{stopped: true}` |
 | `exec_python` | act | `robot?`, `code`, `timeout_s=10` | `ExecResult` of a short snippet in the raw REPL (for quick checks, e.g. reading a sensor) |
+| `commit_and_push` | act | `robot?`, `message` (1–200 characters) | `{pushed: true, git: GitStatus}`, see below (#191) |
+| `current_page` | read | `robot?` | `{robot: slug, subpage, openFile: string \| null, selection: {text, startLine, endLine} \| null}` of the open robot page (#189) |
+| `open_page` | act | `robot?`, `subpage`: `code`, `control`, `robot`, `connection`, `agent`; `file?` (robot path, only with `code`) | `{opened: subpage}` (#189) |
+| `page_screenshot` | read | `robot?`, `target="page"`: `page` or `twin` | `ImageResult` (PNG) (#189) |
 | `docs_index` | read | – | `/llms.txt` |
 | `docs_search` | read | `query` | search results |
 | `docs_read` | read | `path` | page markdown |
@@ -131,7 +149,9 @@ Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.te
   3. Wait until the run promise settles or `wait_s` (max 120) passes. Return `{finished: boolean, output: consoleLog.since(mark).slice(-8000), error: stderr || null}`. A program still running keeps running; the agent can call `read_console` and `stop_program`.
 - `run_scratch` (#186): `readScratch(folder, path, 64 KB)`, approval (the detail shows the code), then `session.run(path, cb, source)`: the code runs through the raw REPL and is never written to the robot. Refused while a program runs. Output and `wait_s` as in `run_program`.
 - `exec_python` refuses code longer than 4 KB and while a program runs.
-- `stop_program` is always allowed without approval (it only makes the robot safer).
+- `commit_and_push` (#191): the Code page's **Commit & push** (`gitCommitPush(path, syncDir, message)` of Coding Panel's `git.ts`), run by the app itself, so an agent whose sandbox has no network can still push, with one approval. Needs no robot connection. When Git has no identity, is not signed in, or has no credential manager (`git_identity`, `git_auth`, `gcm_missing`), the page opens its Commit & push dialog at that step with the message filled in (`git_setup`, args `{setup, message}`) and the tool fails with `ToolError("<reason> The robot's page now asks the student for it and pushes from there; wait until the student says it is done.")`; without an open page the text asks to open the Code page and use Commit & push. Other failures return git's own output.
+- The page tools (#189) go through `PageBridge.request`; they never talk to the robot. `page_screenshot` waits up to 30 s.
+- `stop_program` and `open_page` are always allowed without approval (they do not touch files or move the robot).
 - Every other `act` tool call passes through `approvals.check(ctx.chatId, call)` first (see below).
 
 ### app/src/agent/scratch.ts
@@ -142,7 +162,7 @@ Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.te
 
 ### app/src/agent/approvals.ts
 
-Robot actions physically move a robot, so chat-panel agents ask the user before each `act` tool (except `stop_program`).
+Robot actions physically move a robot, so chat-panel agents ask the user before each `act` tool (except `stop_program` and `open_page`).
 
 - `class ApprovalBroker`
   - `check(chatId: string | null, call: {name; args}): Promise<void>`:
@@ -158,7 +178,7 @@ Robot actions physically move a robot, so chat-panel agents ask the user before 
 
 - `createMcpHandler(tools: XrpTools, approvals) -> (req, res, parsedBody) => Promise<void>`: **stateless** Streamable HTTP. For each request:
   - `chatId` = the `chat` query parameter of `req.url` (or `null`).
-  - `server = new McpServer({name: "xrpcode", version}, {instructions: <short text: what the tools do, that the robot's files live in the sync directory of the linked project folder (see `workspace_status`: only files under `syncRoot` are synced; dot files, `README.md`, `AGENTS.md`, `CLAUDE.md` and `.xrpignore` patterns never are) and must be uploaded with upload_files before run_program, and that the robot is slow so avoid polling>})`; every tool of `TOOLS` registered with `server.registerTool(name, {description, inputSchema, annotations: {readOnlyHint: kind === "read", destructiveHint: false, openWorldHint: name.startsWith("docs_")}}, args => handler(args, {chatId}))`; a `ToolError` becomes `{isError: true, content: [{type: "text", text: message}]}`.
+  - `server = new McpServer({name: "xrpcode", version}, {instructions: <short text: what the tools do, that the robot's files live in the sync directory of the linked project folder (see `workspace_status`: only files under `syncRoot` are synced; dot files, `README.md`, `AGENTS.md`, `CLAUDE.md` and `.xrpignore` patterns never are) and must be uploaded with upload_files before run_program, and that the robot is slow so avoid polling>})`; every tool of `TOOLS` registered with `server.registerTool(name, {description, inputSchema, annotations: {readOnlyHint: kind === "read", destructiveHint: false, openWorldHint: name.startsWith("docs_")}}, args => handler(args, {chatId}))`; an `ImageResult` becomes `{type: "image", data, mimeType}`; a `ToolError` becomes `{isError: true, content: [{type: "text", text: message}]}`.
   - `transport = new StreamableHTTPServerTransport({sessionIdGenerator: undefined})`, `server.connect(transport)`, `transport.handleRequest(req, res, parsedBody)`; both are closed when `res` closes. Building a server per request is cheap (no I/O) and gives each request its chat id without shared state.
 - No token: App shell's security hook allows `/mcp` only with a `127.0.0.1`/`localhost` Host header and refuses any request that carries an `Origin` header (web pages cannot reach it; local programs can, which they could already do through the serial port).
 
@@ -174,6 +194,8 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 - Explain what you changed in plain language suitable for students.
 
 ### core/src/agent/types.ts
+
+- `PageAction`, `AppToPage = {type: "request", id, action: PageAction, args}`, `PageToApp = {type: "active"} | {type: "reply", id, result?, error?}` (#189, see `pages.ts`).
 
 - `type AgentEvent` (JSON, `type` field), sent to the browser and stored in the chat log:
   - `{type: "user", text, images?: ChatImage[]}` (`ChatImage = {name, mime}`: a file stored with the chat, #193)
@@ -321,11 +343,27 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
   - `GET /chats/:id/images/:name` → the image bytes as `application/octet-stream` (the page knows the type from `ChatImage`; #193).
   - `POST /chats/:id/messages` `{text, images?: ImageUpload[]}` → `202` (body up to 30 MB; text or an image is required; more than 4 images → `400 bad_request`; a message sent while a turn runs interrupts it, #197); `POST /chats/:id/interrupt` → `204`.
   - `POST /approvals/:requestId` `{decision}` → `204`.
+  - `GET /pages/:robotId` (WebSocket, #189) → `PageBridge.attach`; an id that is not 16 hex digits closes it with `4404`.
   - `GET /chats/:id/events` (WebSocket) → `AgentEvent` JSON (first messages: the events of a turn still in progress, so a reloaded page catches up).
 
 ### web/src/agent/agent-client.ts
 
 - `class AgentClient`: typed wrappers for every route above (#173: `install(id)`, `login(id, {apiKey?})`, `cancelLogin(id)`; the integrations wrappers are removed) through Connection's `appRequest` (errors arrive as `RobotError` with the route's `code`); `models(id)`, `image(chatId, name) -> Uint8Array`, `send(id, text, images?)`; `subscribe(chatId, cb, onOpen?) -> () => void` with `appSocket("/api/agent/chats/{id}/events")` (reconnects every 2 s). Event and chat types come from `core/src/agent/types.ts`.
+
+### web/src/agent/PageBridge.tsx (#189, #191)
+
+- `<PageBridge robotId slug subpage>`: rendered by the robot shell in app mode when the robot's id is known (laptops only, not on phones). Opens `appSocket("/api/agent/pages/<robotId>")`, sends `{type: "active"}` on open and on window `focus`, and answers requests:
+  - `current_page`: slug, subpage (`twin` is reported as `robot`), the active Code tab's path (`useCodingStore`, only while the Code page is shown) and `editorSelection()`.
+  - `open_page {subpage, file?}`: `navigate(subpageHref(...))`; `robot` is the `twin` route; `file` becomes `?open=<path>`.
+  - `screenshot {target}`: `takeScreenshot(target)`.
+  - `git_setup {setup, message}`: shows `CommitPushDialog` with `initialSetup`, `initialMessage`; folder and remote from `workspaceClient.info` / `gitStatus`.
+  - An exception becomes the reply's `error`.
+
+### web/src/agent/screenshot.ts (#189)
+
+- `takeScreenshot(target: "page" | "twin"): Promise<{data, mimeType: "image/png"}>` (base64 without the `data:` prefix), at most 1600 px wide.
+  - `twin`: the 3D canvas (`[data-testid="twin-canvas"] canvas`, which keeps its drawing buffer); not shown → error "Open the Robot page first (open_page with subpage robot)."
+  - `page`: `html-to-image` (`toCanvas`, loaded on first use) of `document.body`, at window size with the page's background color.
 
 ### web/src/agent/AgentChat.tsx
 
@@ -408,6 +446,14 @@ Modeled on WALI's account panel: one click per step, the page checks progress by
 
 ## Tests
 
+### tests/app/agent/pages.test.ts (#189)
+
+- A request reaches the last active page and resolves with its reply; an error reply and a timeout become `ToolError`; no page → `ToolError`; closing the socket fails open requests; replies with unknown ids and malformed messages are ignored.
+
+### tests/web/agent/page-bridge.test.tsx (#189, #191; `appSocket` mocked)
+
+- Sends `active` on open and focus; `current_page` reports subpage, file and selection; `open_page` navigates (with `?open=`); a failing action answers with `error`; `git_setup` shows the dialog with the message.
+
 ### tests/app/agent/bundle-esm.test.ts
 
 - #166: runs the app's esbuild `build` command into a temp file; the bundle contains `import("@anthropic-ai/claude-agent-sdk")` and no `require("@anthropic-ai/claude-agent-sdk")`.
@@ -435,13 +481,15 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 - `robot_wiring` reads `twin.json` once and caches it.
 - There is no `write_robot_file` tool.
 
+- `commit_and_push`: commits through a mocked `gitCommitPush`; `git_auth` asks the page for `git_setup` and fails with the explanation; without a page the text names the Code page. `current_page`, `open_page` (file only with `code`) and `page_screenshot` (an `ImageResult`) forward to the page. (#189, #191)
+
 ### tests/app/agent/approvals.test.ts
 
 - With no chat id, `act` tools run without a request. In a chat with policy `ask`, an `approval_request` event is emitted and the tool waits; `accept` runs it, `decline` throws `ToolError`; `accept_for_chat` sets the policy so the next call needs no approval. `stop_program` never asks. Timeout → declined (fake timers).
 
 ### tests/app/agent/mcp-server.test.ts
 
-- With the MCP SDK `Client` and `StreamableHTTPClientTransport` against the handler mounted on a real Fastify instance on a random port: `tools/list` returns every tool of the table with `readOnlyHint` on read tools; calling `list_robots` works; calling `run_program` with `?chat=<id>` emits an approval request; a `ToolError` comes back as `isError: true`.
+- With the MCP SDK `Client` and `StreamableHTTPClientTransport` against the handler mounted on a real Fastify instance on a random port: `tools/list` returns every tool of the table with `readOnlyHint` on read tools; calling `list_robots` works; calling `run_program` with `?chat=<id>` emits an approval request; a `ToolError` comes back as `isError: true`. An `ImageResult` arrives as image content (#189).
 
 ### tests/app/agent/codex-provider.test.ts (fake app-server: a Node script speaking JSON-RPC over stdio)
 

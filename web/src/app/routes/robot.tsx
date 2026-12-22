@@ -18,6 +18,8 @@ import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, robotHref } from "@/site/routes";
 
 // The agent sidebar pulls in the chat renderer (markdown etc.); load it only when opened.
 const AgentSidebar = lazy(() => import("@/agent/AgentSidebar").then((m) => ({ default: m.AgentSidebar })));
+// Agent tools read and open this page through it (#189); only the app needs it.
+const PageBridge = lazy(() => import("@/agent/PageBridge").then((m) => ({ default: m.PageBridge })));
 
 const SIDEBAR_KEY = "xrpcode.agentSidebar";
 function readSidebarOpen(): boolean {
@@ -131,6 +133,11 @@ export default function RobotShell() {
                 </>
               )}
               <UpdatePrompt />
+              {mode === "app" && !phone && robot?.id && (
+                <Suspense fallback={null}>
+                  <PageBridge robotId={robot.id} slug={slug} subpage={subpageId} />
+                </Suspense>
+              )}
               <div className="flex min-h-0 flex-1">
                 <div data-testid="subpage" className="min-h-0 min-w-0 flex-1 overflow-auto">
                   <Outlet />

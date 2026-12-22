@@ -7,8 +7,13 @@ import { FakeRobot } from "../../core/connection/fake-robot";
 import { ApprovalBroker } from "../../../app/src/agent/approvals";
 import { ConsoleLog } from "../../../app/src/agent/console-log";
 import { ToolError } from "../../../app/src/agent/robots";
-import { XrpTools } from "../../../app/src/agent/tools";
+import { ImageResult, XrpTools } from "../../../app/src/agent/tools";
+import { PageBridge } from "../../../app/src/agent/pages";
+import { HttpError } from "../../../app/src/errors";
 import { ChatStore } from "../../../app/src/agent/chats";
+
+const git = vi.hoisted(() => ({ gitCommitPush: vi.fn(async () => undefined), gitStatus: vi.fn(async () => ({ isRepo: true })) }));
+vi.mock("../../../app/src/workspace/git", () => git);
 
 const ID = "00000000000a1b2c";
 
@@ -71,8 +76,9 @@ async function setup(files: Record<string, string> = {}, folder = "/tmp/ws") {
   const dir = mkdtempSync(join(tmpdir(), "tools-"));
   const store = new ChatStore(dir);
   const approvals = new ApprovalBroker(store);
-  const tools = new XrpTools(manager, workspaces, consoleLog, docs as never, approvals, store);
-  return { manager, store, fake, session, tools, uploads, setUpload: (r: SyncResult) => (uploadResult = r), dir };
+  const pages = new PageBridge();
+  const tools = new XrpTools(manager, workspaces, consoleLog, docs as never, approvals, store, pages);
+  return { pages, manager, store, fake, session, tools, uploads, setUpload: (r: SyncResult) => (uploadResult = r), dir };
 }
 
 let cleanup: string[] = [];
@@ -222,5 +228,51 @@ describe("XrpTools", () => {
     cleanup.push(s.dir);
     expect(s.tools.find("write_robot_file")).toBeUndefined();
     expect(s.tools.TOOLS.map((t) => t.name)).toContain("run_program");
+  });
+});
+
+describe("page tools and commit_and_push (#189, #191)", () => {
+  /** An open page that answers every request with `reply(action, args)`. */
+  function openPage(t: Awaited<ReturnType<typeof setup>>, reply: (action: string, args: any) => unknown) {
+    const requests: { action: string; args: any }[] = [];
+    let onMessage: (d: string) => void = () => undefined;
+    t.pages.attach(ID, {
+      send: (text) => {
+        const { id, action, args } = JSON.parse(text);
+        requests.push({ action, args });
+        queueMicrotask(() => onMessage(JSON.stringify({ type: "reply", id, result: reply(action, args) })));
+      },
+      on: (event: string, cb: any) => event === "message" && (onMessage = cb),
+    });
+    return requests;
+  }
+
+  it("commits and pushes the sync directory", async () => {
+    const t = await setup();
+    git.gitCommitPush.mockClear();
+    expect(await call(t.tools, "commit_and_push", { message: " Add line follower " })).toEqual({ pushed: true, git: { isRepo: true } });
+    expect(git.gitCommitPush).toHaveBeenCalledWith("/tmp/ws", "/tmp/ws/robot", "Add line follower");
+  });
+
+  it("asks the page for a missing GitHub sign-in", async () => {
+    const t = await setup();
+    git.gitCommitPush.mockRejectedValueOnce(new HttpError(412, "git_auth", "sign in"));
+    await expect(call(t.tools, "commit_and_push", { message: "x" })).rejects.toThrow(/Code page/);
+    const requests = openPage(t, () => null);
+    git.gitCommitPush.mockRejectedValueOnce(new HttpError(412, "git_auth", "sign in"));
+    await expect(call(t.tools, "commit_and_push", { message: "x" })).rejects.toThrow(/page now asks/);
+    expect(requests).toEqual([{ action: "git_setup", args: { setup: "git_auth", message: "x" } }]);
+  });
+
+  it("reads, opens and pictures the page", async () => {
+    const t = await setup();
+    await expect(call(t.tools, "current_page")).rejects.toThrow(/not open/);
+    const requests = openPage(t, (action) => (action === "screenshot" ? { data: "AAAA", mimeType: "image/png" } : { subpage: "code" }));
+    expect(await call(t.tools, "current_page")).toEqual({ subpage: "code" });
+    expect(await call(t.tools, "open_page", { subpage: "code", file: "/start.py" })).toEqual({ opened: "code" });
+    await expect(call(t.tools, "open_page", { subpage: "control", file: "/start.py" })).rejects.toThrow(/only works/);
+    const shot = await call(t.tools, "page_screenshot", { target: "twin" });
+    expect(shot).toBeInstanceOf(ImageResult);
+    expect(requests.map((r) => r.action)).toEqual(["current_page", "open_page", "screenshot"]);
   });
 });

@@ -7,6 +7,7 @@ import { HttpError } from "../errors.js";
 import { setApiKey, deleteApiKey, validateApiKey } from "./secrets.js";
 import type { AgentBridge } from "./bridge.js";
 import type { ChatStore } from "./chats.js";
+import type { PageBridge } from "./pages.js";
 import type { AgentProvider } from "./providers/base.js";
 
 const DECISIONS: ApprovalDecision[] = ["accept", "accept_for_chat", "decline"];
@@ -17,6 +18,8 @@ const MESSAGE_BODY_LIMIT = 30 * 1024 * 1024;
 export interface AgentApiDeps {
   bridge: AgentBridge;
   store: ChatStore;
+  /** Open robot pages (#189); absent in tests that do not need them. */
+  pages?: PageBridge;
   /** Every provider by id; Antigravity is present once it is wired in. */
   providers: Partial<Record<AgentProviderId, AgentProvider>>;
   /** Replaceable for tests. */
@@ -139,6 +142,11 @@ export function agentRoutes(deps: AgentApiDeps): FastifyPluginAsync {
       if (!decision || !DECISIONS.includes(decision)) throw new HttpError(400, "bad_request", "decision must be accept, accept_for_chat or decline");
       await bridge.resolve(req.params.requestId, decision);
       reply.status(204).send();
+    });
+
+    fastify.get<{ Params: { robotId: string } }>("/pages/:robotId", { websocket: true }, (socket: WebSocket, req) => {
+      if (!deps.pages || !/^[0-9a-f]{16}$/.test(req.params.robotId)) return socket.close(4404, "unknown_robot");
+      deps.pages.attach(req.params.robotId, socket);
     });
 
     fastify.get<{ Params: { id: string } }>("/chats/:id/events", { websocket: true }, async (socket: WebSocket, req) => {

@@ -6,7 +6,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { PORT } from "../constants.js";
 import type { ApprovalBroker } from "./approvals.js";
 import { ToolError } from "./robots.js";
-import type { XrpTools } from "./tools.js";
+import { ImageResult, type XrpTools } from "./tools.js";
 
 /** URL of this server, which CLIs that need a global registration are pointed at. */
 export const MCP_URL = `http://127.0.0.1:${PORT}/mcp`;
@@ -52,6 +52,9 @@ export function createMcpHandler(
         async (args: Record<string, unknown>) => {
           try {
             const result = await tool.handler(args, { chatId });
+            if (result instanceof ImageResult) {
+              return { content: [{ type: "image" as const, data: result.data, mimeType: result.mimeType }] };
+            }
             const text = typeof result === "string" ? result : JSON.stringify(result ?? null);
             return { content: [{ type: "text" as const, text }] };
           } catch (e) {

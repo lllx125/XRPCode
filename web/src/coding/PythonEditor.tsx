@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTheme } from "@/site/theme";
 import { pythonChecksUnavailable, subscribePythonChecks } from "./monaco/lsp-status";
+import { setSelectionReader } from "./editor-selection";
 import { ensureMonacoInitialized, monaco } from "./monaco/setup";
 import { DEFAULT_FONT_SIZE, useCodingStore } from "./store";
 
@@ -56,6 +57,12 @@ export function PythonEditor({ path, text, onChange, language = "python", fontSi
       theme: resolved === "dark" ? "vs-dark" : "vs",
     });
     editorRef.current = editor;
+    // The agent's page bridge may ask what is selected (#189).
+    setSelectionReader(() => {
+      const range = editor.getSelection();
+      if (!range || range.isEmpty()) return null;
+      return { text: model.getValueInRange(range), startLine: range.startLineNumber, endLine: range.endLineNumber };
+    });
     const sub = model.onDidChangeContent(() => cbs.current.onChange(model.getValue()));
     editor.addAction({
       id: "xrpcode.save",
@@ -82,6 +89,7 @@ export function PythonEditor({ path, text, onChange, language = "python", fontSi
     editor.addCommand(mod | monaco.KeyCode.Digit0, () => fonts().setFontSize(DEFAULT_FONT_SIZE));
     // XRPWeb's Ctrl+K organize-imports binding is registered by the Pyright extension (see setup.ts).
     return () => {
+      setSelectionReader(null);
       sub.dispose();
       editor.dispose();
       model.dispose();

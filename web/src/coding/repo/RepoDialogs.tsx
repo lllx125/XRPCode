@@ -227,19 +227,22 @@ export interface CommitPushDialogProps {
   /** Shown in the note: the linked folder (and its sync root). */
   folder: string;
   remote: string | null;
+  /** Set by the agent's page bridge (#191): its commit message, and the step to start at. */
+  initialMessage?: string;
+  initialSetup?: GitSetup;
   onDone: () => void;
   onClose: () => void;
 }
 
 /** What the push needs before it can work (#172), from the app's `412` error codes. */
-type Setup = null | "git_identity" | "git_auth" | "gcm_missing";
+export type GitSetup = null | "git_identity" | "git_auth" | "gcm_missing";
 
-export function CommitPushDialog({ robotId, folder, remote, onDone, onClose }: CommitPushDialogProps) {
+export function CommitPushDialog({ robotId, folder, remote, initialMessage, initialSetup = null, onDone, onClose }: CommitPushDialogProps) {
   const { t } = useTranslation();
-  const [message, setMessage] = useState("Update from XRPCode");
+  const [message, setMessage] = useState(initialMessage ?? "Update from XRPCode");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [setup, setSetup] = useState<Setup>(null);
+  const [setup, setSetup] = useState<GitSetup>(initialSetup);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
 

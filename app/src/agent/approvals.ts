@@ -35,6 +35,8 @@ function summarize(call: ApprovalCall): string {
       return `Upload workspace files to ${robot}`;
     case "pull_files":
       return `Download files from ${robot} to the workspace`;
+    case "commit_and_push":
+      return `Commit and push the project folder of ${robot}: "${String(call.args.message)}"`;
     case "exec_python":
       return `Run Python code on ${robot}`;
     default:

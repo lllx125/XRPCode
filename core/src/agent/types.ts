@@ -122,6 +122,15 @@ export interface Chat {
   model?: string | null;
 }
 
+/** What an agent tool can ask of the open robot page (#189, #191). */
+export type PageAction = "current_page" | "open_page" | "screenshot" | "git_setup";
+
+/** App → page, over `WS /api/agent/pages/:robotId`. */
+export type AppToPage = { type: "request"; id: string; action: PageAction; args: Record<string, unknown> };
+
+/** Page → app. `active`: this page was opened or focused; the last active page answers requests. */
+export type PageToApp = { type: "active" } | { type: "reply"; id: string; result?: unknown; error?: string };
+
 /** `GET /chats/:id`. */
 export interface ChatDetail {
   chat: Chat;

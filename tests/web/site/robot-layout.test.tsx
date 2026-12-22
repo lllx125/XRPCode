@@ -9,6 +9,7 @@ vi.mock("@/control/ControlBridge", async () => (await import("./mock-modules")).
 vi.mock("@/robot-setup/UpdatePrompt", async () => (await import("./mock-modules")).updatePrompt);
 vi.mock("@/components/connection/ConnectPrompt", async () => (await import("./mock-modules")).connectPrompt);
 vi.mock("@/components/connection/RobotCard", async () => (await import("./mock-modules")).robotCard);
+vi.mock("@/agent/PageBridge", () => ({ PageBridge: () => <div>PAGE-BRIDGE</div> }));
 vi.mock("@/agent/AgentSidebar", () => ({ AgentSidebar: () => <div>AGENT-SIDEBAR</div> }));
 vi.mock("@/vendor/xrpweb/locales/en/en.json", () => ({ default: {} }));
 vi.mock("@/vendor/xrpweb/locales/es/es.json", () => ({ default: {} }));

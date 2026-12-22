@@ -238,6 +238,7 @@ function execCommand(path: string, args: string[], timeoutMs: number): Promise<C
 const XRP_TOOL_NAMES = new Set([
   "list_robots", "robot_status", "robot_wiring", "list_robot_files", "read_robot_file", "workspace_status",
   "read_console", "upload_files", "pull_files", "run_program", "run_scratch", "stop_program", "exec_python",
+  "commit_and_push", "current_page", "open_page", "page_screenshot",
   "docs_index", "docs_search", "docs_read",
 ]);
 

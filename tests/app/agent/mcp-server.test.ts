@@ -9,7 +9,7 @@ import type { AgentEvent } from "@xrpcode/core";
 import { ApprovalBroker } from "../../../app/src/agent/approvals";
 import { ChatStore } from "../../../app/src/agent/chats";
 import { createMcpHandler } from "../../../app/src/agent/mcp-server";
-import { XrpTools } from "../../../app/src/agent/tools";
+import { ImageResult, XrpTools } from "../../../app/src/agent/tools";
 
 let app: FastifyInstance;
 let dir: string;
@@ -17,6 +17,8 @@ let url: URL;
 let store: ChatStore;
 let approvals: ApprovalBroker;
 const events: AgentEvent[] = [];
+
+let tools: XrpTools;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "mcp-"));
@@ -29,7 +31,7 @@ beforeEach(async () => {
   const workspaces = { path: async () => "/tmp", syncDir: async () => "/tmp", info: async () => ({ path: "/tmp", syncRoot: "." }), workspace: async () => ({}) as never };
   const consoleLog = { mark: () => 0, since: () => "", tail: () => "" };
   const docs = { index: async () => "", search: async () => [], read: async () => "" };
-  const tools = new XrpTools(manager, workspaces, consoleLog as never, docs as never, approvals, store);
+  tools = new XrpTools(manager, workspaces, consoleLog as never, docs as never, approvals, store);
 
   const handler = createMcpHandler(tools, approvals, "0.0.0");
   app = Fastify();
@@ -76,6 +78,14 @@ describe("MCP endpoint", () => {
     const client = await connect();
     const r = await client.callTool({ name: "robot_status", arguments: {} });
     expect(r.isError).toBe(true);
+    await client.close();
+  });
+
+  it("returns a picture as image content (#189)", async () => {
+    tools.find("page_screenshot")!.handler = async () => new ImageResult("AAAA", "image/png");
+    const client = await connect();
+    const r = await client.callTool({ name: "page_screenshot", arguments: {} });
+    expect(r.content).toEqual([{ type: "image", data: "AAAA", mimeType: "image/png" }]);
     await client.close();
   });
 

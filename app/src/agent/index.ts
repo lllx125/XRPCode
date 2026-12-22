@@ -13,6 +13,7 @@ import { CodexProvider } from "./providers/codex.js";
 import { AntigravityProvider } from "./providers/antigravity.js";
 import { canInstallAntigravity, cliVersion, installAntigravity } from "./installers.js";
 import { MCP_URL } from "./mcp-server.js";
+import { PageBridge } from "./pages.js";
 import type { ManagerPort, WorkspacesPort } from "./robots.js";
 import { XrpTools } from "./tools.js";
 import { WEBSITE_ORIGIN } from "../constants.js";
@@ -38,7 +39,8 @@ export function createAgent(deps: AgentDeps): AgentModule {
 
   const store = new ChatStore();
   const approvals = new ApprovalBroker(store);
-  const tools = new XrpTools(manager, workspaces, new ConsoleLog(manager), new DocsClient(WEBSITE_ORIGIN), approvals, store);
+  const pages = new PageBridge();
+  const tools = new XrpTools(manager, workspaces, new ConsoleLog(manager), new DocsClient(WEBSITE_ORIGIN), approvals, store, pages);
   const providers = {
     codex: CodexProvider.create(deps.settings, version),
     claude: new ClaudeProvider(),
@@ -47,7 +49,7 @@ export function createAgent(deps: AgentDeps): AgentModule {
   const bridge = new AgentBridge(store, providers, approvals, workspaces, manager);
 
   return {
-    routes: agentRoutes({ bridge, store, providers }),
+    routes: agentRoutes({ bridge, store, providers, pages }),
     mcpHandler: createMcpHandler(tools, approvals, version),
     close: () => bridge.close(),
   };

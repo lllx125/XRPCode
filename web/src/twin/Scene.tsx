@@ -139,6 +139,7 @@ interface SceneProps {
 export const Scene = forwardRef<SceneHandle, SceneProps>(function Scene({ dark, view, onPointerMissed, children }, ref) {
   return (
     <Canvas
+      data-testid="twin-canvas"
       frameloop="demand"
       dpr={[1, 2]}
       camera={{ position: viewCamera(view, 0.5), fov: 35, near: 0.005, far: 20 }}

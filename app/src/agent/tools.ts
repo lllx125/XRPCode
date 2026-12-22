@@ -7,6 +7,8 @@ import type { ChatStore } from "./chats.js";
 import type { ConsoleLog } from "./console-log.js";
 import type { DocsClient } from "./docs-client.js";
 import { readScratch } from "./scratch.js";
+import { gitCommitPush, gitStatus } from "../workspace/git.js";
+import { PageBridge } from "./pages.js";
 import { ToolError, resolveRobot, type ManagerPort, type WorkspacesPort } from "./robots.js";
 
 /** Who is calling: the chat panel's chat id, or `null` for an external CLI. */
@@ -25,6 +27,23 @@ export interface ToolDef {
   handler(args: any, ctx: ToolContext): Promise<unknown>;
 }
 
+/** A picture; MCP returns it as an image content block. */
+export class ImageResult {
+  constructor(
+    /** Base64, without a `data:` prefix. */
+    readonly data: string,
+    readonly mimeType: string,
+  ) {}
+}
+
+/** What Git still needs before it can push (#191): the page's dialog asks the student for it. */
+const GIT_SETUP: Record<string, string> = {
+  git_identity: "Git needs the student's name and email.",
+  git_auth: "GitHub needs the student to sign in.",
+  gcm_missing: "Git has no way to sign in to GitHub on this computer.",
+};
+
+const SCREENSHOT_TIMEOUT_MS = 30_000;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_EXEC_BYTES = 4 * 1024;
 const MAX_SCRATCH_BYTES = 64 * 1024;
@@ -64,6 +83,7 @@ export class XrpTools {
     private readonly docs: DocsClient,
     private readonly approvals: ApprovalBroker,
     private readonly chats: Pick<ChatStore, "get">,
+    private readonly pages: PageBridge = new PageBridge(),
   ) {
     const defs = this.defs();
     // Every handler's robot errors are mapped once, here.
@@ -169,6 +189,17 @@ export class XrpTools {
     }
     const failed = Object.entries(result.errors);
     if (failed.length > 0) throw new ToolError(`Upload failed: ${failed.map(([p, m]) => `${p}: ${m}`).join("; ")}`);
+  }
+
+  /** Opens the page's Commit & push dialog at the step Git is missing; always throws (nothing was pushed yet). */
+  private async askGitSetup(id: string, setup: string, message: string): Promise<never> {
+    if (!this.pages.isOpen(id)) {
+      throw new ToolError(`${GIT_SETUP[setup]} Ask the student to open the robot's Code page on the XRPCode website and use Commit & push there.`);
+    }
+    await this.pages.request(id, "git_setup", { setup, message });
+    throw new ToolError(
+      `${GIT_SETUP[setup]} The robot's page now asks the student for it and pushes from there; wait until the student says it is done.`,
+    );
   }
 
   // -- the table -----------------------------------------------------------
@@ -373,6 +404,60 @@ export class XrpTools {
           this.requireIdle(session);
           await this.approve(ctx, "exec_python", label, a);
           return session.exec(a.code, Math.min(Math.max(a.timeout_s ?? 10, 1), 60) * 1000);
+        },
+      },
+      {
+        name: "commit_and_push",
+        kind: "act",
+        description:
+          "Commit every change in the robot's files (the sync directory of the linked Git repository) and push it to GitHub. Use this instead of running git push yourself. If Git needs a name or a GitHub sign-in, the robot's page asks the student.",
+        input: { robot: robotArg, message: z.string().min(1).max(200).describe("Commit message") },
+        handler: async (a, ctx) => {
+          const id = await this.robotId(ctx, a.robot);
+          const message = a.message.trim();
+          if (!message) throw new ToolError("The commit message is empty.");
+          await this.approve(ctx, "commit_and_push", this.label(id), { message });
+          const folder = await this.workspaces.path(id);
+          try {
+            await gitCommitPush(folder, await this.workspaces.syncDir(id), message);
+          } catch (e) {
+            if (e instanceof HttpError && e.code in GIT_SETUP) return this.askGitSetup(id, e.code, message);
+            throw e;
+          }
+          return { pushed: true, git: await gitStatus(folder) };
+        },
+      },
+      {
+        name: "current_page",
+        kind: "read",
+        description: "What the student is looking at: the open tab of the robot's page, the open file and the selected code. Needs the robot's page open in the browser.",
+        input: { robot: robotArg },
+        handler: async (a, ctx) => this.pages.request(await this.robotId(ctx, a.robot), "current_page"),
+      },
+      {
+        name: "open_page",
+        kind: "act",
+        description: "Open a tab of the robot's page in the student's browser: code (optionally with a file), control (driving panel), robot (3D model and wiring), connection, agent.",
+        input: {
+          robot: robotArg,
+          subpage: z.enum(["code", "control", "robot", "connection", "agent"]),
+          file: z.string().optional().describe("Only with subpage code: robot path of the file to open, e.g. /start.py"),
+        },
+        handler: async (a, ctx) => {
+          if (a.file && a.subpage !== "code") throw new ToolError("`file` only works with subpage code.");
+          await this.pages.request(await this.robotId(ctx, a.robot), "open_page", { subpage: a.subpage, file: a.file });
+          return { opened: a.subpage };
+        },
+      },
+      {
+        name: "page_screenshot",
+        kind: "read",
+        description: "A picture of what the student sees: the whole robot page, or only the 3D robot model (target twin; open the robot tab first).",
+        input: { robot: robotArg, target: z.enum(["page", "twin"]).optional().describe("Default page") },
+        handler: async (a, ctx) => {
+          const id = await this.robotId(ctx, a.robot);
+          const shot = await this.pages.request<{ data: string; mimeType: string }>(id, "screenshot", { target: a.target ?? "page" }, SCREENSHOT_TIMEOUT_MS);
+          return new ImageResult(shot.data, shot.mimeType);
         },
       },
       {
