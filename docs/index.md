@@ -14,6 +14,11 @@ These docs collect everything you need while working with the robot.
 | [XRPCode Official Issues](xrpcode-official-issues/index.md) | Known problems in the official XRP software (Bluetooth, Wi-Fi, firmware) and how XRPCode works around them. |
 | [Potential issues](potential-issues/index.md) | Hardware and setup problems you may hit with a real robot (for example motors that do not turn) and how to diagnose them. |
 
+## XRPCode source & issues
+
+- [XRPCode GitHub repository](https://github.com/lllx125/XRPCode): public source code for the XRPCode website and xrpVibe desktop app.
+- [Issue tracker](https://github.com/lllx125/XRPCode/issues): report bugs (`Bug` label) or check known issues.
+
 ## Official XRP resources
 
 - [XRPCode (official editor)](https://xrpcode.wpi.edu): the official browser IDE for the XRP.
