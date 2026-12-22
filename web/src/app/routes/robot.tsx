@@ -7,6 +7,7 @@ import { ConnectPrompt } from "@/components/connection/ConnectPrompt";
 import { useConnection, useRobot } from "@/connection/react";
 import { ControlBridge } from "@/control/ControlBridge";
 import { UpdatePrompt } from "@/robot-setup/UpdatePrompt";
+import { useAgentSidebarOpen, writeLastRobot } from "@/site/agent-sidebar";
 import { useTranslation } from "@/site/i18n";
 import { RobotContext } from "@/site/RobotContext";
 import type { CurrentRobot } from "@/site/RobotContext";
@@ -20,23 +21,6 @@ import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, robotHref } from "@/site/routes";
 const AgentSidebar = lazy(() => import("@/agent/AgentSidebar").then((m) => ({ default: m.AgentSidebar })));
 // Agent tools read and open this page through it (#189); only the app needs it.
 const PageBridge = lazy(() => import("@/agent/PageBridge").then((m) => ({ default: m.PageBridge })));
-
-const SIDEBAR_KEY = "xrpcode.agentSidebar";
-function readSidebarOpen(): boolean {
-  try {
-    return localStorage.getItem(SIDEBAR_KEY) === "open";
-  } catch {
-    return false;
-  }
-}
-function writeSidebarOpen(open: boolean): void {
-  try {
-    if (open) localStorage.setItem(SIDEBAR_KEY, "open");
-    else localStorage.removeItem(SIDEBAR_KEY);
-  } catch {
-    /* storage blocked: the choice lasts until reload */
-  }
-}
 
 /** One-line "Not connected - Connect" banner that expands to the full connect prompt. */
 function NotConnectedBanner({ slug }: { slug: string }) {
@@ -101,18 +85,13 @@ export default function RobotShell() {
   const immersiveValue = useMemo(() => ({ immersive, showNavigation: () => setNavShown(true) }), [immersive]);
 
   // Agent sidebar (issue #75): laptops in app mode, next to every subpage but Agent.
-  const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen);
-  const sidebarAllowed = mode === "app" && !phone && subpageId !== "agent";
-  const agentSidebar = sidebarAllowed
-    ? {
-        open: sidebarOpen,
-        toggle: () =>
-          setSidebarOpen((o) => {
-            writeSidebarOpen(!o);
-            return !o;
-          }),
-      }
-    : undefined;
+  const sidebar = useAgentSidebarOpen();
+  const agentSidebar = mode === "app" && !phone && subpageId !== "agent" ? sidebar : undefined;
+  // The docs pages' sidebar chats about the robot used last (#195).
+  const robotId = robot?.id;
+  useEffect(() => {
+    if (robotId && mode === "app") writeLastRobot({ slug, robotId });
+  }, [robotId, mode, slug]);
 
   return (
     <RobotContext.Provider value={current}>

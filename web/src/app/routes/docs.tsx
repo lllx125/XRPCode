@@ -13,6 +13,7 @@ import {
 import { Suspense, use, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { baseOptions, GITHUB_URL } from "@/docs/layout.shared";
+import { useDocsAgent } from "@/docs/docs-agent";
 import { getMDXComponents } from "@/docs/mdx";
 import { docsLinkHref } from "@/docs/links";
 import defaultMdxComponents from "fumadocs-ui/mdx";
@@ -50,8 +51,10 @@ export function meta({ loaderData: data }: Route.MetaArgs) {
 
 export default function DocsRoute({ loaderData }: Route.ComponentProps) {
   const { pageTree, ...data } = useFumadocsLoader(loaderData);
+  const agent = useDocsAgent();
+  const options = baseOptions();
   return (
-    <DocsLayout {...baseOptions()} tree={pageTree}>
+    <DocsLayout {...options} nav={{ ...options.nav, children: agent.button }} aiChat={agent.aiChat} tree={pageTree}>
       {/* The MDX body is loaded lazily in the browser: until it arrives, a hydrating
           prerendered page keeps its server HTML (React retains it under Suspense). */}
       <Suspense fallback={null}>

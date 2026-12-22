@@ -2,7 +2,8 @@ import { index, layout, route } from "@react-router/dev/routes";
 import type { RouteConfig } from "@react-router/dev/routes";
 
 // Route table. Doc's routes come first and sit outside the robot providers, so
-// reading the docs never probes the local app.
+// reading the docs never probes the local app (except for the Agent sidebar in a
+// browser that has already used the app, see docs-agent.tsx).
 export default [
   route("docs/*", "routes/docs.tsx"),
   route("llms.txt", "routes/llms.txt.ts"),

@@ -417,7 +417,7 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 
 ### web/src/agent/AgentSidebar.tsx
 
-- `<AgentSidebar robot: CurrentRobot onClose()>` (decision 2026-12-03, issue #75): a narrow agent panel the robot shell shows next to any subpage except Agent, on laptops in app mode only (never on phones: phones only drive and run programs).
+- `<AgentSidebar robot: Pick<CurrentRobot, "slug" | "robotId"> onClose()>` (decision 2026-12-03, issue #75): a narrow agent panel the robot shell shows next to any subpage except Agent, and the docs pages show next to the text for the robot used last (#195, `specs/doc.md`), on laptops in app mode only (never on phones: phones only drive and run programs).
 - Header: "Agent", the chat's title, **Open full screen** (link to `subpageHref(slug, "agent")`, `Maximize2` icon), close button (`aria-label="Close agent sidebar"`) → `onClose`.
 - Body: `<ChatView slug chatId onUserMessage>` for the **last opened chat only** (`readLastChat(robotId)` if `agentClient.chats(robotId)` still lists it, else the newest chat; no chat list or provider selector; updates the header title from `"New chat"` on the first user message, #192). No chat (or no robot id): "No chat yet." with a link "Start one in the Agent tab" to the Agent subpage.
 

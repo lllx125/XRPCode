@@ -16,6 +16,7 @@ Framework (decision 2026-11-20, issue #25): fumadocs' React Router SPA setup (th
 - `web/src/docs/links.ts` (`docsLinkHref`, page links in bodies)
 - `web/src/docs/prerender.ts` (`docsPrerenderPaths()`, used by `react-router.config.ts`)
 - `web/src/docs/layout.shared.tsx` (fumadocs `baseOptions()`)
+- `web/src/docs/docs-agent.tsx` (Agent sidebar next to the docs, #195)
 - `web/src/docs/mdx.tsx` (MDX components: fumadocs defaults)
 - `web/src/docs/SearchDialog.tsx` (fumadocs search dialog with static search)
 - `web/src/app/routes/docs.tsx` (rendered page, `/docs/*`)
@@ -30,6 +31,7 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`, `tests/docs/
 
 ## Imports
 
+- `useAgentSidebarOpen()`, `readLastRobot()`, `useMediaQuery()`, `PHONE_QUERY` from Site; `probeApp()` from Connection; `<AgentSidebar>` from Agent (#195).
 - `ThemeProvider` / `useTheme()` from Site; fumadocs' `RootProvider` is mounted by Site's `root.tsx` with `theme={{enabled: false}}`, and the `dark` class set by Site's provider styles fumadocs.
 - Site's route table includes this module's routes; Site's `react-router.config.ts` calls `docsPrerenderPaths()`.
 - No robot or app access: the docs are static.
@@ -83,6 +85,11 @@ Tests: `tests/web/docs/*.test.ts`, `tests/docs/test_check_docs.py`, `tests/docs/
 - Page missing from the client bundle (decision 2026-12-03, issue #48): a tab still running an older deploy's JS can navigate client-side to a page added by a newer deploy (the `.data` comes from the new deploy, the docs collection from the old bundle). The content component must not throw: when `source.getPages()` has no page with the loader's `path`, it renders `<StaleDocsPage path>`, which calls `reloadForMissingPage(path)` from `web/src/docs/stale.ts` in an effect and meanwhile shows "Loading the latest docs…".
   - `reloadForMissingPage(path, storage = sessionStorage, reload = () => location.reload()): boolean`: if `storage` has no key `xrpcode-docs-reload:<path>`, sets it and calls `reload()` (the full load fetches the new deploy's assets), returns `true`; otherwise (already reloaded once for this path: the page really is missing) removes the key and returns `false`, and the component shows "This page could not be loaded." with a link to `/docs`. Storage errors (private mode) count as "already reloaded" so it never loops.
 - `layout.shared.tsx`: `baseOptions()` = nav title "XRPCode" linking to `/` (the robot selection page); no GitHub URL and no extra links; `themeSwitch: {enabled: false}` (the docs follow the site theme, set by Site's toggle or the OS; decision 2026-12-03, issue #53). Browser `<title>` of a page: `<page title> - XRPCode`.
+- `docs-agent.tsx` (#195): the Agent sidebar next to every docs page, for the robot whose page was open last, on laptops with the app running only (not `useMediaQuery(PHONE_QUERY)`), with the same open/closed state as on the robot pages (`useAgentSidebarOpen()` from Site).
+  - The docs route stays outside `ConnectionProvider`: reading the docs must not probe the local app. Only a browser that has already used a robot through the app (`readLastRobot()` is set, on a laptop) calls `probeApp()`: when the page loads and when the window gets the focus again. Nothing is read before the first effect, so prerendered pages contain neither button nor panel.
+  - `useDocsAgent(): { button: ReactNode; aiChat: AIChatOptions | undefined }`: `docs.tsx` passes `button` as the layout's `nav.children` (next to the "XRPCode" title) and `aiChat` to `DocsLayout`. `aiChat` is fumadocs' own slot for a chat panel: beside the page on wide windows (it covers the table of contents), floating over it on narrow ones. No last robot or no app → `button` is `null` and `aiChat` is `undefined`.
+  - `button`: the TopBar's agent button (`Sparkles`, `aria-label="Agent sidebar"`, `aria-pressed`).
+  - Panel (rendered only while open): Agent's lazy `<AgentSidebar robot={lastRobot} onClose>`.
 - `SearchDialog.tsx`: the template's dialog with `useStaticSearch()` (`fumadocs-core/search/client`), which downloads `/api/search` once and searches in the browser.
 
 ### Prerendering: web/src/docs/prerender.ts
@@ -164,6 +171,11 @@ Decision (2026-12-03, issue #46): the site also serves a cached copy of Open-STE
 ### tests/web/docs/links.test.ts
 
 - `docsLinkHref` with a fake `resolve` mapping `./bluetooth.md` → `/docs/issues/bluetooth`, `./users-guide/index.md` → `/docs/x/users-guide`, `../a.md#h` → `/docs/a#h`: `bluetooth.md` and `./bluetooth.md` give `/docs/issues/bluetooth`; `users-guide/index.md` gives `/docs/x/users-guide`; `../a.md#h` gives `/docs/a#h`; `https://x/y.md`, `mailto:a@b`, `#top`, `/docs/z` and `""` are unchanged and `resolve` is not called; an unresolved `file.py` is returned as `file.py`.
+
+### tests/web/docs/docs-agent.test.tsx
+
+- No last robot, or a phone → `probeApp` is never called and there is no button; app not running → no button.
+- App running: the button opens the last robot's sidebar and stores `"open"`; closing removes it; a stored `"open"` shows the panel at once. Focusing the window after the app started shows the button.
 
 ### tests/web/docs/stale.test.ts
 

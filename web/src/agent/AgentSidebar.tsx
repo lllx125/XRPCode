@@ -11,7 +11,7 @@ import { agentClient } from "./agent-client";
 import { applyFirstMessageTitle, ChatView } from "./ChatView";
 import { readLastChat } from "./last-chat";
 
-export function AgentSidebar({ robot, onClose }: { robot: CurrentRobot; onClose(): void }) {
+export function AgentSidebar({ robot, onClose }: { robot: Pick<CurrentRobot, "slug" | "robotId">; onClose(): void }) {
   const { t } = useTranslation();
   const robotId = robot.robotId;
   const [chat, setChat] = useState<Chat | null>(null);
