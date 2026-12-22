@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, act, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import type { AgentEvent } from "@xrpcode/core";
 
@@ -13,6 +13,8 @@ const client = vi.hoisted(() => ({
   createChat: vi.fn(),
   deleteChat: vi.fn(),
   send: vi.fn(),
+  models: vi.fn(),
+  image: vi.fn(),
   interrupt: vi.fn(),
   resolve: vi.fn(),
   updateChat: vi.fn(),
@@ -54,6 +56,7 @@ beforeEach(() => {
   client.chats.mockResolvedValue([chat]);
   client.chat.mockResolvedValue({ chat, events: [] });
   client.send.mockResolvedValue(undefined);
+  client.models.mockResolvedValue([]);
   client.interrupt.mockResolvedValue(undefined);
   client.resolve.mockResolvedValue(undefined);
   client.subscribe.mockImplementation((_id: string, cb: (e: AgentEvent) => void) => {
@@ -94,9 +97,122 @@ describe("AgentChat", () => {
   it("links file changes to the Code subpage", async () => {
     mount();
     await waitFor(() => expect(client.subscribe).toHaveBeenCalled());
+    act(() => emit({ type: "user", text: "go" }));
     act(() => emit({ type: "file_change", id: "f1", path: "main.py", diff: "+x", status: "done" }));
     const a = screen.getByText("main.py").closest("a")!;
     expect(a.getAttribute("href")).toContain("?open=main.py");
+  });
+});
+
+describe("ChatView turns and composer", () => {
+  /** Mounts the chat; `open()` plays the socket's (re)open. */
+  async function mountChat(events: AgentEvent[] = []) {
+    let open = () => {};
+    client.subscribe.mockImplementation((_id: string, cb: (e: AgentEvent) => void, onOpen: () => void) => {
+      emit = cb;
+      open = onOpen;
+      return () => {};
+    });
+    client.chat.mockResolvedValue({ chat, events });
+    mount();
+    await waitFor(() => expect(client.subscribe).toHaveBeenCalled());
+    await act(async () => open());
+    return { reopen: () => act(async () => open()) };
+  }
+  const box = () => screen.getByLabelText("Message") as HTMLTextAreaElement;
+
+  it("folds the replay of a running turn into the history without doubling it", async () => {
+    const user: AgentEvent = { type: "user", text: "hello", at: 1 };
+    let answer: (v: unknown) => void = () => {};
+    const { reopen } = await mountChat();
+    client.chat.mockReturnValue(new Promise((r) => (answer = r)));
+    await reopen();
+    act(() => emit(user)); // arrives before the history
+    act(() => emit({ type: "delta", text: "par" }));
+    await act(async () => answer({ chat, events: [user] }));
+    expect(screen.getAllByText("hello")).toHaveLength(1);
+    expect(screen.getByText("par")).toBeTruthy();
+    expect(screen.getByText("Stop")).toBeTruthy();
+  });
+
+  it("shows Thinking… until something else shows progress (#194)", async () => {
+    await mountChat();
+    act(() => emit({ type: "user", text: "go", at: Date.now() }));
+    expect(screen.getByRole("status").textContent).toBe("Thinking…");
+    act(() => emit({ type: "tool", id: "t1", name: "mcp__xrpcode__list_robots", input: {}, status: "running" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByText("list_robots")).toBeTruthy();
+    act(() => emit({ type: "tool", id: "t1", name: "", input: null, status: "done", output: "[]" }));
+    act(() => emit({ type: "delta", text: "Hi" }));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("folds the work log when the turn ends and keeps the answer (#179)", async () => {
+    await mountChat();
+    act(() => emit({ type: "user", text: "go", at: 1000 }));
+    act(() => emit({ type: "reasoning", text: "A thought", at: 2000 }));
+    expect(screen.getByText("A thought")).toBeTruthy();
+    act(() => emit({ type: "assistant", text: "Answer", at: 4000 }));
+    act(() => emit({ type: "turn_end", reason: "done", at: 5000 }));
+    expect(screen.queryByText("A thought")).toBeNull();
+    expect(screen.getByText("Answer")).toBeTruthy();
+    fireEvent.click(screen.getByText("Worked for 4s"));
+    expect(screen.getByText("A thought")).toBeTruthy();
+  });
+
+  it("an open approval stays visible in a folded log", async () => {
+    await mountChat();
+    act(() => emit({ type: "user", text: "go" }));
+    act(() => emit({ type: "approval_request", requestId: "q1", kind: "robot", summary: "Run program", detail: "" }));
+    fireEvent.click(screen.getByRole("button", { name: /Working/ }));
+    expect(screen.getByText("Decline")).toBeTruthy();
+  });
+
+  it("sends while a turn runs (#197) and puts a rejected message back", async () => {
+    await mountChat();
+    act(() => emit({ type: "user", text: "go" }));
+    expect(screen.queryByText("Send")).toBeNull();
+    fireEvent.change(box(), { target: { value: "other way" } });
+    client.send.mockRejectedValueOnce(new Error("nope"));
+    await act(async () => fireEvent.click(screen.getByText("Send")));
+    expect(client.send).toHaveBeenCalledWith("c1", "other way", []);
+    expect(screen.getByRole("alert").textContent).toBe("nope");
+    expect(box().value).toBe("other way");
+  });
+
+  it("keeps the unsent text of a chat (#200)", async () => {
+    await mountChat();
+    fireEvent.change(box(), { target: { value: "half a thought" } });
+    cleanup();
+    await mountChat();
+    expect(box().value).toBe("half a thought");
+    await act(async () => fireEvent.keyDown(box(), { key: "Enter" }));
+    expect(localStorage.getItem("xrpcode.agent.draft.c1")).toBeNull();
+  });
+
+  it("attaches pasted images and refuses other files (#193)", async () => {
+    await mountChat();
+    const png = new File(["png"], "a.png", { type: "image/png" });
+    fireEvent.paste(box(), { clipboardData: { files: [png, new File(["x"], "a.txt", { type: "text/plain" })] } });
+    expect(await screen.findByAltText("Attached image")).toBeTruthy();
+    expect(screen.getByText(/Up to 4 PNG/)).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByText("Send")));
+    expect(client.send).toHaveBeenCalledWith("c1", "", [{ mime: "image/png", data: btoa("png") }]);
+    expect(screen.queryByAltText("Attached image")).toBeNull();
+  });
+
+  it("picks the model (#181) and the policy", async () => {
+    client.models.mockResolvedValue([{ id: "a", label: "A", isDefault: true }, { id: "b", label: "B" }]);
+    client.updateChat.mockImplementation(async (_id: string, patch: object) => ({ ...chat, ...patch }));
+    await mountChat();
+    const menu = (await screen.findByLabelText("Model")) as HTMLSelectElement;
+    expect(menu.value).toBe("a");
+    await act(async () => fireEvent.change(menu, { target: { value: "b" } }));
+    expect(client.updateChat).toHaveBeenCalledWith("c1", { model: "b" });
+    expect(menu.value).toBe("b");
+    expect(localStorage.getItem("xrpcode.agent.lastModel.codex")).toBe("b");
+    await act(async () => fireEvent.change(screen.getByLabelText("Robot actions"), { target: { value: "allow_robot_actions" } }));
+    expect(client.updateChat).toHaveBeenCalledWith("c1", { policy: "allow_robot_actions" });
   });
 });
 
@@ -213,7 +329,7 @@ describe("Agent sidebar", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     expect(await screen.findByText("Connect an AI agent")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
-    await waitFor(() => expect(client.createChat).toHaveBeenCalledWith("r1", "codex"));
+    await waitFor(() => expect(client.createChat).toHaveBeenCalledWith("r1", "codex", null));
     await waitFor(() => expect(screen.queryByText("Connect an AI agent")).toBeNull());
     expect(localStorage.getItem("xrpcode.agent.lastProvider")).toBe("codex");
   });
@@ -225,7 +341,7 @@ describe("Agent sidebar", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "New chat with…" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Claude/ }));
-    await waitFor(() => expect(client.createChat).toHaveBeenCalledWith("r1", "claude"));
+    await waitFor(() => expect(client.createChat).toHaveBeenCalledWith("r1", "claude", null));
     expect(localStorage.getItem("xrpcode.agent.lastProvider")).toBe("claude");
   });
 
@@ -265,7 +381,7 @@ describe("New chat title update (#192)", () => {
 
     fireEvent.change(screen.getByLabelText("Message"), { target: { value: "  Drive   forward   10 cm  " } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(client.send).toHaveBeenCalledWith("c2", "Drive   forward   10 cm"));
+    await waitFor(() => expect(client.send).toHaveBeenCalledWith("c2", "Drive   forward   10 cm", []));
     await waitFor(() => expect(row().textContent).toBe("Drive forward 10 cm"));
 
     // Subsequent messages do not overwrite the title.
@@ -289,7 +405,7 @@ describe("Agent Settings default (#178)", () => {
     expect(localStorage.getItem("xrpcode.agent.lastProvider")).toBe("claude");
     expect(claudeCard.textContent).toContain("Default");
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
-    await waitFor(() => expect(client.createChat).toHaveBeenCalledWith("r1", "claude"));
+    await waitFor(() => expect(client.createChat).toHaveBeenCalledWith("r1", "claude", null));
   });
 
   it("selecting an unready card writes lastProvider and shows Default while New chat falls back", async () => {
@@ -303,6 +419,6 @@ describe("Agent Settings default (#178)", () => {
     expect(localStorage.getItem("xrpcode.agent.lastProvider")).toBe("antigravity");
     expect(agyCard.textContent).toContain("Default");
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
-    await waitFor(() => expect(client.createChat).toHaveBeenCalledWith("r1", "codex"));
+    await waitFor(() => expect(client.createChat).toHaveBeenCalledWith("r1", "codex", null));
   });
 });

@@ -1,7 +1,8 @@
 // HTTP routes of the Agent module, registered by the App shell at `/api/agent`.
+import { readFile } from "node:fs/promises";
 import type { FastifyPluginAsync } from "fastify";
 import type { WebSocket } from "@fastify/websocket";
-import type { AgentProviderId, ApprovalDecision, ProviderInfo } from "@xrpcode/core";
+import { MAX_IMAGES, type AgentModel, type AgentProviderId, type ApprovalDecision, type Chat, type ImageUpload, type ProviderInfo } from "@xrpcode/core";
 import { HttpError } from "../errors.js";
 import { setApiKey, deleteApiKey, validateApiKey } from "./secrets.js";
 import type { AgentBridge } from "./bridge.js";
@@ -9,6 +10,9 @@ import type { ChatStore } from "./chats.js";
 import type { AgentProvider } from "./providers/base.js";
 
 const DECISIONS: ApprovalDecision[] = ["accept", "accept_for_chat", "decline"];
+
+/** Room for four 5 MB images in base64. */
+const MESSAGE_BODY_LIMIT = 30 * 1024 * 1024;
 
 export interface AgentApiDeps {
   bridge: AgentBridge;
@@ -33,6 +37,11 @@ export function agentRoutes(deps: AgentApiDeps): FastifyPluginAsync {
 
   return async (fastify) => {
     fastify.get("/providers", async (): Promise<ProviderInfo[]> => Promise.all(listed().map((p) => p.status())));
+
+    // Models the user can pick (#181). Unknown or unreadable = no menu, never an error.
+    fastify.get<{ Params: { id: string } }>("/providers/:id/models", async (req): Promise<AgentModel[]> => {
+      return (await provider(req.params.id).models?.().catch(() => [])) ?? [];
+    });
 
     // One-click install / update (#173). Starts the job and answers at once;
     // the page follows `installing` / `installError` in `GET /providers`.
@@ -71,10 +80,10 @@ export function agentRoutes(deps: AgentApiDeps): FastifyPluginAsync {
 
     fastify.get<{ Querystring: { robotId?: string } }>("/chats", async (req) => store.list(req.query.robotId ?? ""));
 
-    fastify.post<{ Body: { robotId: string; provider: AgentProviderId } }>("/chats", async (req) => {
-      const { robotId, provider } = req.body ?? ({} as never);
+    fastify.post<{ Body: { robotId: string; provider: AgentProviderId; model?: string | null } }>("/chats", async (req) => {
+      const { robotId, provider, model } = req.body ?? ({} as never);
       if (!robotId || !provider || !providers[provider]) throw new HttpError(400, "bad_request", "robotId and provider are required");
-      return store.create(robotId, provider);
+      return store.create(robotId, provider, typeof model === "string" && model ? model : null);
     });
 
     fastify.get<{ Params: { id: string } }>("/chats/:id", async (req) => ({
@@ -82,11 +91,12 @@ export function agentRoutes(deps: AgentApiDeps): FastifyPluginAsync {
       events: await store.history(req.params.id),
     }));
 
-    fastify.patch<{ Params: { id: string }; Body: { title?: string; policy?: "ask" | "allow_robot_actions" } }>("/chats/:id", async (req) => {
-      const { title, policy } = req.body ?? {};
-      const patch: { title?: string; policy?: "ask" | "allow_robot_actions" } = {};
+    fastify.patch<{ Params: { id: string }; Body: Partial<Pick<Chat, "title" | "policy" | "model">> }>("/chats/:id", async (req) => {
+      const { title, policy, model } = req.body ?? {};
+      const patch: Partial<Pick<Chat, "title" | "policy" | "model">> = {};
       if (typeof title === "string" && title.trim()) patch.title = title.trim().slice(0, 120);
       if (policy === "ask" || policy === "allow_robot_actions") patch.policy = policy;
+      if (model === null || typeof model === "string") patch.model = model || null;
       return store.update(req.params.id, patch);
     });
 
@@ -96,11 +106,27 @@ export function agentRoutes(deps: AgentApiDeps): FastifyPluginAsync {
       reply.status(204).send();
     });
 
-    fastify.post<{ Params: { id: string }; Body: { text?: string } }>("/chats/:id/messages", async (req, reply) => {
-      const text = req.body?.text;
-      if (typeof text !== "string" || !text.trim()) throw new HttpError(400, "bad_request", "text is required");
-      await bridge.send(req.params.id, text);
-      reply.status(202).send();
+    fastify.post<{ Params: { id: string }; Body: { text?: string; images?: ImageUpload[] } }>(
+      "/chats/:id/messages",
+      { bodyLimit: MESSAGE_BODY_LIMIT },
+      async (req, reply) => {
+        const text = req.body?.text ?? "";
+        const images = req.body?.images ?? [];
+        if (typeof text !== "string" || !Array.isArray(images) || (!text.trim() && images.length === 0)) throw new HttpError(400, "bad_request", "text is required");
+        if (images.length > MAX_IMAGES) throw new HttpError(400, "bad_request", `A message can have at most ${MAX_IMAGES} images`);
+        await bridge.send(req.params.id, text, images);
+        reply.status(202).send();
+      },
+    );
+
+    // An image of a message (#193), as raw bytes: the page knows its type from the event.
+    fastify.get<{ Params: { id: string; name: string } }>("/chats/:id/images/:name", async (req, reply) => {
+      const { id, name } = req.params;
+      await store.get(id);
+      const bytes = await readFile(store.imagePath(id, name)).catch(() => {
+        throw new HttpError(404, "unknown_image", "Unknown image");
+      });
+      return reply.type("application/octet-stream").send(bytes);
     });
 
     fastify.post<{ Params: { id: string } }>("/chats/:id/interrupt", async (req, reply) => {

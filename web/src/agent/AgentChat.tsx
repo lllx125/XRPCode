@@ -6,7 +6,7 @@ import type { AgentProviderId, Chat, ProviderInfo } from "@xrpcode/core";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { useTranslation } from "@/site/i18n";
 import { agentClient } from "./agent-client";
-import { readLastChat, readLastProvider, writeLastChat, writeLastProvider } from "./last-chat";
+import { readLastChat, readLastModel, readLastProvider, writeDraft, writeLastChat, writeLastProvider } from "./last-chat";
 import { applyFirstMessageTitle, ChatView } from "./ChatView";
 import { ProviderSetup } from "./ProviderSetup";
 import { ProviderLogo } from "./logos";
@@ -64,7 +64,7 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
     setMenuOpen(false);
     if (!robotId) return;
     try {
-      const chat = await agentClient.createChat(robotId, id);
+      const chat = await agentClient.createChat(robotId, id, readLastModel(id));
       writeLastProvider(id);
       setLastProvider(id);
       setChats((c) => [chat, ...c]);
@@ -87,6 +87,7 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
   const remove = async (id: string) => {
     try {
       await agentClient.deleteChat(id);
+      writeDraft(id, "");
       setChats((c) => c.filter((x) => x.id !== id));
       setChatId((cur) => (cur === id ? null : cur));
     } catch (e) {
@@ -179,6 +180,7 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
           {needSetup ? (
             <ProviderSetup
               initial={setupAt}
+              providers={providers}
               onSelect={(id) => setLastProvider(id)}
               onReady={() => {
                 setShowSetup(false);
@@ -189,6 +191,7 @@ export function AgentChat({ robot }: { robot: CurrentRobot }) {
             <ChatView
               slug={robot.slug}
               chatId={chatId}
+              imagesSupported={selectedInfo?.images}
               onUserMessage={(text) => setChats((list) => list.map((c) => (c.id === chatId ? applyFirstMessageTitle(c, text) : c)))}
             />
           ) : (

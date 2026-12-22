@@ -40,10 +40,15 @@ function prompt(id, params) {
   } else if (text === "edit") {
     update(S, { sessionUpdate: "tool_call", toolCallId: "e1", title: "Edit main.py", kind: "edit", status: "completed", content: [{ type: "diff", path: "/w/main.py", oldText: "a", newText: "b" }] });
     end();
-  } else if (text === "ignored") {
+  } else if (text === "thought") {
     update(S, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking" } });
     update(S, { sessionUpdate: "plan", entries: [] });
     chunk(S, "ok");
+    end();
+  } else if (text === "text-tool") {
+    chunk(S, "Let me look.");
+    update(S, { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read file", kind: "read", status: "completed" });
+    chunk(S, "Found it.");
     end();
   } else if (text === "cmd") {
     update(S, { sessionUpdate: "tool_call", toolCallId: "c1", title: "ls", kind: "execute", status: "pending", rawInput: { command: "ls" } });
@@ -79,11 +84,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       id: msg.id,
       result: {
         protocolVersion: 1,
-        agentCapabilities: { loadSession: true, mcpCapabilities: { http: process.env.FAKE_NO_HTTP !== "1" } },
+        agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, mcpCapabilities: { http: process.env.FAKE_NO_HTTP !== "1" } },
       },
     });
   } else if (msg.method === "session/new") {
-    send({ id: msg.id, result: { sessionId: S } });
+    send({ id: msg.id, result: { sessionId: S, models: { currentModelId: "fast", availableModels: [{ modelId: "fast", name: "Fast" }, { modelId: "pro", name: "Pro" }] } } });
   } else if (msg.method === "session/load") {
     if (msg.params.sessionId === "gone") send({ id: msg.id, error: { code: -32002, message: "Session not found" } });
     else {
@@ -92,6 +97,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     }
   } else if (msg.method === "session/prompt") {
     prompt(msg.id, msg.params);
+  } else if (msg.method === "session/set_model") {
+    send({ id: msg.id, result: {} });
   } else if (msg.method === "session/cancel") {
     cancelWaiter?.();
     cancelWaiter = null;

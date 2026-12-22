@@ -90,6 +90,29 @@ describe("CodexProvider", () => {
     expect(ev).toContainEqual(expect.objectContaining({ type: "tool", name: "shell", status: "done", output: "a.py" }));
   });
 
+  it("streams reasoning summaries (#179)", async () => {
+    expect(await turn("think")).toEqual([
+      { type: "reasoning_delta", text: "Look" },
+      { type: "reasoning_delta", text: "\n\n" },
+      { type: "reasoning_delta", text: "Then act" },
+      { type: "reasoning", text: "Look\n\nThen act" },
+      { type: "turn_end", reason: "done" },
+    ]);
+  });
+
+  it("lists the visible models (#181) and sends the model and images (#193) of a turn", async () => {
+    expect(await provider.models()).toEqual([
+      { id: "gpt-a", label: "GPT A", description: "Best", isDefault: true },
+      { id: "gpt-b", label: "gpt-b", description: "", isDefault: false },
+    ]);
+    const session = await provider.startChat(chat, "/work", "I", "u");
+    await provider.send({ ...chat, providerSession: session, model: "gpt-b" }, "plain", () => undefined, [{ path: "/i/a.png", mime: "image/png" }]);
+    expect(received().find((m) => m.method === "turn/start")!.params).toMatchObject({
+      model: "gpt-b",
+      input: [{ type: "localImage", path: "/i/a.png" }, { type: "text", text: "plain" }],
+    });
+  });
+
   it("auto-accepts the xrpcode MCP elicitation", async () => {
     const ev = await turn("elicit");
     expect(ev.at(-1)).toEqual({ type: "turn_end", reason: "done" });

@@ -42,14 +42,14 @@ describe.skipIf(!hasCodex())("codex app-server schema", () => {
 
   it("knows the client request methods", () => {
     const requests = text("ClientRequest.json");
-    for (const m of ["initialize", "account/read", "account/login/start", "thread/start", "thread/resume", "turn/start", "turn/interrupt"]) {
+    for (const m of ["initialize", "account/read", "account/login/start", "thread/start", "thread/resume", "turn/start", "turn/interrupt", "model/list"]) {
       expect(requests, m).toContain(`"${m}"`);
     }
   });
 
   it("knows the notifications and server requests", () => {
     const notes = text("ServerNotification.json");
-    for (const m of ["item/agentMessage/delta", "item/started", "item/completed", "turn/completed", "error", "account/login/completed"]) {
+    for (const m of ["item/agentMessage/delta", "item/started", "item/completed", "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded", "turn/completed", "error", "account/login/completed"]) {
       expect(notes, m).toContain(`"${m}"`);
     }
     const reqs = text("ServerRequest.json");
@@ -63,7 +63,7 @@ describe.skipIf(!hasCodex())("codex app-server schema", () => {
       expect.arrayContaining(["cwd", "approvalPolicy", "sandbox", "developerInstructions", "config"]),
     );
     expect([...props("v2/ThreadResumeParams.json")]).toEqual(expect.arrayContaining(["threadId", "cwd", "developerInstructions", "config"]));
-    expect([...props("v2/TurnStartParams.json")]).toEqual(expect.arrayContaining(["threadId", "input"]));
+    expect([...props("v2/TurnStartParams.json")]).toEqual(expect.arrayContaining(["threadId", "input", "model", "summary"]));
     expect([...props("v2/TurnInterruptParams.json")]).toEqual(expect.arrayContaining(["threadId", "turnId"]));
     expect([...props("v2/LoginAccountParams.json")]).toEqual(expect.arrayContaining(["type", "apiKey"]));
     expect([...props("v2/GetAccountParams.json")]).toContain("refreshToken");
@@ -71,6 +71,8 @@ describe.skipIf(!hasCodex())("codex app-server schema", () => {
 
   it("has the notification and response fields in use", () => {
     expect([...props("v2/AgentMessageDeltaNotification.json")]).toContain("delta");
+    expect(text("v2/TurnStartParams.json")).toContain('"localImage"');
+    for (const f of ["model", "displayName", "hidden", "isDefault"]) expect(text("v2/ModelListResponse.json"), f).toContain(`"${f}"`);
     expect([...props("v2/TurnCompletedNotification.json")]).toEqual(expect.arrayContaining(["threadId", "turn"]));
     expect([...props("CommandExecutionRequestApprovalParams.json")]).toEqual(expect.arrayContaining(["command", "cwd", "reason", "threadId"]));
     expect(text("CommandExecutionRequestApprovalResponse.json")).toContain("acceptForSession");

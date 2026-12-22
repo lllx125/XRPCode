@@ -1,5 +1,5 @@
 // Typed wrappers for the app's `/api/agent` routes and the per-chat event socket.
-import type { AgentEvent, AgentProviderId, ApprovalDecision, Chat, ChatDetail, LoginStart, ProviderInfo } from "@xrpcode/core";
+import type { AgentEvent, AgentModel, AgentProviderId, ApprovalDecision, Chat, ChatDetail, ImageUpload, LoginStart, ProviderInfo } from "@xrpcode/core";
 import { appRequest, appSocket } from "@/connection/app-client";
 
 const BASE = "/api/agent";
@@ -39,15 +39,20 @@ export class AgentClient {
     return appRequest(`${BASE}/chats?robotId=${encodeURIComponent(robotId)}`);
   }
 
-  createChat(robotId: string, provider: AgentProviderId): Promise<Chat> {
-    return appRequest(`${BASE}/chats`, { method: "POST", json: { robotId, provider } });
+  createChat(robotId: string, provider: AgentProviderId, model: string | null = null): Promise<Chat> {
+    return appRequest(`${BASE}/chats`, { method: "POST", json: { robotId, provider, model } });
+  }
+
+  /** Models the user can pick; `[]` when the agent has no list (#181). The first call may start the CLI. */
+  models(id: AgentProviderId): Promise<AgentModel[]> {
+    return appRequest(`${BASE}/providers/${id}/models`, { timeoutMs: 30_000 });
   }
 
   chat(id: string): Promise<ChatDetail> {
     return appRequest(`${BASE}/chats/${id}`);
   }
 
-  updateChat(id: string, patch: { title?: string; policy?: Chat["policy"] }): Promise<Chat> {
+  updateChat(id: string, patch: { title?: string; policy?: Chat["policy"]; model?: string | null }): Promise<Chat> {
     return appRequest(`${BASE}/chats/${id}`, { method: "PATCH", json: patch });
   }
 
@@ -55,8 +60,14 @@ export class AgentClient {
     return appRequest(`${BASE}/chats/${id}`, { method: "DELETE" });
   }
 
-  send(id: string, text: string): Promise<void> {
-    return appRequest(`${BASE}/chats/${id}/messages`, { method: "POST", json: { text } });
+  /** Sends a message; a turn that is still running is interrupted first (#197), so this can take a while. */
+  send(id: string, text: string, images: ImageUpload[] = []): Promise<void> {
+    return appRequest(`${BASE}/chats/${id}/messages`, { method: "POST", json: { text, images }, timeoutMs: 60_000 });
+  }
+
+  /** The bytes of an image of a message (#193). */
+  image(id: string, name: string): Promise<Uint8Array> {
+    return appRequest(`${BASE}/chats/${id}/images/${encodeURIComponent(name)}`);
   }
 
   interrupt(id: string): Promise<void> {

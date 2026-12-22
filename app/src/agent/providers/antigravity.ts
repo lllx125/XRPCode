@@ -3,16 +3,19 @@
 // Spec: specs/agent.md -> "app/src/agent/providers/antigravity.ts (#171)".
 import { execFile, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import {
   cutEventText,
   type AgentEvent,
+  type AgentModel,
   type ApprovalDecision,
   type Chat,
   type ProviderInfo,
 } from "@xrpcode/core";
+import { cliVersion } from "../installers.js";
 import { findCli, spawnCli } from "../spawn-cli.js";
-import { ProviderNotReady, type AgentProvider } from "./base.js";
+import { ProviderNotReady, type AgentProvider, type LocalImage } from "./base.js";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -44,6 +47,8 @@ export interface AcpClientOptions {
 export interface AgentCapabilities {
   loadSession: boolean;
   mcpHttp: boolean;
+  /** Prompts may contain image blocks (#193). */
+  image: boolean;
 }
 
 /** JSON-RPC client of one `agy acp` process; restarts on demand after it died. */
@@ -55,9 +60,14 @@ export class AcpClient {
   private notificationCbs: ((method: string, params: Json) => void)[] = [];
   private serverRequestCb: ((method: string, params: Json) => Promise<unknown>) | null = null;
   /** Capabilities from the latest `initialize`. */
-  capabilities: AgentCapabilities = { loadSession: false, mcpHttp: false };
+  capabilities: AgentCapabilities = { loadSession: false, mcpHttp: false, image: false };
 
   constructor(private readonly opts: AcpClientOptions) {}
+
+  /** The agent process has started (its `capabilities` are real). */
+  get running(): boolean {
+    return this.proc !== null;
+  }
 
   onNotification(cb: (method: string, params: Json) => void): void {
     this.notificationCbs.push(cb);
@@ -93,7 +103,7 @@ export class AcpClient {
       clientInfo: { name: "xrpcode", title: "XRPCode", version: this.opts.version ?? "0.1.0" },
     });
     const caps = r?.agentCapabilities ?? {};
-    this.capabilities = { loadSession: caps.loadSession === true, mcpHttp: caps.mcpCapabilities?.http === true };
+    this.capabilities = { loadSession: caps.loadSession === true, mcpHttp: caps.mcpCapabilities?.http === true, image: caps.promptCapabilities?.image === true };
   }
 
   /** Sends a request after making sure the process runs. `timeoutMs` 0 = wait forever. */
@@ -242,8 +252,10 @@ interface ToolCallInfo {
 /** State of the turn currently running in one session. */
 interface TurnState {
   emit(e: AgentEvent): void;
-  /** Assistant text streamed so far (becomes the final `assistant` event). */
+  /** Answer text streamed since the last step (becomes an `assistant` event). */
   text: string;
+  /** Thinking streamed since the last step (becomes a `reasoning` event). */
+  thought: string;
   calls: Map<string, ToolCallInfo>;
 }
 
@@ -268,6 +280,10 @@ export class AntigravityProvider implements AgentProvider {
   private readonly statusCbs: ((e: AgentEvent) => void)[] = [];
   private login_: ChildProcess | null = null;
   private mcpRegistered = false;
+  /** Models offered by the last session opened; empty until then (#181). */
+  private modelList: AgentModel[] = [];
+  /** The model each open session uses, as far as we know. */
+  private readonly sessionModel = new Map<string, string>();
 
   /**
    * `settings.agyPath` is the user's override of the `agy` location; `deps` replaces
@@ -280,7 +296,7 @@ export class AntigravityProvider implements AgentProvider {
       findCli: find,
       spawn,
       runCommand: opts.deps?.runCommand ?? execCommand,
-      cliVersion: opts.deps?.cliVersion ?? ((p) => defaultCliVersion(p)),
+      cliVersion: opts.deps?.cliVersion ?? cliVersion,
       mcpUrl: opts.deps?.mcpUrl ?? "http://127.0.0.1:27823/mcp",
       canInstall: opts.deps?.canInstall ?? (process.platform === "win32" || process.platform === "darwin"),
       installJob: opts.deps?.installJob ?? (() => ({ installing: false, installError: null })),
@@ -308,6 +324,8 @@ export class AntigravityProvider implements AgentProvider {
       loginPending: this.login_ !== null,
       needsUpdate: false, // Antigravity updates itself
       account: null, // the CLI does not report the account
+      // Known only once the agent process has started.
+      ...(this.client.running ? { images: this.client.capabilities.image } : {}),
     };
     const path = await this.deps.findCli();
     if (!path) {
@@ -359,7 +377,8 @@ export class AntigravityProvider implements AgentProvider {
     if (chat.providerSession && caps.loadSession) {
       try {
         // Updates replayed while loading are ignored: no turn is registered for the session yet.
-        await this.client.request("session/load", { sessionId: chat.providerSession, cwd, mcpServers });
+        const r = await this.client.request("session/load", { sessionId: chat.providerSession, cwd, mcpServers });
+        this.readModels(chat.providerSession, r);
         return chat.providerSession;
       } catch {
         /* the session is gone: start a new one below (chats.ts shows the note) */
@@ -368,7 +387,33 @@ export class AntigravityProvider implements AgentProvider {
     const r = await this.client.request("session/new", { cwd, mcpServers });
     const sessionId = String(r.sessionId);
     this.firstPromptInstructions.set(sessionId, instructions);
+    this.readModels(sessionId, r);
     return sessionId;
+  }
+
+  /** Remembers the `models` field of a `session/new` / `session/load` result (optional in ACP). */
+  private readModels(sessionId: string, result: Json | null): void {
+    const models = result?.models;
+    if (!Array.isArray(models?.availableModels)) return;
+    if (models.currentModelId) this.sessionModel.set(sessionId, String(models.currentModelId));
+    this.modelList = (models.availableModels as Json[]).map((m) => ({
+      id: String(m.modelId),
+      label: String(m.name || m.modelId),
+      description: String(m.description ?? ""),
+      isDefault: m.modelId === models.currentModelId,
+    }));
+  }
+
+  async models(): Promise<AgentModel[]> {
+    return this.modelList;
+  }
+
+  /** Switches the session to the chat's model when it uses another one. */
+  private async applyModel(sessionId: string, chat: Chat): Promise<void> {
+    const wanted = chat.model ?? this.modelList.find((m) => m.isDefault)?.id;
+    if (!wanted || this.modelList.length === 0 || this.sessionModel.get(sessionId) === wanted) return;
+    await this.client.request("session/set_model", { sessionId, modelId: wanted });
+    this.sessionModel.set(sessionId, wanted);
   }
 
   /** `agy mcp add xrpcode <url>` once, unless `agy mcp list` already shows it. No user step. */
@@ -381,14 +426,14 @@ export class AntigravityProvider implements AgentProvider {
     this.mcpRegistered = true;
   }
 
-  async send(chat: Chat, text: string, emit: (e: AgentEvent) => void): Promise<void> {
+  async send(chat: Chat, text: string, emit: (e: AgentEvent) => void, images: LocalImage[] = []): Promise<void> {
     const sessionId = chat.providerSession;
     if (!sessionId) throw new Error("The chat has no Antigravity session");
     const path = await this.deps.findCli();
     if (!path) throw new ProviderNotReady("Antigravity is not installed");
     if ((await this.deps.runCommand(path, ["login", "--status"], 10_000)).code !== 0) throw new ProviderNotReady("Sign in to Antigravity");
 
-    const state: TurnState = { emit, text: "", calls: new Map() };
+    const state: TurnState = { emit, text: "", thought: "", calls: new Map() };
     this.turns.set(sessionId, state);
     const prompt: Json[] = [];
     const instructions = this.firstPromptInstructions.get(sessionId);
@@ -396,11 +441,14 @@ export class AntigravityProvider implements AgentProvider {
       this.firstPromptInstructions.delete(sessionId);
       prompt.push({ type: "text", text: instructions });
     }
-    prompt.push({ type: "text", text });
     try {
+      if (images.length > 0 && !this.client.capabilities.image) throw new Error("Antigravity cannot read images");
+      for (const i of images) prompt.push({ type: "image", mimeType: i.mime, data: (await readFile(i.path)).toString("base64") });
+      if (text) prompt.push({ type: "text", text });
+      await this.applyModel(sessionId, chat);
       // No timeout: the result arrives when the turn ends.
       const r = await this.client.request("session/prompt", { sessionId, prompt }, 0);
-      if (state.text) emit({ type: "assistant", text: state.text });
+      this.flush(state);
       switch (r?.stopReason) {
         case "cancelled":
           emit({ type: "turn_end", reason: "interrupted" });
@@ -412,6 +460,7 @@ export class AntigravityProvider implements AgentProvider {
           emit({ type: "turn_end", reason: "done" });
       }
     } catch (e) {
+      this.flush(state);
       emit({ type: "turn_end", reason: "error", error: (e as Error).message });
     } finally {
       this.cancelApprovals(sessionId);
@@ -450,16 +499,42 @@ export class AntigravityProvider implements AgentProvider {
     switch (u.sessionUpdate) {
       case "agent_message_chunk":
         if (u.content?.type === "text") {
+          this.flushThought(state);
           state.text += String(u.content.text);
           state.emit({ type: "delta", text: String(u.content.text) });
         }
         break;
+      case "agent_thought_chunk":
+        if (u.content?.type === "text") {
+          this.flushText(state);
+          state.thought += String(u.content.text);
+          state.emit({ type: "reasoning_delta", text: String(u.content.text) });
+        }
+        break;
       case "tool_call":
+        // What the agent said before this step belongs above it.
+        this.flush(state);
+        this.toolCall(state, u);
+        break;
       case "tool_call_update":
         this.toolCall(state, u);
         break;
-      // agent_thought_chunk, plan, user_message_chunk, available_commands_update, ...: not shown.
+      // plan, user_message_chunk, available_commands_update, ...: not shown.
     }
+  }
+
+  /** Turns streamed text / thinking into its final event. ACP does not mark where either ends. */
+  private flushText(state: TurnState): void {
+    if (state.text) state.emit({ type: "assistant", text: state.text });
+    state.text = "";
+  }
+  private flushThought(state: TurnState): void {
+    if (state.thought.trim()) state.emit({ type: "reasoning", text: cutEventText(state.thought) });
+    state.thought = "";
+  }
+  private flush(state: TurnState): void {
+    this.flushThought(state);
+    this.flushText(state);
   }
 
   /** Merges a `tool_call` / `tool_call_update` into the turn's record and emits the matching event. */
@@ -552,12 +627,6 @@ export class AntigravityProvider implements AgentProvider {
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
-
-/** `agy --version` via `execFile` (first `x.y.z` in the output). */
-async function defaultCliVersion(path: string): Promise<string | null> {
-  const r = await execCommand(path, ["--version"], 10_000);
-  return /\d+\.\d+\.\d+/.exec(r.stdout)?.[0] ?? null;
-}
 
 /** Does this permission request belong to the `xrpcode` MCP server? */
 function isXrpcodeCall(title: string, rawInput: unknown): boolean {

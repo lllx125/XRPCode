@@ -1,14 +1,15 @@
 // Claude through the Claude Agent SDK (`query()`, one call per turn). Only an Anthropic
 // API key is used; the user's own Claude.ai login is never touched (private config dir).
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import { cutEventText, type AgentEvent, type ApprovalDecision, type Chat, type ProviderInfo } from "@xrpcode/core";
+import { cutEventText, type AgentEvent, type AgentModel, type ApprovalDecision, type Chat, type ProviderInfo } from "@xrpcode/core";
 import { dataDir } from "../../paths.js";
 import { getApiKey } from "../secrets.js";
 import { CLAUDE_MIN_VERSION, cliVersion, compareVersions, installClaudeCode } from "../installers.js";
 import { findCli } from "../spawn-cli.js";
-import { ProviderNotReady, type AgentProvider } from "./base.js";
+import { ProviderNotReady, type AgentProvider, type LocalImage } from "./base.js";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -17,7 +18,8 @@ export const LOST_MEMORY_NOTE = "Earlier messages are shown above but the agent 
 
 /** `query` and the key lookup are injectable so tests can script the message stream. */
 export interface ClaudeDeps {
-  query: (args: { prompt: string; options: Options }) => AsyncIterable<Json> & { interrupt?(): Promise<void> };
+  /** `prompt` is a text, or one user message with content blocks (images, #193). */
+  query: (args: { prompt: string | AsyncIterable<Json>; options: Options }) => AsyncIterable<Json> & { interrupt?(): Promise<void> };
   getApiKey(): Promise<string | null>;
   /**
    * The user's installed Claude Code (#173: never bundled): its path and version, or `null`.
@@ -28,6 +30,8 @@ export interface ClaudeDeps {
   installClaude?: () => Promise<void>;
   /** The app can install Claude Code on this OS (Windows and macOS). */
   canInstall?: boolean;
+  /** The models this key can use (#181). */
+  listModels?: (options: Options) => Promise<Json[]>;
   /** Extra SDK options (tests), merged last. */
   extraOptions?: () => Partial<Options>;
 }
@@ -37,6 +41,8 @@ async function defaultFindClaude(): Promise<{ path: string; version: string | nu
   const path = await findCli("claude");
   return path ? { path, version: await cliVersion(path) } : null;
 }
+
+const MODELS_TIMEOUT_MS = 20_000;
 
 interface Running {
   abort: AbortController;
@@ -59,9 +65,40 @@ interface ChatEnv {
  * and external to the CommonJS app bundle, so a static import would become `require()`, which
  * Electron's Node refuses for ES modules, and the app would not start at all.
  */
-async function* lazyQuery(args: { prompt: string; options: Options }): AsyncGenerator<Json> {
+async function* lazyQuery(args: { prompt: string | AsyncIterable<Json>; options: Options }): AsyncGenerator<Json> {
   const sdk = await import("@anthropic-ai/claude-agent-sdk");
-  yield* sdk.query(args) as AsyncIterable<Json>;
+  yield* sdk.query(args as Parameters<typeof sdk.query>[0]) as AsyncIterable<Json>;
+}
+
+/** `supportedModels()` of a query that never gets a prompt, so no tokens are used. */
+async function defaultListModels(options: Options): Promise<Json[]> {
+  const sdk = await import("@anthropic-ai/claude-agent-sdk");
+  let release: () => void = () => undefined;
+  const closed = new Promise<void>((r) => (release = r));
+  // eslint-disable-next-line require-yield
+  const prompt = (async function* () {
+    await closed;
+  })();
+  const query = sdk.query({ prompt, options });
+  const timer = setTimeout(() => query.close(), MODELS_TIMEOUT_MS);
+  try {
+    return await query.supportedModels();
+  } finally {
+    clearTimeout(timer);
+    release();
+    query.close();
+  }
+}
+
+/** One user message: the images, then the text (the order Anthropic recommends). */
+async function* imagePrompt(text: string, images: LocalImage[]): AsyncGenerator<Json> {
+  const content: Json[] = [];
+  for (const i of images) {
+    const data = (await readFile(i.path)).toString("base64");
+    content.push({ type: "image", source: { type: "base64", media_type: i.mime, data } });
+  }
+  if (text) content.push({ type: "text", text });
+  yield { type: "user", message: { role: "user", content }, parent_tool_use_id: null };
 }
 
 export class ClaudeProvider implements AgentProvider {
@@ -74,6 +111,8 @@ export class ClaudeProvider implements AgentProvider {
   /** State of a running/failed install started from the page. */
   private installing = false;
   private installError: string | null = null;
+  /** Model list of a CLI + API key: asking starts a process, so it is asked once. */
+  private modelCache: { key: string; list: Promise<AgentModel[]> } | null = null;
 
   constructor(
     private readonly deps: ClaudeDeps = {
@@ -81,6 +120,7 @@ export class ClaudeProvider implements AgentProvider {
       getApiKey,
       findClaude: defaultFindClaude,
       installClaude: installClaudeCode,
+      listModels: defaultListModels,
       canInstall: process.platform === "win32" || process.platform === "darwin",
     },
   ) {}
@@ -146,7 +186,33 @@ export class ClaudeProvider implements AgentProvider {
     return chat.providerSession ?? "";
   }
 
-  async send(chat: Chat, text: string, emit: (e: AgentEvent) => void): Promise<void> {
+  async models(): Promise<AgentModel[]> {
+    const cli = await this.usableCli();
+    const key = await this.deps.getApiKey();
+    if (!cli || cli.tooOld || !key || !this.deps.listModels) return [];
+    const cacheKey = `${cli.path}|${cli.version}|${key}`;
+    if (this.modelCache?.key !== cacheKey) {
+      const list = this.deps
+        .listModels({ pathToClaudeCodeExecutable: cli.path, settingSources: [], env: this.cliEnv(key) })
+        .then((models) =>
+          models.map((m) => ({ id: String(m.value), label: String(m.displayName || m.value), description: String(m.description ?? ""), isDefault: m.value === "default" })),
+        );
+      const entry = { key: cacheKey, list };
+      this.modelCache = entry;
+      // A failure is tried again next time.
+      list.catch(() => {
+        if (this.modelCache === entry) this.modelCache = null;
+      });
+    }
+    return this.modelCache!.list;
+  }
+
+  /** Environment of the CLI: our key and an app-private config folder, never the user's own login. */
+  private cliEnv(key: string): NodeJS.ProcessEnv {
+    return { ...process.env, ANTHROPIC_API_KEY: key, CLAUDE_CONFIG_DIR: join(dataDir(), "agent", "claude-config") };
+  }
+
+  async send(chat: Chat, text: string, emit: (e: AgentEvent) => void, images: LocalImage[] = []): Promise<void> {
     const cli = await this.usableCli();
     if (!cli || cli.tooOld) throw new ProviderNotReady("Install Claude Code");
     const key = await this.deps.getApiKey();
@@ -159,7 +225,7 @@ export class ClaudeProvider implements AgentProvider {
     try {
       let resume = chat.providerSession || undefined;
       for (;;) {
-        const outcome = await this.runQuery(chat, text, env, key, cli.path, run, resume, emit);
+        const outcome = await this.runQuery(chat, text, images, env, key, cli.path, run, resume, emit);
         if (outcome === "resume_failed") {
           // The session files are gone: continue in a fresh session and say so.
           chat.providerSession = null;
@@ -178,6 +244,7 @@ export class ClaudeProvider implements AgentProvider {
   private async runQuery(
     chat: Chat,
     text: string,
+    images: LocalImage[],
     env: ChatEnv,
     key: string,
     cliPath: string,
@@ -197,29 +264,27 @@ export class ClaudeProvider implements AgentProvider {
       allowedTools: ["mcp__xrpcode"],
       permissionMode: "default",
       includePartialMessages: true,
+      thinking: { type: "adaptive", display: "summarized" }, // shown in the work log (#179)
+      ...(chat.model ? { model: chat.model } : {}),
       // Load the repo's CLAUDE.md and .claude/ settings (the cwd is the linked project folder);
       // the user's own global Claude settings stay out.
       settingSources: ["project"],
       canUseTool: (name, input) => this.canUseTool(chat, name, input as Json, emit),
-      env: {
-        ...process.env,
-        ANTHROPIC_API_KEY: key,
-        // App-private config folder: the CLI never sees the user's own Claude.ai login.
-        CLAUDE_CONFIG_DIR: join(dataDir(), "agent", "claude-config"),
-      },
+      env: this.cliEnv(key),
       ...this.deps.extraOptions?.(),
     };
 
     let started = false;
     let ended = false;
     try {
-      for await (const msg of this.deps.query({ prompt: text, options })) {
+      for await (const msg of this.deps.query({ prompt: images.length > 0 ? imagePrompt(text, images) : text, options })) {
         if (msg.type === "system" && msg.subtype === "init") {
           started = true;
           chat.providerSession = String(msg.session_id); // the bridge persists it after the turn
         } else if (msg.type === "stream_event") {
           const d = msg.event?.type === "content_block_delta" ? msg.event.delta : null;
           if (d?.type === "text_delta") emit({ type: "delta", text: String(d.text) });
+          else if (d?.type === "thinking_delta") emit({ type: "reasoning_delta", text: String(d.thinking) });
         } else if (msg.type === "assistant") {
           started = true;
           this.onAssistant(msg, emit);
@@ -249,6 +314,7 @@ export class ClaudeProvider implements AgentProvider {
     const blocks: Json[] = Array.isArray(msg.message?.content) ? msg.message.content : [];
     for (const b of blocks) {
       if (b.type === "text" && b.text) emit({ type: "assistant", text: String(b.text) });
+      else if (b.type === "thinking" && b.thinking) emit({ type: "reasoning", text: cutEventText(String(b.thinking)) });
       else if (b.type === "tool_use") {
         emit({ type: "tool", id: b.id, name: String(b.name).replace(/^mcp__xrpcode__/, ""), input: b.input, status: "running" });
       }

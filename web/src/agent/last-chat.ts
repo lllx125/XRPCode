@@ -1,4 +1,4 @@
-// The last opened agent chat per robot and the default agent provider (specs/agent.md -> "web/src/agent/last-chat.ts").
+// The last opened agent chat per robot, the default agent and model, and unsent drafts (specs/agent.md -> "web/src/agent/last-chat.ts").
 // Shared across the Agent tab, sidebar, and provider setup.
 import type { AgentProviderId } from "@xrpcode/core";
 
@@ -38,3 +38,28 @@ export function writeLastProvider(id: AgentProviderId): void {
     /* storage blocked: falls back to the first ready agent */
   }
 }
+
+/** `getItem` / `setItem` that ignore blocked or full storage; an empty value removes the key. */
+function read(k: string): string | null {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+function write(k: string, value: string | null): void {
+  try {
+    if (value) localStorage.setItem(k, value);
+    else localStorage.removeItem(k);
+  } catch {
+    /* storage blocked or full */
+  }
+}
+
+/** The unsent text of a chat's input box (#200). */
+export const readDraft = (chatId: string): string => read("xrpcode.agent.draft." + chatId) ?? "";
+export const writeDraft = (chatId: string, text: string): void => write("xrpcode.agent.draft." + chatId, text);
+
+/** The model last picked for an agent, used for its new chats (#181); `null` = its default. */
+export const readLastModel = (provider: AgentProviderId): string | null => read("xrpcode.agent.lastModel." + provider);
+export const writeLastModel = (provider: AgentProviderId, model: string | null): void => write("xrpcode.agent.lastModel." + provider, model);

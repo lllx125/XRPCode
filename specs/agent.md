@@ -53,7 +53,7 @@ Website (`web/src/agent/`):
 - `web/src/agent/AgentChat.tsx` (page component)
 - `web/src/agent/AgentSidebar.tsx` (agent panel next to any subpage, issue #75)
 - `web/src/agent/last-chat.ts` (the last opened chat per robot)
-- `web/src/agent/ChatView.tsx` (messages, tool cards, approvals, input)
+- `web/src/agent/ChatView.tsx` (the messages of one chat), `chat-state.ts` (events → turns), `WorkLog.tsx` (steps, approvals), `Composer.tsx` (input, images, model), `dictation.ts`
 - `web/src/agent/ProviderSetup.tsx` (provider cards and the step-by-step setup; #173)
 - `web/src/agent/logos.tsx` (provider logo marks; #173)
 
@@ -166,18 +166,24 @@ Appended to the provider's system/developer instructions for chat-panel agents (
 ### core/src/agent/types.ts
 
 - `type AgentEvent` (JSON, `type` field), sent to the browser and stored in the chat log:
-  - `{type: "user", text}`
+  - `{type: "user", text, images?: ChatImage[]}` (`ChatImage = {name, mime}`: a file stored with the chat, #193)
   - `{type: "delta", text}` (streamed assistant text; not stored, the final `assistant` is)
   - `{type: "assistant", text}`
+  - `{type: "reasoning_delta", text}` (streamed thinking, not stored) and `{type: "reasoning", text}` (a finished thought; #179)
   - `{type: "tool", id, name, input, status: "running" | "done" | "error", output?}` (MCP tool calls and the provider's own tools: shell commands, file reads)
   - `{type: "file_change", id, path, diff, status}`
   - `{type: "approval_request", requestId, kind: "robot" | "command" | "file", summary, detail}` and `{type: "approval_resolved", requestId, decision}`
   - `{type: "turn_end", reason: "done" | "interrupted" | "error", error?}`
   - `{type: "status", provider, ready: boolean, message?}`
+- Every event may carry `at?: number` (ms since the epoch, set by `AgentBridge`; strictly increasing, so it also identifies the event: a replayed event is recognized by its `at`). Events of older logs have none.
 - `output` and `diff` are cut to 16 KB in events.
+- A provider may complete a `tool` with `name: ""` and `input: null`: readers keep the name and input of the earlier event with the same `id`.
+- `isTransientEvent(e): boolean`: `delta`, `reasoning_delta` and `status` (sent, never stored).
+- `interface AgentModel { id: string; label: string; description?: string; isDefault?: boolean }` (#181).
+- `IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"]`, `MAX_IMAGE_BYTES = 5 MB`, `MAX_IMAGES = 4` (per message), `interface ImageUpload { mime: string; data: string }` (base64; #193).
 - `type ProviderId = "codex" | "claude" | "antigravity"` (#171).
-- `interface ProviderInfo { id: ProviderId; label: string; installed: boolean; version: string | null; needsUpdate: boolean; canInstall: boolean; installing: boolean; installError: string | null; signedIn: boolean; account: string | null; loginPending: boolean; message: string | null }` (the `GET /providers` items; #173 adds `version`, `needsUpdate`, `canInstall` (the app can install/update it on click: Codex and Antigravity on Windows/macOS), `installing`, `installError`, `loginPending`).
-- `interface Chat { id: string; robotId: string; provider: ProviderId; title: string; created: number; providerSession: string | null; policy: "ask" | "allow_robot_actions"; allowedTools: string[] }`.
+- `interface ProviderInfo { id: ProviderId; label: string; installed: boolean; version: string | null; needsUpdate: boolean; canInstall: boolean; installing: boolean; installError: string | null; signedIn: boolean; account: string | null; loginPending: boolean; message: string | null; images?: boolean }` (the `GET /providers` items; #173 adds `version`, `needsUpdate`, `canInstall` (the app can install/update it on click: Codex and Antigravity on Windows/macOS), `installing`, `installError`, `loginPending`; `images` is `false` when the agent cannot read images, absent when unknown, #193).
+- `interface Chat { id: string; robotId: string; provider: ProviderId; title: string; created: number; providerSession: string | null; policy: "ask" | "allow_robot_actions"; allowedTools: string[]; model?: string | null }` (`model`: the picked model id, `null`/absent = the agent's default, #181).
 
 ### app/src/agent/providers/base.ts
 
@@ -185,7 +191,8 @@ Appended to the provider's system/developer instructions for chat-panel agents (
   - `id: ProviderId`, `label: string`.
   - `status(): Promise<ProviderInfo>` (fields as in `core/src/agent/types.ts`).
   - `startChat(chat, cwd: string, instructions: string, mcpUrl: string): Promise<string>` (provider thread/session id).
-  - `send(chat, text, emit: (e: AgentEvent) => void): Promise<void>` (resolves when the turn ends; emits events meanwhile).
+  - `send(chat, text, emit: (e: AgentEvent) => void, images?: LocalImage[]): Promise<void>` (resolves when the turn ends; emits events meanwhile). `LocalImage = {path, mime}`: absolute path of a stored image (#193). `chat.model` is the model to use (#181).
+  - `models?(): Promise<AgentModel[]>` (#181): the models the user can pick; `[]` when unknown (the menu is hidden). May throw.
   - `interrupt(chat): Promise<void>`.
   - `resolveApproval(requestId, decision): Promise<void>` (for the provider's own command/file approvals).
   - `close(): Promise<void>`.
@@ -217,6 +224,8 @@ Appended to the provider's system/developer instructions for chat-panel agents (
   - `interrupt`: `turn/interrupt {threadId, turnId}`.
   - Exact field names follow the protocol schema of Codex ≥ `CODEX_MIN_VERSION` (`chatgptDeviceCode` was checked on 0.166 in WALI); `tests/app/agent/codex-schema.test.ts` checks the methods and fields used here against `codex app-server generate-json-schema` output when `codex` is installed.
 
+- Reasoning (#179): turns ask for `summary: "auto"`; `item/reasoning/summaryTextDelta` → `reasoning_delta`, a completed `reasoning` item with a summary → `reasoning`. Models (#181): `model/list` (hidden ones left out); `turn/start` gets `model` when the chat has one. Images (#193): `{type: "localImage", path}` input items.
+
 ### app/src/agent/providers/claude.ts
 
 - `class ClaudeProvider implements AgentProvider` using `query()` from `@anthropic-ai/claude-agent-sdk`, one `query` per turn. The default `deps.query` loads the SDK with a dynamic `import()` on first use (#166): the SDK is ESM-only and external to the CommonJS bundle, so a static (value) import compiles to `require()` and the app fails to start; only `import type` may be static:
@@ -233,6 +242,8 @@ Appended to the provider's system/developer instructions for chat-panel agents (
   - `interrupt`: `abortController.abort()` of the running turn (emits `turn_end` `interrupted`). `close`: aborts running turns.
   - Claude Code missing or too old → `send` throws `ProviderNotReady("Install Claude Code")`; missing API key → `ProviderNotReady("Add your Anthropic API key")`.
   - A `resume` that fails (session files gone) starts a new session with the short note "Earlier messages are shown above but the agent no longer remembers them" (see `chats.ts`).
+
+- Reasoning (#179): `thinking: {type: "adaptive", display: "summarized"}`; `thinking_delta` → `reasoning_delta`, `thinking` blocks → `reasoning`. Models (#181): `supportedModels()` of a query that never gets a prompt, cached for the CLI and key; the turn's `model` option is `chat.model`. Images (#193): the prompt is one streamed user message with base64 `image` blocks before the text.
 
 ### app/src/agent/providers/antigravity.ts (#171)
 
@@ -254,12 +265,14 @@ Antigravity's CLI `agy` speaks the Agent Client Protocol (ACP, https://agentclie
   - Not signed in → `send` throws `ProviderNotReady("Sign in to Antigravity")`.
   - Field names follow the ACP schema (v1); `tests/app/agent/antigravity-provider.test.ts` uses a fake ACP agent script. The first implementation step checks the real `agy acp` once on the Windows dev runner and records differences as a `Bug` issue.
 
+- Reasoning (#179): `agent_thought_chunk` → `reasoning_delta`; the collected thought becomes one `reasoning` event when anything else follows. The answer text before a tool call is likewise emitted as `assistant` before that tool. Models (#181): the `models` field of `session/new` / `session/load` (`availableModels`, `currentModelId`), empty before the first session; `session/set_model` before a prompt when the chat's model differs from the session's. Images (#193): `image` prompt blocks when `promptCapabilities.image`, else the turn fails with "Antigravity cannot read images"; `status().images` is that capability once the agent has started.
+
 ### app/src/agent/installers.ts (#173)
 
 One-click installs, so setup never needs a terminal. One job per CLI at a time (a second call while one runs returns the same promise); the provider reports `installing` / `installError` from it. Every download is HTTPS from the vendor's official location only.
 
 - `CODEX_MIN_VERSION = "0.166.0"`; `CLAUDE_MIN_VERSION = "2.1.0"` (the Claude Code line the Agent SDK in `app/package.json` is built against; raise it with the SDK); `appBinDir() = dataDir()/agent/bin`.
-- `cliVersion(path): Promise<string | null>`: runs `<path> --version` (10 s), returns the first `\d+\.\d+\.\d+` in the output.
+- `cliVersion(path): Promise<string | null>`: runs `<path> --version` (10 s), returns the first `\d+\.\d+\.\d+` in the output. The answer is cached per path + modification time + size (#177), so status polls do not start a process; a failure is not cached.
 - `compareVersions(a, b): -1 | 0 | 1` (numeric, by part).
 - `codexAssetName(platform, arch): string | null`: win32 x64 → `codex-x86_64-pc-windows-msvc.exe`, win32 arm64 → `codex-aarch64-pc-windows-msvc.exe`, darwin x64 → `codex-x86_64-apple-darwin.tar.gz`, darwin arm64 → `codex-aarch64-apple-darwin.tar.gz`; anything else → `null` (then `canInstall: false`).
 - `installCodex(deps = {fetch, platform, arch}): Promise<string>`: `GET https://api.github.com/repos/openai/codex/releases/latest` (header `Accept: application/vnd.github+json`) → the asset named `codexAssetName(…)` (missing → `HttpError(502, "install_failed", "No Codex download for this computer")`); downloads its `browser_download_url` to `appBinDir()/.download-<random>`; `.exe` → renamed to `appBinDir()/codex.exe`; `.tar.gz` → extracted with `tar -xzf <file> -C <tmpdir>` (macOS always has `tar`), the single file inside renamed to `appBinDir()/codex`, `chmod 0o755`. Replaces an older copy atomically (rename over it). Returns the path, then `cliVersion` must succeed (else `install_failed`). Errors → `HttpError(502, "install_failed", <message>)`.
@@ -274,14 +287,14 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 
 ### app/src/agent/chats.ts
 
-- `class ChatStore(root = dataDir() + "/agent/chats")`: chat metadata in `root/chats.json` (`readJsonFile` / `writeJsonFile`), events in `root/<id>.jsonl` (`fs.appendFile`, one event per line, events except `delta`).
-  - `create(robotId, provider) -> Chat`, `list(robotId) -> Chat[]` (newest first), `get(id)`, `update(id, patch)`, `append(id, event)`, `history(id) -> AgentEvent[]`, `delete(id)`. The title defaults to the first 60 characters of the first user message. Unknown chat → `HttpError(404, "unknown_chat")`.
+- `class ChatStore(root = dataDir() + "/agent/chats")`: chat metadata in `root/chats.json` (`readJsonFile` / `writeJsonFile`), events in `root/<id>.jsonl` (`fs.appendFile`, one event per line, except `isTransientEvent`), images in `root/<id>/<uuid>.<png|jpg|webp>`.
+  - `create(robotId, provider, model = null) -> Chat`, `list(robotId) -> Chat[]` (newest first), `get(id)`, `update(id, patch)`, `append(id, event)`, `history(id) -> AgentEvent[]`, `delete(id)`. `saveImage(id, {mime, data}) -> ChatImage` (`400 bad_image` for another type, empty data or more than 5 MB), `imagePath(id, name) -> string` (`404 unknown_image` for a name that is not `<uuid>.<ext>`). `delete` removes the images too. The title defaults to the first 60 characters of the first user message ("Image" for a message with only images). Unknown chat → `HttpError(404, "unknown_chat")`.
 - Restarting the app keeps chat history; a provider session that cannot be resumed starts a new provider thread and shows the note above.
 
 ### app/src/agent/bridge.ts
 
 - `class AgentBridge(store, providers: Record<string, AgentProvider>, tools, approvals, workspaces, manager)`:
-  - `send(chatId, text)`: rejects if a turn is running in that chat (`HttpError(409, "turn_running")`). Starts the provider chat lazily: `cwd = await workspaces.path(robotId)` (the linked project folder, i.e. the repo root, so the repo's own `AGENTS.md` / `CLAUDE.md` apply; the default folder is created if missing), `instructions` = `instructions.md` filled with the robot's name/slug/model, `SYSTEM_PATHS` and the sync root (from `await workspaces.info(robotId)`: "only files under `<syncRoot>/` are the robot's files"), `mcpUrl = "http://127.0.0.1:27823/mcp?chat=" + chatId`. Emits the `user` event, then runs `provider.send` without awaiting. Every event is stored and broadcast to the chat's WebSocket subscribers.
+  - `send(chatId, text, images: ImageUpload[] = [])`: when a turn is running in that chat (#197), interrupts it (repeated every 500 ms until it ended, because a turn that is just starting may miss an interrupt), waits for its cleanup, then starts the new turn; a turn that does not end within 10 s → `HttpError(409, "turn_running")`. Several waiting sends run in the order they came. Images are saved with `ChatStore.saveImage` before the running turn is interrupted. Starts the provider chat lazily: `cwd = await workspaces.path(robotId)` (the linked project folder, i.e. the repo root, so the repo's own `AGENTS.md` / `CLAUDE.md` apply; the default folder is created if missing), `instructions` = `instructions.md` filled with the robot's name/slug/model, `SYSTEM_PATHS` and the sync root (from `await workspaces.info(robotId)`: "only files under `<syncRoot>/` are the robot's files"), `mcpUrl = "http://127.0.0.1:27823/mcp?chat=" + chatId`. Emits the `user` event, then runs `provider.send` without awaiting. Every event gets its `at`, is stored (unless transient) and broadcast to the chat's WebSocket subscribers.
   - `interrupt(chatId)`, `resolve(requestId, decision)` (routes to `ApprovalBroker` or the provider that issued it), `subscribe(chatId, socket)`.
   - One running turn per chat; several chats may run at once (e.g. one per robot).
   - `close()`: interrupts running turns and closes providers (App shell shutdown).
@@ -293,14 +306,16 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
   - `POST /providers/:id/install` → `202` (#173): starts `installCodex` / `installAntigravity` (also used for updates); progress is read from `GET /providers`. `400 not_installable` when the provider cannot install or `canInstall` is false.
   - `POST /providers/codex/login` → `{verificationUrl, userCode}` (device code, #173); body `{apiKey}` for API-key sign-in → `{}`. `POST /providers/antigravity/login` → `{}` (the app runs `agy login`, which opens the browser). `POST /providers/:id/login/cancel` → `204`.
   - `POST /providers/claude/api-key` `{apiKey}` → validates and stores (`400 invalid_api_key`); `DELETE /providers/claude/api-key`.
-  - `GET /chats?robotId=` → `Chat[]`; `POST /chats` `{robotId, provider}` → `Chat`; `GET /chats/:id` → `{chat, events}`; `PATCH /chats/:id` `{title?, policy?}`; `DELETE /chats/:id`.
-  - `POST /chats/:id/messages` `{text}` → `202`; `POST /chats/:id/interrupt` → `204`.
+  - `GET /chats?robotId=` → `Chat[]`; `POST /chats` `{robotId, provider, model?}` → `Chat`; `GET /chats/:id` → `{chat, events}`; `PATCH /chats/:id` `{title?, policy?, model?}` (`model: null` = default; it applies from the next turn); `DELETE /chats/:id`.
+  - `GET /providers/:id/models` → `AgentModel[]` (#181; `[]` when the provider has no list or it cannot be read).
+  - `GET /chats/:id/images/:name` → the image bytes as `application/octet-stream` (the page knows the type from `ChatImage`; #193).
+  - `POST /chats/:id/messages` `{text, images?: ImageUpload[]}` → `202` (body up to 30 MB; text or an image is required; more than 4 images → `400 bad_request`; a message sent while a turn runs interrupts it, #197); `POST /chats/:id/interrupt` → `204`.
   - `POST /approvals/:requestId` `{decision}` → `204`.
   - `GET /chats/:id/events` (WebSocket) → `AgentEvent` JSON (first messages: the events of a turn still in progress, so a reloaded page catches up).
 
 ### web/src/agent/agent-client.ts
 
-- `class AgentClient`: typed wrappers for every route above (#173: `install(id)`, `login(id, {apiKey?})`, `cancelLogin(id)`; the integrations wrappers are removed) through Connection's `appRequest` (errors arrive as `RobotError` with the route's `code`); `subscribe(chatId, cb) -> () => void` with `appSocket("/api/agent/chats/{id}/events")` (reconnects every 2 s). Event and chat types come from `core/src/agent/types.ts`.
+- `class AgentClient`: typed wrappers for every route above (#173: `install(id)`, `login(id, {apiKey?})`, `cancelLogin(id)`; the integrations wrappers are removed) through Connection's `appRequest` (errors arrive as `RobotError` with the route's `code`); `models(id)`, `image(chatId, name) -> Uint8Array`, `send(id, text, images?)`; `subscribe(chatId, cb, onOpen?) -> () => void` with `appSocket("/api/agent/chats/{id}/events")` (reconnects every 2 s). Event and chat types come from `core/src/agent/types.ts`.
 
 ### web/src/agent/AgentChat.tsx
 
@@ -318,6 +333,8 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 
 - `readLastChat(robotId): string | null` / `writeLastChat(robotId, chatId | null)`: `localStorage["xrpcode.agent.lastChat." + robotId]` (storage errors ignored). Shared by the Agent tab and the sidebar, so both show the same chat.
 - `readLastProvider(): string | null` / `writeLastProvider(id: AgentProviderId)`: `localStorage["xrpcode.agent.lastProvider"]` (storage errors ignored). Shared by `AgentChat` and `ProviderSetup` (#178).
+- `readDraft(chatId): string` / `writeDraft(chatId, text)`: `localStorage["xrpcode.agent.draft." + chatId]`, removed when `text` is empty (#200). Images are not kept.
+- `readLastModel(provider): string | null` / `writeLastModel(provider, model)`: `localStorage["xrpcode.agent.lastModel." + provider]`, used for new chats of that agent (#181).
 
 ### web/src/agent/AgentSidebar.tsx
 
@@ -328,12 +345,39 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 ### web/src/agent/ChatView.tsx
 
 - `<ChatView slug chatId onUserMessage?>`: calls `onUserMessage(text)` when a send succeeds or a `user` event arrives on the socket (#192).
-- Messages: user bubbles; assistant text rendered as markdown (`react-markdown` + GFM, code blocks highlighted, links to `/docs` open in a new tab); `delta` text appended live.
-- Tool cards (collapsed by default): name, short input, status spinner/check/error, output in a scroll box. `file_change` cards show the diff (unified, with "Open in editor" → `/(slug)/code?open=/<path>`).
-- Approval cards: summary, details, **Allow**, **Allow for this chat**, **Decline**. While one is pending, the input box shows "Waiting for your approval".
+- Loading: on every socket (re)open the history is fetched while socket events are buffered, then history and buffer are folded with `reduce` (`chat-state.ts`), so a replayed turn neither duplicates nor loses events.
+- Each turn (`turnsOf`) shows the user bubble (with its image thumbnails; click opens the image), the `<WorkLog>` of its steps, then the final answer as markdown (`react-markdown` + GFM), then the turn's error or "Stopped.". Text streams in live with a cursor.
+- Thinking (#194): while a turn runs with nothing streaming, no running step and no pending approval, a "Thinking…" line with a spinner shows at the end (`role="status"`).
+- Composer: `<Composer>`, above it the chat's policy menu ("Ask before robot actions" / "Allow robot actions for this chat", `updateChat` `policy`). A robot **Stop** is always available in the Site top bar.
 - Auto-scroll to the newest event uses a block-bodied effect: `scrollIntoView` returns a Promise in current Chrome, and an effect must not return it (#174).
-- Input: multiline textarea, Enter sends (Shift+Enter newline); **Stop** while a turn runs (→ interrupt). A robot **Stop** is always available in the Site top bar.
-- Chat settings menu: "Ask before robot actions" (default) / "Allow robot actions for this chat" (`policy`).
+
+### web/src/agent/chat-state.ts (#179)
+
+- `interface ViewState { events; live: string; thinking: string; running: boolean; resolved: Record<string, string> }`, `EMPTY`, `reduce(state, event)`: `delta` / `reasoning_delta` grow `live` / `thinking`; `assistant` / `reasoning` replace them; a `tool` or `file_change` with a known id updates that step in place (an empty `name` / `null` `input` keeps the earlier one); an event whose `at` is already there is not added twice; `turn_end` clears the streaming text and `running`.
+- `loadHistory(events)`: folds the stored events; `running` is `false` afterwards (a turn that still runs is replayed by the socket).
+- `turnsOf(state): Turn[]`, `Turn { user, steps, answer, end, running, startedAt?, endedAt? }`: a turn begins at each `user` event. `answer` = the assistant text after the last other step (for the running turn: only while no step follows it); earlier assistant texts are steps of the log.
+- `groupSteps(steps)`: two or more adjacent `tool` steps become one group.
+- `pendingApproval(state): boolean`: an unanswered `approval_request` in the running turn.
+
+### web/src/agent/WorkLog.tsx (#179, modeled on WALI's)
+
+- `<WorkLog turn slug resolved onResolve live thinking>`: a header button (`aria-expanded`) "Working for 3s" (ticks each second, spinner) / "Worked for 4m 4s" ("Worked" when the log has no times); open while the turn runs, folds once when it ends unless the user toggled it. Nothing when the turn has no steps.
+- `formatDuration(ms)`: `4s`, `4m 4s`, `1h 2m`.
+- Steps: an icon by kind (thinking, command, file change, web, tool), a one-line summary, a status mark (spinner, check, cross) and the input / output on expand. Tool groups read "Used 3 tools" and expand to the steps. Reasoning shows as "Thought", its text on expand; the running thought shows its text live. `file_change` links to `/(slug)/code?open=/<path>` and shows the diff.
+- Approval cards show at their step: summary, details, **Allow**, **Allow for this chat**, **Decline**; an unanswered card always shows, even when the log is folded.
+
+### web/src/agent/Composer.tsx
+
+- `<Composer chatId provider running onSend(text, images) onStop imagesSupported>`: multiline textarea; Enter sends, Shift+Enter is a newline. The text is kept per chat with `writeDraft` (#200), cleared on send and restored when sending fails.
+- While a turn runs: **Stop**, plus **Send** once there is something to send (sending interrupts the turn, #197).
+- Images (#193): paste, drop, or the attach button (PNG, JPEG, WebP; at most 4 of 5 MB; others are refused with a message); thumbnails with a remove button. With `imagesSupported === false` the button is disabled with the tooltip "This agent can't read images".
+- Model menu (#181): a `<select>` "Model" with `agentClient.models(provider)`; hidden while the list is empty (asked again after each turn, since Antigravity's list is known only once a session runs). The value is `chat.model`, else the default model. A change calls `updateChat(id, {model})` and `writeLastModel`. The chosen model is what the next turn uses, so the select is also the place that shows the effective model.
+- Dictation (#182): a microphone button, hidden when `dictationAvailable()` is false. Words appear in the text after what was typed. Escape, Send or a second click stops it. The reason it stopped by itself shows under the text.
+
+### web/src/agent/dictation.ts (#182, ported from WALI)
+
+- `dictationAvailable()`: the Web Speech API exists and the page is a secure context.
+- `startDictation({lang, onText(final, interim), onEnd(error: string | null)}): { stop(); cancel() }` (`cancel` drops words still being recognized): `continuous` + `interimResults`. Browsers end a session after a pause: it is restarted until `stop()`, except after 5 ends in a row without a result ("Stopped listening: no speech heard"). `not-allowed` / `service-not-allowed`, `audio-capture`, `network` and `language-not-supported` end it with a reason. `stop()` waits up to 2 s for the last words.
 
 ### web/src/agent/logos.tsx (#173)
 
@@ -343,7 +387,7 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 
 Modeled on WALI's account panel: one click per step, the page checks progress by itself, no terminal and no "Check again".
 
-- `<ProviderSetup initial?: ProviderId; onReady(id); onSelect?(id)>`: polls `agentClient.providers()` every 2 s while mounted (1 s while an install or login is pending).
+- `<ProviderSetup initial?: ProviderId; providers?: ProviderInfo[]; onReady(id); onSelect?(id)>`: shows the parent's `providers` at once (#177), then polls `agentClient.providers()` every 2 s while mounted (1 s while an install or login is pending).
 - Top: a heading "Connect an AI agent" and one line "Your agent runs on this computer with your own account. Pick one to set up."
 - **Provider cards** (grid, 3 columns ≥ md, 1 on phones), one per provider: `<ProviderLogo size=32>`, name, one line on what you sign in with ("ChatGPT account or OpenAI API key" / "Anthropic API key" / "Google account"), and a status chip: "Ready · <account>" (green), "Update needed" (amber), "Not set up" (muted). Selecting a card (keyboard accessible, `aria-pressed`) shows its steps below, writes `xrpcode.agent.lastProvider` (#178), and calls `onSelect(id)` so New chat immediately uses that agent (or falls back to the first ready agent until it is ready); the default card (`lastProvider`, or the first ready provider if unset) shows a `"Default"` badge. The initial selection is `initial`, else the first not-ready provider.
 - **Steps** of the selected provider: a vertical stepper (`StepBadge` numbers, a check when done, the current step highlighted, later steps dimmed):
@@ -388,7 +432,7 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 
 ### tests/app/agent/codex-provider.test.ts (fake app-server: a Node script speaking JSON-RPC over stdio)
 
-- `initialize` is sent first; `thread/start` carries `cwd`, `developerInstructions` and the `mcp_servers.xrpcode.url` config; deltas, command items, file changes and `turn/completed` map to the documented events; a command approval request produces an `approval_request` and the response `{decision: "accept"}` after resolution; `acceptForSession` for `accept_for_chat`; an `xrpcode` MCP approval is auto-accepted; `interrupt` sends `turn/interrupt`. `login()` sends `account/login/start {type: "chatgptDeviceCode"}` and returns `{verificationUrl, userCode}` without opening a browser; `account/login/completed` clears `loginPending`; `status()` of a Codex older than `CODEX_MIN_VERSION` reports `needsUpdate`.
+- `initialize` is sent first; `thread/start` carries `cwd`, `developerInstructions` and the `mcp_servers.xrpcode.url` config; deltas, command items, file changes and `turn/completed` map to the documented events; a command approval request produces an `approval_request` and the response `{decision: "accept"}` after resolution; `acceptForSession` for `accept_for_chat`; an `xrpcode` MCP approval is auto-accepted; `interrupt` sends `turn/interrupt`. `login()` sends `account/login/start {type: "chatgptDeviceCode"}` and returns `{verificationUrl, userCode}` without opening a browser; `account/login/completed` clears `loginPending`; `status()` of a Codex older than `CODEX_MIN_VERSION` reports `needsUpdate`; reasoning summaries, `model/list`, model and `localImage` input of a turn.
 
 ### tests/app/agent/codex-schema.test.ts (skipped when `codex` is not installed)
 
@@ -396,7 +440,7 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 
 ### tests/app/agent/claude-provider.test.ts (`query` mocked with a scripted message stream)
 
-- Options contain `pathToClaudeCodeExecutable` (the found CLI), the API key and an app-private `CLAUDE_CONFIG_DIR`, the MCP server URL with the chat id, `allowedTools: ["mcp__xrpcode"]`, and `resume` with the stored session id on the second turn; no key → `ProviderNotReady`; SDK messages map to the documented events; `canUseTool` waits for the user's decision; `interrupt` aborts the controller.
+- Options contain `pathToClaudeCodeExecutable` (the found CLI), the API key and an app-private `CLAUDE_CONFIG_DIR`, the MCP server URL with the chat id, `allowedTools: ["mcp__xrpcode"]`, and `resume` with the stored session id on the second turn; no key → `ProviderNotReady`; SDK messages map to the documented events; `canUseTool` waits for the user's decision; `interrupt` aborts the controller; thinking events, model, image blocks, the cached model list.
 
 ### tests/app/agent/secrets.test.ts and chats.test.ts
 
@@ -412,18 +456,24 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 
 - `codexAssetName` for the four supported platform/arch pairs and `null` for others; `compareVersions`.
 - `installCodex` on win32: picks the right asset from a fake release JSON, writes `appBinDir()/codex.exe`, replaces an existing file; a release without the asset → `502 install_failed`; two concurrent calls share one download. On darwin: extracts with `tar` (spawn mocked to drop a file) and sets mode `0o755`.
+- `cliVersion` runs an unchanged file only once (#177).
 - `installAntigravity` and `installClaudeCode`: the exact PowerShell / bash command lines; `agy update` when already installed; non-zero exit → `install_failed` with the output tail.
 
 ### tests/app/agent/antigravity-provider.test.ts (#171; fake ACP agent: a Node script speaking JSON-RPC over stdio)
 
 - `initialize` first with protocol version 1 and fs/terminal capabilities off; `session/new` carries `cwd` and the http `xrpcode` MCP server when the agent advertises `mcpCapabilities.http`; the first prompt starts with the instructions block.
-- `agent_message_chunk` deltas, `tool_call` / `tool_call_update` and the `end_turn` result map to `delta`, `tool`, `assistant`, `turn_end done`; `cancelled` → `interrupted`.
+- `agent_message_chunk` deltas, `tool_call` / `tool_call_update` and the `end_turn` result map to `delta`, `tool`, `assistant`, `turn_end done`; `cancelled` → `interrupted`; thoughts → `reasoning`; text before a tool call is its own `assistant` event; models and `session/set_model` (#181); image blocks (#193).
 - A permission request for a shell command emits `approval_request` and answers the `allow_once` option after `accept`, `allow_always` after `accept_for_chat`, `reject_once` after `decline`; one for an `xrpcode` tool is answered `allow_once` without an event. `interrupt` sends `session/cancel`.
 - `status` maps `agy login --status` exit 0/1 to `signedIn` (spawn mocked); not signed in → `send` throws `ProviderNotReady`.
 
 ### tests/app/agent/api.test.ts (`fastify.inject`)
 
-- Every route's shape (including `POST /providers/:id/install` → `202` and `400 not_installable` for Claude, and the Codex login returning `{verificationUrl, userCode}`); a second message while a turn runs → `409`; the events WebSocket replays the current turn to a late subscriber.
+- Every route's shape (including `POST /providers/:id/install` → `202` and `400 not_installable` for Claude, and the Codex login returning `{verificationUrl, userCode}`); a second message while a turn runs interrupts it and then runs (#197); images are stored, served and passed to the provider (#193); models list and `PATCH` `model` (#181); the events WebSocket replays the current turn to a late subscriber.
+
+### tests/web/agent/chat-state.test.ts and dictation.test.ts
+
+- `reduce` merges tool results, ignores replayed events, streams reasoning; `turnsOf` splits steps and answer; `groupSteps`; `formatDuration`.
+- Dictation: words, restart after an early end, the limit without speech, blocked microphone, stop.
 
 ### tests/web/agent/agent-chat.test.tsx (mocked `AgentClient`)
 
@@ -431,12 +481,13 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 - `AgentSidebar`: shows `ChatView` for the stored last chat, falls back to the newest chat, shows "No chat yet." with a link to `/robot/<slug>/agent` when there is none, and the close button calls `onClose`.
 - `ProviderSetup` (#173, #178): three cards with logos and status chips; selecting a card writes `xrpcode.agent.lastProvider`, shows a `"Default"` badge on it, and makes New chat use it when ready (falling back to the first ready agent if not ready); Install calls `install(id)` and shows the spinner while `installing`; Codex sign-in shows the returned user code and opens the verification URL; Claude's Save calls the API-key route; a ready provider shows **Start chatting**, which calls `onReady`. No terminal/MCP section is rendered.
 - Not-ready providers show `ProviderSetup`; deltas render live and are replaced by the final message; approval buttons call `resolve` with the right decision; Stop calls `interrupt`; a `file_change` card links to the Code subpage with `?open=`; sending the first message in a `"New chat"` updates its title in the list without reloading (#192).
+- Turns: replayed events are not doubled, "Thinking…", the work log folds at the end, an open approval stays visible. Composer: send while running, a rejected message is put back, drafts, pasted images, model and policy menus.
 
 ## Implementation notes (as built)
 
 - Bundling: `app/package.json` build adds `--loader:.md=text` (for `instructions.md`) and `--external:@anthropic-ai/claude-agent-sdk`. Tests importing the bridge mock `instructions.md`.
 - `ApprovalBroker.onRequest` also emits `approval_resolved` once the user answers; `ConsoleLog` subscribes to both `onConsole` and `onRunOutput` (run output is not on `onConsole`).
-- `AgentProvider` has `onStatus(cb)` for readiness changes (Codex `account/login/completed`); `login` / `cancelLogin` are on `CodexProvider` and `AntigravityProvider` (#171). Concurrent sends to a running chat fail with 409 `turn_running`.
+- `AgentProvider` has `onStatus(cb)` for readiness changes (Codex `account/login/completed`); `login` / `cancelLogin` are on `CodexProvider` and `AntigravityProvider` (#171). A send to a running chat interrupts the turn first (#197).
 - The bridge and tools code against local port types for `ConnectionManager` / `WorkspaceManager`, not the concrete classes.
 - `core` adds `cutEventText(text)`; `ChatDetail` and `ApprovalDecision` (`IntegrationsInfo` removed in #173) are exported from `core/src/agent/types.ts`.
 - Web: `web/src/agent/agent-client.ts` (`agentClient`), `AgentChat`, `ChatView`, `ProviderSetup` (`TerminalSetup` removed in #173); `remark-gfm` added to `web/package.json`. Codex `file_change` paths are passed unchanged to `?open=`.

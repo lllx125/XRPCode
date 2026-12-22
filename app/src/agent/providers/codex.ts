@@ -3,10 +3,10 @@
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
-import { cutEventText, type AgentEvent, type ApprovalDecision, type Chat, type LoginStart, type ProviderInfo } from "@xrpcode/core";
+import { cutEventText, type AgentEvent, type AgentModel, type ApprovalDecision, type Chat, type LoginStart, type ProviderInfo } from "@xrpcode/core";
 import { CODEX_MIN_VERSION, codexAssetName, compareVersions, installCodex } from "../installers.js";
 import { findCodex, spawnCli } from "../spawn-cli.js";
-import { ProviderNotReady, type AgentProvider } from "./base.js";
+import { ProviderNotReady, type AgentProvider, type LocalImage } from "./base.js";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -342,7 +342,16 @@ export class CodexProvider implements AgentProvider {
     return String(r.thread.id);
   }
 
-  send(chat: Chat, text: string, emit: (e: AgentEvent) => void): Promise<void> {
+  /** `model/list` without the hidden models (#181). */
+  async models(): Promise<AgentModel[]> {
+    const r = await this.rpc.request("model/list", { limit: 100 });
+    const list: Json[] = Array.isArray(r.data) ? r.data : [];
+    return list
+      .filter((m) => !m.hidden)
+      .map((m) => ({ id: String(m.model), label: String(m.displayName || m.model), description: String(m.description ?? ""), isDefault: m.isDefault === true }));
+  }
+
+  send(chat: Chat, text: string, emit: (e: AgentEvent) => void, images: LocalImage[] = []): Promise<void> {
     const threadId = chat.providerSession;
     if (!threadId) return Promise.reject(new Error("The chat has no Codex thread"));
     return new Promise<void>((resolve) => {
@@ -356,7 +365,10 @@ export class CodexProvider implements AgentProvider {
         },
       };
       this.turns.set(threadId, state);
-      this.rpc.request("turn/start", { threadId, input: [{ type: "text", text, text_elements: [] }] }).then(
+      const input: Json[] = images.map((i) => ({ type: "localImage", path: i.path }));
+      if (text) input.push({ type: "text", text, text_elements: [] });
+      // `summary`: without it Codex does not report what it is thinking about.
+      this.rpc.request("turn/start", { threadId, input, summary: "auto", ...(chat.model ? { model: chat.model } : {}) }).then(
         (r) => {
           state.turnId = r.turn.id;
           if (state.interruptRequested) void this.rpc.request("turn/interrupt", { threadId, turnId: state.turnId }).catch(() => undefined);
@@ -403,6 +415,12 @@ export class CodexProvider implements AgentProvider {
       case "item/agentMessage/delta":
         state.emit({ type: "delta", text: String(p.delta) });
         break;
+      case "item/reasoning/summaryTextDelta":
+        state.emit({ type: "reasoning_delta", text: String(p.delta) });
+        break;
+      case "item/reasoning/summaryPartAdded":
+        if (p.summaryIndex > 0) state.emit({ type: "reasoning_delta", text: "\n\n" });
+        break;
       case "item/started":
         this.item(state, p.item, false);
         break;
@@ -431,6 +449,11 @@ export class CodexProvider implements AgentProvider {
       case "agentMessage":
         if (done) state.emit({ type: "assistant", text: String(item.text) });
         break;
+      case "reasoning": {
+        const summary = Array.isArray(item.summary) ? item.summary.join("\n\n").trim() : "";
+        if (done && summary) state.emit({ type: "reasoning", text: cutEventText(summary) });
+        break;
+      }
       case "commandExecution": {
         const failed = item.status === "failed" || item.status === "declined";
         state.emit({

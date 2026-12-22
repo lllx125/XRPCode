@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentEvent, Chat } from "@xrpcode/core";
 import { ClaudeProvider, LOST_MEMORY_NOTE, type ClaudeDeps } from "../../../app/src/agent/providers/claude";
@@ -96,6 +99,61 @@ describe("ClaudeProvider", () => {
       { type: "tool", id: "t1", name: "", input: null, status: "done", output: "[]" },
       { type: "turn_end", reason: "done" },
     ]);
+  });
+
+  it("maps thinking to reasoning events (#179)", async () => {
+    const s = setup([
+      init,
+      { type: "stream_event", event: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "Hm" } } },
+      { type: "assistant", message: { content: [{ type: "thinking", thinking: "Hmm" }] } },
+      done,
+    ]);
+    expect(await run(s)).toEqual([
+      { type: "reasoning_delta", text: "Hm" },
+      { type: "reasoning", text: "Hmm" },
+      { type: "turn_end", reason: "done" },
+    ]);
+  });
+
+  it("passes the chat's model (#181) and sends images as one message with content blocks (#193)", async () => {
+    const s = setup([init, done]);
+    s.chat.model = "opus";
+    await s.provider.startChat(s.chat, "/w", "I", "u");
+    const dir = mkdtempSync(join(tmpdir(), "claude-img-"));
+    writeFileSync(join(dir, "a.png"), "png");
+    await s.provider.send(s.chat, "what is this?", () => undefined, [{ path: join(dir, "a.png"), mime: "image/png" }]);
+    expect(s.calls[0].options.model).toBe("opus");
+    const messages: Msg[] = [];
+    for await (const m of s.calls[0].prompt as unknown as AsyncIterable<Msg>) messages.push(m);
+    expect(messages).toMatchObject([
+      {
+        type: "user",
+        message: {
+          role: "user",
+          content: [
+            { type: "image", source: { type: "base64", media_type: "image/png", data: Buffer.from("png").toString("base64") } },
+            { type: "text", text: "what is this?" },
+          ],
+        },
+      },
+    ]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("asks the CLI for its models once, again after a failure (#181)", async () => {
+    const listModels = vi.fn().mockRejectedValueOnce(new Error("offline"));
+    listModels.mockResolvedValue([{ value: "default", displayName: "Default", description: "Best" }, { value: "haiku", displayName: "Haiku" }]);
+    const provider = new ClaudeProvider({
+      query: fakeQuery([]).query,
+      getApiKey: async () => "k",
+      findClaude: async () => ({ path: "/claude", version: "2.1.335" }),
+      canInstall: true,
+      listModels,
+    });
+    await expect(provider.models()).rejects.toThrow("offline");
+    await provider.models();
+    expect(await provider.models()).toMatchObject([{ id: "default", label: "Default", isDefault: true }, { id: "haiku", label: "Haiku", isDefault: false }]);
+    expect(listModels).toHaveBeenCalledTimes(2);
   });
 
   it("reports an error result", async () => {

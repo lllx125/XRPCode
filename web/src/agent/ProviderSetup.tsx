@@ -32,9 +32,9 @@ function Step({ n, title, done, current, children }: { n: number; title: string;
   );
 }
 
-export function ProviderSetup({ initial, onReady, onSelect }: { initial?: ProviderId; onReady(id: ProviderId): void; onSelect?(id: ProviderId): void }) {
+export function ProviderSetup({ initial, providers: known, onReady, onSelect }: { initial?: ProviderId; providers?: ProviderInfo[]; onReady(id: ProviderId): void; onSelect?(id: ProviderId): void }) {
   const { t } = useTranslation();
-  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [providers, setProviders] = useState<ProviderInfo[]>(known ?? []);
   const [selected, setSelected] = useState<ProviderId | null>(initial ?? null);
   const [defaultId, setDefaultId] = useState<string | null>(() => readLastProvider());
   const [device, setDevice] = useState<LoginStart | null>(null);

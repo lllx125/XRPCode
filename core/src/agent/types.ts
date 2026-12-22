@@ -20,19 +20,61 @@ export const MAX_EVENT_TEXT = 16 * 1024;
  * Events sent to the browser and stored in the chat log (`output` and `diff`
  * are cut to 16 KB, see `MAX_EVENT_TEXT`).
  */
-export type AgentEvent =
+export type AgentEvent = AgentEventBody & {
+  /**
+   * When the app sent it (ms since the epoch, strictly increasing, so it also identifies the
+   * event when a turn is replayed). Missing in logs written before #179.
+   */
+  at?: number;
+};
+
+type AgentEventBody =
   /** A message the user sent. */
-  | { type: "user"; text: string }
+  | { type: "user"; text: string; images?: ChatImage[] }
   /** Streamed assistant text; never stored, the final `assistant` event is. */
   | { type: "delta"; text: string }
   | { type: "assistant"; text: string }
-  /** An MCP tool call or one of the provider's own tools (shell command, file read). */
+  /** Streamed thinking; never stored, the final `reasoning` event is (#179). */
+  | { type: "reasoning_delta"; text: string }
+  | { type: "reasoning"; text: string }
+  /**
+   * An MCP tool call or one of the provider's own tools (shell command, file read).
+   * An update with an empty `name` and a `null` input keeps those of the earlier event.
+   */
   | { type: "tool"; id: string; name: string; input: unknown; status: "running" | "done" | "error"; output?: string }
   | { type: "file_change"; id: string; path: string; diff: string; status: string }
   | { type: "approval_request"; requestId: string; kind: "robot" | "command" | "file"; summary: string; detail: string }
   | { type: "approval_resolved"; requestId: string; decision: string }
   | { type: "turn_end"; reason: "done" | "interrupted" | "error"; error?: string }
   | { type: "status"; provider: AgentProviderId; ready: boolean; message?: string };
+
+/** Events that are only sent, never stored in the chat log. */
+export function isTransientEvent(e: AgentEvent): boolean {
+  return e.type === "delta" || e.type === "reasoning_delta" || e.type === "status";
+}
+
+/** An image stored with a chat (`GET /chats/:id/images/:name`, #193). */
+export interface ChatImage {
+  name: string;
+  mime: string;
+}
+/** An image sent with a message; `data` is base64. */
+export interface ImageUpload {
+  mime: string;
+  data: string;
+}
+export const IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Images allowed in one message. */
+export const MAX_IMAGES = 4;
+
+/** A model the user can pick for a chat (#181). */
+export interface AgentModel {
+  id: string;
+  label: string;
+  description?: string;
+  isDefault?: boolean;
+}
 
 /** An item of `GET /providers`. */
 export interface ProviderInfo {
@@ -54,6 +96,8 @@ export interface ProviderInfo {
   /** A sign-in started from the page is still waiting for the user. */
   loginPending: boolean;
   message: string | null;
+  /** `false`: the agent cannot read images; absent when unknown (#193). */
+  images?: boolean;
 }
 
 /** Result of starting a sign-in (#173): Codex returns a device code; others return nothing. */
@@ -74,6 +118,8 @@ export interface Chat {
   policy: "ask" | "allow_robot_actions";
   /** Provider tools (Claude's `Bash`, `Edit`, ...) the user allowed for this chat. */
   allowedTools: string[];
+  /** Picked model id; `null` or absent = the agent's default (#181). */
+  model?: string | null;
 }
 
 /** `GET /chats/:id`. */

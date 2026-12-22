@@ -1,11 +1,11 @@
 // Runs chat turns: connects the chat store, the providers and the browser sockets.
-import { SYSTEM_PATHS, formatSlug, shortIdFromId, type AgentEvent, type ApprovalDecision, type Chat } from "@xrpcode/core";
+import { SYSTEM_PATHS, formatSlug, isTransientEvent, shortIdFromId, type AgentEvent, type ApprovalDecision, type Chat, type ImageUpload } from "@xrpcode/core";
 import { HttpError } from "../errors.js";
 import { PORT } from "../constants.js";
 import instructionsTemplate from "./instructions.md";
 import type { ApprovalBroker } from "./approvals.js";
 import type { ChatStore } from "./chats.js";
-import type { AgentProvider } from "./providers/base.js";
+import type { AgentProvider, LocalImage } from "./providers/base.js";
 import type { ManagerPort, WorkspacesPort } from "./robots.js";
 
 /** The part of a `ws` WebSocket the bridge uses. */
@@ -23,9 +23,23 @@ export function buildInstructions(info: { name: string; slug: string; model: str
   return instructionsTemplate.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m);
 }
 
+/** A message sent while a turn runs waits this long for that turn to end (#197). */
+const INTERRUPT_TIMEOUT_MS = 10_000;
+/** The interrupt is repeated this often: a turn that is only starting may miss one. */
+const INTERRUPT_REPEAT_MS = 500;
+
 interface RunningTurn {
   /** Every event of the turn so far, replayed to sockets that connect late. */
   events: AgentEvent[];
+  /** Resolves when the turn ended and its cleanup is finished. */
+  done: Promise<void>;
+  finish(): void;
+}
+
+function newTurn(): RunningTurn {
+  let finish: () => void = () => undefined;
+  const done = new Promise<void>((resolve) => (finish = resolve));
+  return { events: [], done, finish };
 }
 
 export class AgentBridge {
@@ -35,6 +49,8 @@ export class AgentBridge {
   private readonly started = new Set<string>();
   /** Serializes disk writes so the stored history keeps the order of the events. */
   private writes: Promise<unknown> = Promise.resolve();
+  /** `at` of the last event sent. */
+  private lastAt = 0;
   /** Provider-issued approval request id -> chat and provider. */
   private readonly owners = new Map<string, { chatId: string; provider: AgentProvider }>();
 
@@ -50,23 +66,48 @@ export class AgentBridge {
     for (const p of Object.values(providers)) p.onStatus((e) => this.broadcastAll(e));
   }
 
-  /** Starts a turn; returns once it is under way (events arrive through the sockets). */
-  async send(chatId: string, text: string): Promise<void> {
-    if (this.running.has(chatId)) throw new HttpError(409, "turn_running", "The agent is still working on the previous message");
+  /**
+   * Starts a turn; returns once it is under way (events arrive through the sockets).
+   * A turn that still runs in this chat is interrupted first (#197).
+   */
+  async send(chatId: string, text: string, uploads: ImageUpload[] = []): Promise<void> {
     const chat = await this.store.get(chatId);
     const provider = this.providers[chat.provider];
     if (!provider) throw new HttpError(404, "unknown_provider", `Unknown provider ${chat.provider}`);
+    const images = await Promise.all(uploads.map((u) => this.store.saveImage(chatId, u)));
+    await this.endRunningTurn(chatId);
     // Reserve the chat before awaiting anything else so two sends cannot race.
-    const turn: RunningTurn = { events: [] };
+    const turn = newTurn();
     this.running.set(chatId, turn);
     try {
       await this.prepare(chat, provider);
     } catch (e) {
-      this.running.delete(chatId);
+      this.endTurn(chatId);
       throw e;
     }
-    this.emit(chatId, { type: "user", text });
-    void this.run(chat, provider, text);
+    this.emit(chatId, images.length > 0 ? { type: "user", text, images } : { type: "user", text });
+    const local = images.map((i) => ({ path: this.store.imagePath(chatId, i.name), mime: i.mime }));
+    void this.run(chat, provider, text, local);
+  }
+
+  /** Interrupts the chat's running turn, if any, and waits until its cleanup is done. */
+  private async endRunningTurn(chatId: string): Promise<void> {
+    const deadline = Date.now() + INTERRUPT_TIMEOUT_MS;
+    // A loop, because another waiting message may start its turn first.
+    for (let turn = this.running.get(chatId); turn; turn = this.running.get(chatId)) {
+      if (Date.now() >= deadline) throw new HttpError(409, "turn_running", "The agent is still working on the previous message");
+      void this.interrupt(chatId).catch(() => undefined);
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([turn.done, new Promise<void>((r) => (timer = setTimeout(r, INTERRUPT_REPEAT_MS)))]);
+      clearTimeout(timer);
+    }
+  }
+
+  /** The chat is free again; wakes the messages waiting for it. */
+  private endTurn(chatId: string): void {
+    const turn = this.running.get(chatId);
+    this.running.delete(chatId);
+    turn?.finish();
   }
 
   /** Starts (or resumes) the provider's thread the first time the chat is used. */
@@ -90,7 +131,7 @@ export class AgentBridge {
     }
   }
 
-  private async run(chat: Chat, provider: AgentProvider, text: string): Promise<void> {
+  private async run(chat: Chat, provider: AgentProvider, text: string, images: LocalImage[]): Promise<void> {
     let ended = false;
     const emit = (e: AgentEvent) => {
       if (e.type === "turn_end") ended = true;
@@ -98,7 +139,7 @@ export class AgentBridge {
       this.emit(chat.id, e);
     };
     try {
-      await provider.send(chat, text, emit);
+      await provider.send(chat, text, emit, images);
     } catch (e) {
       if (!ended) emit({ type: "turn_end", reason: "error", error: (e as Error).message });
     }
@@ -108,8 +149,8 @@ export class AgentBridge {
     await this.store
       .update(chat.id, { providerSession: chat.providerSession, allowedTools: chat.allowedTools })
       .catch(() => undefined); // the chat may have been deleted meanwhile
-    this.running.delete(chat.id);
     for (const [id, o] of this.owners) if (o.chatId === chat.id) this.owners.delete(id);
+    this.endTurn(chat.id);
   }
 
   async interrupt(chatId: string): Promise<void> {
@@ -140,10 +181,12 @@ export class AgentBridge {
     socket.on("close", () => set!.delete(socket));
   }
 
-  /** Stores the event (except deltas, see ChatStore) and sends it to the chat's sockets. */
-  private emit(chatId: string, e: AgentEvent): void {
+  /** Stamps the event, stores it (unless transient) and sends it to the chat's sockets. */
+  private emit(chatId: string, event: AgentEvent): void {
+    this.lastAt = Math.max(Date.now(), this.lastAt + 1);
+    const e: AgentEvent = { ...event, at: this.lastAt };
     this.running.get(chatId)?.events.push(e);
-    if (e.type !== "delta" && e.type !== "status") {
+    if (!isTransientEvent(e)) {
       this.writes = this.writes.then(() => this.store.append(chatId, e)).catch(() => undefined);
     }
     this.broadcast(this.sockets.get(chatId), e);

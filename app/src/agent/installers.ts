@@ -4,7 +4,7 @@
 //   - Antigravity: Google's official installer script (`agy` self-updates later).
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { HttpError } from "../errors.js";
 import { dataDir } from "../paths.js";
@@ -28,8 +28,22 @@ export function appBinDir(): string {
   return join(dataDir(), "agent", "bin");
 }
 
-/** Runs `<path> --version` (10 s) and returns the first `x.y.z` in its output, or `null`. */
-export function cliVersion(path: string): Promise<string | null> {
+/** Version by path + modification time + size, so status polls start no process (#177). */
+const versions = new Map<string, string>();
+
+/** The first `x.y.z` printed by `<path> --version`, or `null`; remembered until the file changes. */
+export async function cliVersion(path: string): Promise<string | null> {
+  const file = await stat(path).catch(() => null);
+  const key = file && `${path}|${file.mtimeMs}|${file.size}`;
+  const known = key ? versions.get(key) : undefined;
+  if (known) return known;
+  const version = await runVersion(path);
+  if (key && version) versions.set(key, version); // a failure is tried again
+  return version;
+}
+
+/** Runs `<path> --version` (10 s). */
+function runVersion(path: string): Promise<string | null> {
   return new Promise((resolve) => {
     let out = "";
     let child: ChildProcess;

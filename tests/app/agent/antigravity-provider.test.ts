@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,6 +31,7 @@ beforeEach(() => {
     args[0] === "login" ? { code: signedIn ? 0 : 1, stdout: "" } : fakeRun(),
   );
   chat.providerSession = null;
+  chat.model = null;
   makeProvider();
 });
 afterEach(async () => {
@@ -118,17 +119,54 @@ describe("AntigravityProvider", () => {
     ]);
   });
 
-  it("maps tool calls, diffs, and ignores thoughts and plans", async () => {
+  it("maps tool calls, diffs and thoughts, and ignores plans", async () => {
     const tool = await turn("tool");
     expect(tool).toContainEqual({ type: "tool", id: "t1", name: "Read file", input: '{"path":"a.py"}', status: "running", output: undefined });
     expect(tool).toContainEqual(expect.objectContaining({ type: "tool", id: "t1", status: "done", output: "print(1)" }));
     const edit = await turn("edit");
     expect(edit).toContainEqual(expect.objectContaining({ type: "file_change", id: "e1", path: "/w/main.py", diff: expect.stringContaining("-a\n+b") }));
-    expect(await turn("ignored")).toEqual([
+    expect(await turn("thought")).toEqual([
+      { type: "reasoning_delta", text: "thinking" },
+      { type: "reasoning", text: "thinking" },
       { type: "delta", text: "ok" },
       { type: "assistant", text: "ok" },
       { type: "turn_end", reason: "done" },
     ]);
+  });
+
+  it("emits the text before a tool call as its own message", async () => {
+    const types = (await turn("text-tool")).map((e) => e.type);
+    expect(types).toEqual(["delta", "assistant", "tool", "delta", "assistant", "turn_end"]);
+  });
+
+  it("lists the models of the session and switches to the chat's (#181)", async () => {
+    expect(await provider.models()).toEqual([]);
+    await turn("plain");
+    expect(await provider.models()).toMatchObject([
+      { id: "fast", label: "Fast", isDefault: true },
+      { id: "pro", label: "Pro", isDefault: false },
+    ]);
+    const switches = () => received().filter((m) => m.method === "session/set_model").map((m) => m.params);
+    expect(switches()).toEqual([]);
+    chat.model = "pro";
+    await turn("plain");
+    await turn("plain");
+    chat.model = null;
+    await turn("plain");
+    expect(switches()).toEqual([
+      { sessionId: "sess-1", modelId: "pro" },
+      { sessionId: "sess-1", modelId: "fast" },
+    ]);
+  });
+
+  it("sends images as blocks before the text (#193)", async () => {
+    const path = join(dir, "a.png");
+    writeFileSync(path, "png");
+    chat.providerSession = await provider.startChat(chat, "/work", "INSTR", "u");
+    await provider.send(chat, "plain", () => undefined, [{ path, mime: "image/png" }]);
+    const sent = received().find((m) => m.method === "session/prompt").params.prompt;
+    expect(sent).toContainEqual({ type: "image", mimeType: "image/png", data: Buffer.from("png").toString("base64") });
+    expect((await provider.status()).images).toBe(true);
   });
 
   it("maps refusal and JSON-RPC errors to turn_end error", async () => {

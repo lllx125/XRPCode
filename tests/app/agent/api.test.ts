@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import websocket from "@fastify/websocket";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentEvent, Chat } from "@xrpcode/core";
+import type { AgentEvent, AgentModel, Chat } from "@xrpcode/core";
 
 // esbuild bundles instructions.md as text; Vitest cannot load it, so stand in for it.
 vi.mock("../../../app/src/agent/instructions.md", () => ({ default: "Robot {name} {slug} {model}. Skip {systemPaths}. Root {syncRoot}." }));
@@ -14,6 +14,7 @@ import { agentRoutes } from "../../../app/src/agent/api";
 import { ApprovalBroker } from "../../../app/src/agent/approvals";
 import { AgentBridge, buildInstructions } from "../../../app/src/agent/bridge";
 import { ChatStore } from "../../../app/src/agent/chats";
+import type { LocalImage } from "../../../app/src/agent/providers/base";
 
 const ROBOT = "00000000000a1b2c";
 
@@ -24,6 +25,8 @@ function fakeProvider(id: "codex" | "claude") {
     id,
     label: id,
     hold: false,
+    sent: [] as { model: string | null | undefined; text: string; images?: LocalImage[] }[],
+    models: async (): Promise<AgentModel[]> => [{ id: "m1", label: "Model 1", isDefault: true }],
     started: [] as { cwd: string; instructions: string; mcpUrl: string }[],
     canInstall: false,
     status: async () => ({
@@ -34,7 +37,8 @@ function fakeProvider(id: "codex" | "claude") {
       p.started.push({ cwd, instructions, mcpUrl });
       return "sess-" + id;
     },
-    send: async (_c: Chat, _t: string, emit: (e: AgentEvent) => void) => {
+    send: async (c: Chat, text: string, emit: (e: AgentEvent) => void, images?: LocalImage[]) => {
+      p.sent.push({ model: c.model, text, images });
       emit({ type: "assistant", text: "reply" });
       if (p.hold) await new Promise<void>((r) => (release = r));
       emit({ type: "turn_end", reason: "done" });
@@ -151,22 +155,52 @@ describe("agent routes", () => {
     expect(codex.started[0].instructions).toContain("alice");
   });
 
-  it("a second message while a turn runs is 409", async () => {
+  it("a second message while a turn runs interrupts it and then runs (#197)", async () => {
     codex.hold = true;
     const chat = await newChat();
     await post(`/chats/${chat.id}/messages`, { text: "one" });
-    const second = await post(`/chats/${chat.id}/messages`, { text: "two" });
-    expect(second.statusCode).toBe(409);
-    expect(second.json().code).toBe("turn_running");
-    expect((await post(`/chats/${chat.id}/interrupt`)).statusCode).toBe(204);
-    // The turn ends asynchronously after the interrupt (history writes first); under a
-    // loaded test run that can take longer than one `settle()`, so wait up to 2 s.
-    let third = 409;
-    for (let i = 0; i < 100 && third === 409; i++) {
-      await settle();
-      third = (await post(`/chats/${chat.id}/messages`, { text: "three" })).statusCode;
-    }
-    expect(third).toBe(202);
+    await vi.waitFor(() => expect(codex.sent).toHaveLength(1));
+    codex.hold = false; // only the first turn waits for `interrupt`
+    expect((await post(`/chats/${chat.id}/messages`, { text: "two" })).statusCode).toBe(202);
+    await vi.waitFor(async () => {
+      const { events } = (await get(`/chats/${chat.id}`)).json() as { events: AgentEvent[] };
+      expect(events.map((e) => e.type)).toEqual(["user", "assistant", "turn_end", "user", "assistant", "turn_end"]);
+      const at = events.map((e) => e.at!);
+      expect(at.every((t, k) => k === 0 || t > at[k - 1]!)).toBe(true); // strictly increasing
+    });
+    expect(codex.sent.map((m) => m.text)).toEqual(["one", "two"]);
+  });
+
+  it("stores the images of a message, serves them and hands them to the provider (#193)", async () => {
+    const chat = await newChat();
+    const data = Buffer.from("png-bytes").toString("base64");
+    expect((await post(`/chats/${chat.id}/messages`, { text: "", images: [{ mime: "image/png", data }] })).statusCode).toBe(202);
+    await vi.waitFor(() => expect(codex.sent).toHaveLength(1));
+    const [image] = codex.sent[0]!.images!;
+    expect(image).toMatchObject({ mime: "image/png" });
+    expect(existsSync(image!.path)).toBe(true);
+    const { events } = (await get(`/chats/${chat.id}`)).json();
+    const served = await get(`/chats/${chat.id}/images/${events[0].images[0].name}`);
+    expect(served.body).toBe("png-bytes");
+    expect((await get(`/chats/${chat.id}/images/..%2F..%2Fsecret`)).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await post(`/chats/${chat.id}/messages`, { text: "x", images: [{ mime: "image/svg+xml", data }] })).json().code).toBe("bad_image");
+    expect((await post(`/chats/${chat.id}/messages`, { text: "", images: [] })).statusCode).toBe(400);
+    expect((await post(`/chats/${chat.id}/messages`, { text: "x", images: Array(5).fill({ mime: "image/png", data }) })).statusCode).toBe(400);
+    await app.inject({ method: "DELETE", url: `/api/agent/chats/${chat.id}` });
+    expect(existsSync(image!.path)).toBe(false);
+  });
+
+  it("lists models and keeps the one picked for a chat (#181)", async () => {
+    expect((await get("/providers/codex/models")).json()).toEqual([{ id: "m1", label: "Model 1", isDefault: true }]);
+    codex.models = async () => Promise.reject(new Error("offline"));
+    expect((await get("/providers/codex/models")).json()).toEqual([]);
+    const chat: Chat = (await post("/chats", { robotId: ROBOT, provider: "codex", model: "m1" })).json();
+    expect(chat.model).toBe("m1");
+    const patch = (payload: object) => app.inject({ method: "PATCH", url: `/api/agent/chats/${chat.id}`, payload });
+    expect((await patch({ model: "m2" })).json().model).toBe("m2");
+    await post(`/chats/${chat.id}/messages`, { text: "go" });
+    await vi.waitFor(() => expect(codex.sent[0]).toMatchObject({ model: "m2" }));
+    expect((await patch({ model: null })).json().model).toBeNull();
   });
 
   it("approval decisions reach the provider that asked", async () => {
@@ -190,7 +224,7 @@ describe("agent routes", () => {
     await settle();
     const ws = await app.injectWS(`/api/agent/chats/${chat.id}/events`);
     const first = await new Promise<string>((resolve) => ws.once("message", (d) => resolve(String(d))));
-    expect(JSON.parse(first)).toEqual({ type: "user", text: "hello" });
+    expect(JSON.parse(first)).toEqual({ type: "user", text: "hello", at: expect.any(Number) });
     codex.release();
     ws.terminate();
   });

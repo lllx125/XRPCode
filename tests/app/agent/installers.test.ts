@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setPathsForTests } from "../../../app/src/paths";
 import {
   appBinDir,
+  cliVersion,
   codexAssetName,
   compareVersions,
   installAntigravity,
@@ -188,5 +189,21 @@ describe("installClaudeCode", () => {
     await expect(
       installClaudeCode({ platform: "win32", spawn: spawn as never, findClaude: async () => null }),
     ).rejects.toMatchObject({ status: 502, code: "install_failed" });
+  });
+});
+
+describe("cliVersion", () => {
+  it.skipIf(process.platform === "win32")("runs an unchanged file only once (#177)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cli-version-"));
+    const cli = join(dir, "cli");
+    const runs = join(dir, "runs");
+    const install = (v: string) => writeFileSync(cli, `#!/bin/sh\necho x >> "${runs}"\necho "cli ${v}"\n`, { mode: 0o755 });
+    install("1.2.3");
+    expect(await cliVersion(cli)).toBe("1.2.3");
+    expect(await cliVersion(cli)).toBe("1.2.3");
+    expect(readFileSync(runs, "utf8")).toBe("x\n");
+    install("1.2.10"); // an update changes the file
+    expect(await cliVersion(cli)).toBe("1.2.10");
+    rmSync(dir, { recursive: true, force: true });
   });
 });

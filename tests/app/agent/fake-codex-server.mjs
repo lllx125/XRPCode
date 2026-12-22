@@ -38,6 +38,12 @@ function runTurn(turnId, text) {
     note("item/completed", { item: { type: "fileChange", id: "f1", status: "completed", changes: [{ path: "/w/main.py", diff: "+x", kind: { type: "add" } }] }, threadId: T, turnId });
     note("item/completed", { item: { type: "mcpToolCall", id: "t1", server: "xrpcode", tool: "list_robots", arguments: {}, result: { content: [{ type: "text", text: "[]" }] }, status: "completed" }, threadId: T, turnId });
     finish(turnId);
+  } else if (text === "think") {
+    note("item/reasoning/summaryTextDelta", { delta: "Look", itemId: "r1", summaryIndex: 0, threadId: T, turnId });
+    note("item/reasoning/summaryPartAdded", { itemId: "r1", summaryIndex: 1, threadId: T, turnId });
+    note("item/reasoning/summaryTextDelta", { delta: "Then act", itemId: "r1", summaryIndex: 1, threadId: T, turnId });
+    note("item/completed", { item: { type: "reasoning", id: "r1", summary: ["Look", "Then act"], content: [] }, threadId: T, turnId });
+    finish(turnId);
   } else if (text === "elicit") {
     ask("mcpServer/elicitation/request", { serverName: "xrpcode", threadId: T, turnId }, () => finish(turnId));
   } else if (text === "fail") {
@@ -71,6 +77,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         send({ id: m.id, result: { type: "apiKey" } });
       }
       break;
+    case "model/list":
+      send({ id: m.id, result: { data: [
+        { model: "gpt-a", displayName: "GPT A", description: "Best", hidden: false, isDefault: true },
+        { model: "gpt-old", displayName: "Old", description: "", hidden: true, isDefault: false },
+        { model: "gpt-b", displayName: "", description: "", hidden: false, isDefault: false },
+      ] } });
+      break;
     case "account/login/cancel":
       send({ id: m.id, result: { status: "canceled" } });
       break;
@@ -82,7 +95,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     case "turn/start": {
       const turnId = "turn-" + ++turnSeq;
       send({ id: m.id, result: { turn: { id: turnId } } });
-      setTimeout(() => runTurn(turnId, m.params.input[0].text), 10);
+      setTimeout(() => runTurn(turnId, m.params.input.find((i) => i.type === "text")?.text), 10);
       break;
     }
     case "turn/interrupt":
