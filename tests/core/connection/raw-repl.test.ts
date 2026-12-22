@@ -4,6 +4,9 @@ import {
   RawRepl,
   ReplProtocolError,
   RobotTimeoutError,
+  XppFilter,
+  encodeXpp,
+  printable,
   utf8Encode,
 } from "../../../core/src/index";
 import { FAKE_FRIENDLY_BANNER, FakeRobot } from "./fake-robot";
@@ -137,5 +140,41 @@ describe("console routing", () => {
     expect(consoleText).not.toContain("raw REPL");
     // exit() swallows the friendly banner.
     expect(consoleText).not.toContain(FAKE_FRIENDLY_BANNER.trim());
+  });
+});
+
+describe("XPP frames in command output (#198)", () => {
+  /** A frame whose id byte is 0x04, the raw REPL's end marker. */
+  const frame = encodeXpp({ type: "var_update", values: [{ id: 4, type: 1, value: 4 }] });
+
+  it("are removed from exec and execFollow output, and dropped before a command", async () => {
+    expect([...frame]).toContain(0x04);
+    const fake = new FakeRobot();
+    await fake.transport.open();
+    const filter = new XppFilter();
+    const repl = new RawRepl(fake.transport, {
+      filter: {
+        push: (data) => filter.push(data).console,
+        flush: () => filter.flush(),
+        get holding() {
+          return filter.holding;
+        },
+      },
+    });
+    fake.handle("mixed()", (_code, ctx) => {
+      ctx.write("be");
+      ctx.write(frame);
+      ctx.write("fore");
+    });
+    await repl.enter();
+    expect(await repl.exec("mixed()")).toEqual({ stdout: "before", stderr: "" });
+    expect(await repl.execFollow("mixed()", () => undefined)).toEqual({ stdout: "before", stderr: "" });
+    filter.push(frame.slice(0, frame.length - 1)); // a frame cut off by a stopped program
+    expect((await repl.exec("print(5)")).stdout).toBe("5\r\n");
+    await repl.exit();
+  });
+
+  it("printable() drops control and undecodable characters", () => {
+    expect(printable("\u0002\ufffdValueError: bad\u0004\r\n")).toBe("ValueError: bad");
   });
 });

@@ -34,6 +34,37 @@ describe("FileTree (#159)", () => {
     expect(screen.getByRole("menuitem", { name: /^Paste/ })).toBeDisabled(); // empty clipboard
   });
 
+  it("keeps its files after leaving the page while a program runs, and re-lists when it ends (#198)", async () => {
+    const src = new MemorySource({ "/main.py": "1", "/lib/a.py": "2" });
+    const props = { source: src, robotKey: K, slug: "x", session: null, onOpen: vi.fn(), onRenamed: vi.fn(), onDeleted: vi.fn() };
+    const first = render(<FileTree {...props} />);
+    fireEvent.click(await screen.findByText("lib"));
+    await screen.findByText("a.py");
+    first.unmount();
+
+    const list = vi.spyOn(src, "list");
+    const second = render(<FileTree {...props} running />);
+    expect(screen.getByText("main.py")).toBeInTheDocument();
+    expect(screen.getByText("a.py")).toBeInTheDocument(); // still expanded
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+    expect(list).not.toHaveBeenCalled();
+
+    src.put("/log.txt", "written by the program");
+    second.rerender(<FileTree {...props} running={false} />);
+    await screen.findByText("log.txt");
+
+    // A failing listing keeps the last one.
+    list.mockRejectedValue(new Error("busy"));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await act(async () => undefined);
+    expect(screen.getByText("main.py")).toBeInTheDocument();
+  });
+
+  it("says why it is empty when first opened during a run (#198)", () => {
+    mount(new MemorySource({ "/main.py": "1" }), { running: true });
+    expect(screen.getByText("Files are shown when the program stops.")).toBeInTheDocument();
+  });
+
   it("New File from the root menu creates and opens the file", async () => {
     const src = new MemorySource({ "/main.py": "1" });
     const { onOpen } = mount(src);

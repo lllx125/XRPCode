@@ -146,6 +146,16 @@ describe("planSync + applySync", () => {
     expect(second.writes).toEqual([]);
     expect(second.deletes).toEqual([]);
 
+    // Files the repo did not change are not read back (#164), even when edited on the robot.
+    const read = vi.spyOn(session, "readFile");
+    fake.files.set("/a.py", enc("robot edit"));
+    expect((await planSync(session, stored)).writes).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+    // One that is missing on the robot is written again.
+    fake.files.delete("/a.py");
+    expect((await planSync(session, stored)).writes.map((w) => w.path)).toEqual(["/a.py"]);
+
     // The repo deletes b.py: it is removed from the robot...
     delete remote.files["robot/lib/b.py"];
     const del = await planSync(session, stored);
@@ -156,9 +166,41 @@ describe("planSync + applySync", () => {
 
     // A robot-edited a.py that the repo also changed is an overwrite.
     fake.files.set("/a.py", enc("robot edit"));
+    remote.files["robot/a.py"] = "a2";
     const changed = await planSync(session, stored);
     expect(changed.writes.map((w) => w.path)).toContain("/a.py");
     expect(changed.overwrites).toEqual(["/a.py"]);
+  });
+
+  it("downloads up to 4 files ahead, writes in plan order (#165)", async () => {
+    const names = ["a", "b", "c", "d", "e", "f", "g"].map((n) => `robot/${n}.py`);
+    const remote: Remote = { head: "h1", files: Object.fromEntries(names.map((n) => [n, n])), calls: [] };
+    mockGitHub(remote);
+    const { fake, session } = await robot();
+    const plan = await planSync(session, link());
+    remote.calls.length = 0;
+    const written: string[] = [];
+    const real = session.writeFile.bind(session);
+    vi.spyOn(session, "writeFile").mockImplementation(async (p, d) => {
+      // The file being written plus at most 4 more were requested.
+      if (p !== REPO_FILE) expect(remote.calls.length).toBe(Math.min(names.length, written.length + 5));
+      written.push(p);
+      await real(p, d);
+    });
+    expect(await applySync(session, plan)).toEqual({ written: 7, deleted: 0 });
+    expect(written).toEqual([...plan.writes.map((w) => w.path), REPO_FILE]);
+    expect(dec(fake.files.get("/g.py")!)).toBe("robot/g.py");
+  });
+
+  it("a failed download stops the Sync before the link file is written", async () => {
+    const remote: Remote = { head: "h1", files: { "robot/a.py": "a", "robot/b.py": "b" }, calls: [] };
+    mockGitHub(remote);
+    const { fake, session } = await robot();
+    const plan = await planSync(session, link());
+    delete remote.files["robot/b.py"];
+    await expect(applySync(session, plan)).rejects.toBeInstanceOf(GitHubError);
+    expect(fake.files.has("/a.py")).toBe(true);
+    expect(fake.files.has(REPO_FILE)).toBe(false);
   });
 
   it("an existing robot file before the first sync is an overwrite; .xrpignore drops files", async () => {

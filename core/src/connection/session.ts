@@ -7,7 +7,7 @@
 import { LeaseNoticeFilter, XppFilter } from "./console-filter";
 import { shortIdFromId, defaultName } from "./identity";
 import { base64Decode, base64Encode, clearTimer, concatBytes, setTimer, sleep, utf8Decode, utf8Encode } from "./platform";
-import { RawRepl, type ByteFilter } from "./raw-repl";
+import { RawRepl, printable, type ByteFilter } from "./raw-repl";
 import { postIdentify } from "./robot-http";
 import {
   SNIPPET_IDENTIFY,
@@ -103,7 +103,7 @@ export const READ_ONLY_MESSAGE = "Controlled by another device";
 /** Turns a snippet traceback into a `RobotError` (`not_found` for ENOENT). */
 function errorFromTraceback(stderr: string, path?: string): RobotError {
   const lines = stderr.trim().split(/\r?\n/);
-  const last = lines[lines.length - 1] ?? stderr;
+  const last = printable(lines[lines.length - 1] ?? stderr);
   if (/ENOENT|\[Errno 2\]/.test(stderr)) {
     return new RobotError("not_found", path ? `No such file: ${path}` : last);
   }
@@ -546,8 +546,6 @@ export class ReplRobotSession implements RobotSession {
         await this.repl.enter();
         try {
           const result = await this.repl.execFollow(snippetRun(path), output);
-          const tail = this.filter.flush();
-          if (tail.length) output(tail);
           if (result.stderr) onOutput(utf8Encode(result.stderr));
           return result;
         } catch (e) {

@@ -224,10 +224,21 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
     };
   }, [session, readOnly]);
 
-  // Run state follows the session (XPP-independent): poll via onClose-free API `running`.
+  // Run state follows the session. `run` below handles its own runs; the timer notices the end
+  // of a run this mount did not start (started before leaving the Code tab, #198).
+  const ownRun = useRef(false);
   useEffect(() => {
     setRunning(!!session?.running);
   }, [session]);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => {
+      if (ownRun.current || session?.running) return;
+      setRunning(false);
+      setRefreshKey((k) => k + 1);
+    }, 500);
+    return () => clearInterval(timer);
+  }, [running, session]);
 
   // ---- app mode: sync statuses -------------------------------------------------------------
 
@@ -329,8 +340,10 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
   const save = () => !readOnly && ctx && active && void guarded(() => saveTab(ctx, active.path));
   const run = () => {
     if (!ctx || readOnly) return;
+    ownRun.current = true;
     setRunning(true);
     void guarded(() => runFile(ctx, activePath)).finally(() => {
+      ownRun.current = false;
       setRunning(false);
       setRefreshKey((k) => k + 1); // programs may write files
     });
@@ -467,6 +480,7 @@ function Desktop({ robot }: { robot: CurrentRobot }) {
             refreshKey={refreshKey}
             session={session}
             readOnly={readOnly}
+            running={running}
             onOpen={(p) => void guarded(() => openPath(p))}
             onRenamed={(o, n) => store().renameTab(robotKey, o, n)}
             onDeleted={(p) => tabs.filter((x) => x.path === p || x.path.startsWith(p + "/")).forEach((x) => store().closeTab(robotKey, x.path))}

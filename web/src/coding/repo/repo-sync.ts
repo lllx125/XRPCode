@@ -12,6 +12,9 @@ export const REPO_FILE = "/lib/xrpcode/repo.json";
 /** Largest file Sync copies (the robot has little memory and a slow link). */
 const MAX_FILE_BYTES = 1024 * 1024;
 
+/** Files downloaded from GitHub ahead of the one being written to the robot. */
+const DOWNLOAD_AHEAD = 4;
+
 export interface RepoLink {
   version: 1;
   /** Normalized `https://github.com/<o>/<r>`. */
@@ -93,8 +96,12 @@ export interface SyncPlan {
   files: Record<string, string>;
 }
 
-/** Hashes the robot files in `paths` that exist (one `listDir` per folder involved). */
-async function hashRobotFiles(session: RobotSession, paths: string[]): Promise<Map<string, string>> {
+/**
+ * Hashes the robot files in `paths` that exist (one `listDir` per folder involved).
+ * A file with `unchanged(path) = <sha>` (the repo did not change it since the last Sync)
+ * is not read, because reads are slow: that SHA is reported for it.
+ */
+async function hashRobotFiles(session: RobotSession, paths: string[], unchanged: (path: string) => string | null): Promise<Map<string, string>> {
   const byDir = new Map<string, string[]>();
   for (const p of paths) {
     const dir = parentOf(p);
@@ -110,7 +117,7 @@ async function hashRobotFiles(session: RobotSession, paths: string[]): Promise<M
     }
     const present = new Set(entries.filter((e) => e.type === "file").map((e) => e.name));
     for (const p of files) {
-      if (present.has(p.slice(p.lastIndexOf("/") + 1))) out.set(p, gitBlobSha(await session.readFile(p)));
+      if (present.has(p.slice(p.lastIndexOf("/") + 1))) out.set(p, unchanged(p) ?? gitBlobSha(await session.readFile(p)));
     }
   }
   return out;
@@ -139,7 +146,11 @@ export async function planSync(session: RobotSession, link: RepoLink): Promise<S
     else candidates.push({ path, repoPath: blob.path, sha: blob.sha });
   }
 
-  const robotHash = await hashRobotFiles(session, [...new Set([...candidates.map((c) => c.path), ...Object.keys(link.files)])]);
+  const treeSha = new Map(candidates.map((c) => [c.path, c.sha]));
+  const robotHash = await hashRobotFiles(session, [...new Set([...treeSha.keys(), ...Object.keys(link.files)])], (p) => {
+    const sha = treeSha.get(p);
+    return sha !== undefined && sha === link.files[p] ? sha : null;
+  });
 
   const writes: SyncPlan["writes"] = [];
   const overwrites: string[] = [];
@@ -170,10 +181,20 @@ export async function applySync(
   const source = new RobotFileSource(session);
   const total = plan.writes.length + plan.deletes.length;
   let done = 0;
-  for (const w of plan.writes) {
-    const data = await getRawFile(plan.link.owner, plan.link.repo, plan.head, w.repoPath);
-    await source.write(w.path, data);
+  // Downloads run up to DOWNLOAD_AHEAD files ahead of the one being written.
+  const downloads: Promise<Uint8Array>[] = [];
+  const download = (i: number) => {
+    if (i >= plan.writes.length) return;
+    const p = getRawFile(plan.link.owner, plan.link.repo, plan.head, plan.writes[i].repoPath);
+    p.catch(() => undefined); // reported when its turn to be written comes
+    downloads[i] = p;
+  };
+  for (let i = 0; i <= DOWNLOAD_AHEAD; i++) download(i);
+  for (const [i, w] of plan.writes.entries()) {
+    await source.write(w.path, await downloads[i]);
+    delete downloads[i]; // free the file's memory
     onProgress?.(++done, total);
+    download(i + DOWNLOAD_AHEAD + 1);
   }
   for (const path of plan.deletes) {
     await session.remove(path);

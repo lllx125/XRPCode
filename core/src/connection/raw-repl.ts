@@ -36,9 +36,9 @@ export const OK_TIMEOUT_MS = 2000;
 export const EXIT_BANNER_TIMEOUT_MS = 1000;
 
 /**
- * Optional stream filter applied to console bytes and to the stdout of
- * `execFollow` (the session plugs in an `XppFilter` adapter so XPP frames,
- * which may contain `0x04`, are removed before the end of stdout is searched).
+ * Optional stream filter applied to every received byte (the session plugs in
+ * an `XppFilter` adapter). XPP frames may contain `0x04`, so they are removed
+ * before the end of stdout or stderr is searched.
  */
 export interface ByteFilter {
   /** Returns the bytes to pass on; may hold some back. Empty input releases stale held bytes. */
@@ -51,6 +51,12 @@ export interface ByteFilter {
 
 /** How long to wait before re-checking a filter that holds bytes (ms). */
 const FILTER_RECHECK_MS = 220;
+
+/** Text from the robot for use in an error message: no control characters or undecodable bytes. */
+export function printable(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\ufffd]/g, "").trim();
+}
 
 export class RawRepl {
   private readonly transport: Transport;
@@ -66,8 +72,8 @@ export class RawRepl {
   private wake: (() => void) | null = null;
   /** Set when the transport closed or `abort()` was called; readers throw it. */
   private failure: Error | null = null;
-  /** Timer that re-pushes an empty chunk through `filter` (console path). */
-  private consoleRecheck: unknown = null;
+  /** Timer that re-pushes an empty chunk through `filter` while it holds bytes. */
+  private filterRecheck: unknown = null;
 
   constructor(transport: Transport, opts: { filter?: ByteFilter } = {}) {
     this.transport = transport;
@@ -90,30 +96,28 @@ export class RawRepl {
   // Byte routing
   // -------------------------------------------------------------------------
 
+  /** Filters received bytes, then gives them to the current command or the console. */
   private handleData(data: Uint8Array): void {
-    if (this.capturing) {
-      this.buf = this.buf.length ? concatBytes(this.buf, data) : data.slice();
-      this.notify();
-    } else {
-      this.emitConsole(data);
-    }
-  }
-
-  /** Passes console bytes through the filter to the listeners. */
-  private emitConsole(data: Uint8Array): void {
     const out = this.filter ? this.filter.push(data) : data;
-    if (out.length) this.consoleListeners.emit(out);
-    this.scheduleConsoleRecheck();
+    if (out.length) {
+      if (this.capturing) {
+        this.buf = this.buf.length ? concatBytes(this.buf, out) : out.slice();
+        this.notify();
+      } else {
+        this.consoleListeners.emit(out);
+      }
+    }
+    this.scheduleFilterRecheck();
   }
 
-  /** Releases held console bytes once they are stale (see `XppFilter`). */
-  private scheduleConsoleRecheck(): void {
-    clearTimer(this.consoleRecheck);
-    this.consoleRecheck = null;
+  /** Releases bytes held by the filter once they are stale (see `XppFilter`). */
+  private scheduleFilterRecheck(): void {
+    clearTimer(this.filterRecheck);
+    this.filterRecheck = null;
     if (!this.filter?.holding) return;
-    this.consoleRecheck = setTimer(() => {
-      this.consoleRecheck = null;
-      if (!this.capturing) this.emitConsole(EMPTY);
+    this.filterRecheck = setTimer(() => {
+      this.filterRecheck = null;
+      this.handleData(EMPTY);
     }, FILTER_RECHECK_MS);
   }
 
@@ -242,6 +246,7 @@ export class RawRepl {
   private async startExec(code: string): Promise<void> {
     if (!this.raw) throw new ReplProtocolError("Not in raw REPL mode");
     this.buf = EMPTY;
+    this.filter?.flush(); // the rest of a cut-off frame must not land in front of `OK`
     await this.send(concatBytes(utf8Encode(code), EOT));
     const deadline = Date.now() + OK_TIMEOUT_MS;
     while (this.buf.length < OK.length) {
@@ -251,7 +256,7 @@ export class RawRepl {
       }
     }
     if (this.buf[0] !== OK[0] || this.buf[1] !== OK[1]) {
-      throw new ReplProtocolError("Expected OK from the raw REPL, got " + JSON.stringify(utf8Decode(this.buf)));
+      throw new ReplProtocolError("Expected OK from the raw REPL, got " + JSON.stringify(printable(utf8Decode(this.buf))));
     }
     this.buf = this.buf.slice(OK.length);
   }
@@ -270,10 +275,7 @@ export class RawRepl {
 
   /**
    * Like `exec`, but streams stdout bytes to `onOutput` as they arrive (used
-   * for running programs). If a `filter` was given to the constructor, stdout
-   * passes through it first, so filtered-out data (XPP frames) can neither
-   * reach `onOutput` nor end stdout early. `ExecResult.stdout` holds the
-   * complete filtered stdout.
+   * for running programs). `ExecResult.stdout` holds the complete stdout.
    */
   async execFollow(
     code: string,
@@ -288,29 +290,22 @@ export class RawRepl {
       onOutput(bytes);
     };
 
-    // Stdout phase: move bytes from `buf` through the filter until EOT.
-    let deadline = Date.now() + timeoutMs;
-    let pending: Uint8Array = this.filter ? this.filter.push(this.takeBuf()) : this.takeBuf();
+    // Stdout phase: hand over bytes as they arrive until EOT.
     for (;;) {
-      const end = pending.indexOf(0x04);
+      const chunk = this.takeBuf();
+      const end = chunk.indexOf(0x04);
       if (end >= 0) {
-        emit(pending.slice(0, end));
-        // Everything after EOT (plus whatever the filter still holds) is stderr.
-        const rest = concatBytes(pending.slice(end + 1), this.filter ? this.filter.flush() : EMPTY);
-        this.buf = concatBytes(rest, this.buf);
+        emit(chunk.slice(0, end));
+        this.buf = chunk.slice(end + 1); // the start of stderr
         break;
       }
-      emit(pending);
+      emit(chunk);
+      // `emit` calls back into the caller; new bytes may be here already.
+      if (this.buf.length) continue;
       this.throwIfFailed();
-      // Re-check a filter that holds bytes even if no new data arrives.
-      const waitUntil = this.filter?.holding ? Math.min(deadline, Date.now() + FILTER_RECHECK_MS) : deadline;
-      const woke = await this.waitForData(waitUntil);
-      if (woke === "timeout" && Date.now() >= deadline) {
+      if ((await this.waitForData(Date.now() + timeoutMs)) === "timeout") {
         throw new RobotTimeoutError("Timed out waiting for program output");
       }
-      if (woke === "data") deadline = Date.now() + timeoutMs;
-      const chunk = this.takeBuf();
-      pending = this.filter ? this.filter.push(chunk) : chunk;
     }
     const stderr = await this.readUntil(EOT, timeoutMs);
     await this.readUntil(PROMPT, timeoutMs);

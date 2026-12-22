@@ -43,6 +43,8 @@ export interface FileTreeProps {
   onRestore?: () => void;
   /** #131: another device controls the robot: no robot reads, no changes (the tree keeps its last listing). */
   readOnly?: boolean;
+  /** A program runs on the robot: its files cannot be listed until it ends (#198). */
+  running?: boolean;
 }
 
 type Dialog =
@@ -77,12 +79,22 @@ function errorText(e: unknown, t: (k: string, d: string) => string): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** Stable empty values for a robot that has no slice in the store yet. */
+const NO_LISTINGS: Record<string, DirEntry[]> = {};
+const ROOT_ONLY = ["/"];
+
 export function FileTree(props: FileTreeProps) {
-  const { source, robotKey, statuses, refreshKey = 0, session, readOnly = false } = props;
+  const { source, robotKey, statuses, refreshKey = 0, session, readOnly = false, running = false } = props;
   const { t } = useTranslation();
   const roTitle = readOnly ? t("xrpcode.readOnly.title", "Read only: controlled by another device") : undefined;
-  const [listings, setListings] = useState<Record<string, DirEntry[]>>({});
-  const [expanded, setExpanded] = useState<Set<string>>(new Set(["/"]));
+  // Kept in the store, so the tree is still there after visiting another subpage (#198).
+  const listings = useCodingStore((s) => s.robots[robotKey]?.listings ?? NO_LISTINGS);
+  const expandedDirs = useCodingStore((s) => s.robots[robotKey]?.expanded ?? ROOT_ONLY);
+  const expanded = useMemo(() => new Set(expandedDirs), [expandedDirs]);
+  /** The robot cannot list files while a program runs; the app's local workspace can. */
+  const robotBusy = running && source.kind === "robot";
+  const cantList = readOnly || robotBusy;
+  const refreshTitle = robotBusy ? t("xrpcode.coding.refreshRunning", "Stop the program to refresh the files") : roTitle;
   const [menu, setMenu] = useState<{ target: Target; x: number; y: number } | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -94,29 +106,27 @@ export function FileTree(props: FileTreeProps) {
   const clipboard = useCodingStore((s) => s.robots[robotKey]?.clipboard ?? null);
 
   // List every expanded folder (initially "/"); re-run on Refresh, refreshKey or expansion.
-  // Read only: no listing (the last one stays); becoming controller again re-lists once.
+  // Read only or running: no listing (the last one stays); it is listed once when that ends.
+  // A failed listing (robot busy or gone) keeps the last one too.
   useEffect(() => {
-    if (readOnly) return;
+    if (cantList) return;
     let alive = true;
     for (const dir of expanded) {
       source
         .list(dir)
-        .then((entries) => alive && setListings((l) => ({ ...l, [dir]: entries })))
-        .catch(() => alive && setListings((l) => ({ ...l, [dir]: [] })));
+        .then((entries) => alive && useCodingStore.getState().setListing(robotKey, dir, entries))
+        .catch(() => undefined);
     }
     return () => {
       alive = false;
     };
-  }, [source, expanded, refreshKey, version, readOnly]);
+  }, [source, expanded, refreshKey, version, cantList, robotKey]);
 
-  const expand = (dir: string) => setExpanded((e) => new Set([...e, dir]));
-  const toggle = (dir: string) =>
-    setExpanded((e) => {
-      const n = new Set(e);
-      if (n.has(dir)) n.delete(dir);
-      else n.add(dir);
-      return n;
-    });
+  // Read from the store, not the render, so two calls in a row both count.
+  const openDirs = () => useCodingStore.getState().robots[robotKey]?.expanded ?? ROOT_ONLY;
+  const setOpenDirs = (dirs: string[]) => useCodingStore.getState().setExpanded(robotKey, dirs);
+  const expand = (dir: string) => setOpenDirs([...new Set([...openDirs(), dir])]);
+  const toggle = (dir: string) => (openDirs().includes(dir) ? setOpenDirs(openDirs().filter((d) => d !== dir)) : expand(dir));
 
   /** Visible rows in display order (folders first, then by name; system folders stay collapsed). */
   const rows = useMemo(() => {
@@ -249,7 +259,7 @@ export function FileTree(props: FileTreeProps) {
       out.push(
         pasteItem,
         item(t("xrpcode.coding.downloadAll", "Download all files"), () => void doDownload(tg)),
-        item(t("xrpcode.coding.refresh", "Refresh"), refresh, readOnly),
+        item(t("xrpcode.coding.refresh", "Refresh"), refresh, cantList),
         "separator",
         item(t("xrpcode.coding.driversEllipsis", "Drivers\u2026"), () => props.onDrivers?.(), noWrite || !props.onDrivers),
         item(t("xrpcode.coding.backupEllipsis", "Back up to ZIP\u2026"), () => props.onBackup?.(), noWrite || !props.onBackup),
@@ -417,7 +427,7 @@ export function FileTree(props: FileTreeProps) {
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
         <span className="section-title">{t("xrpcode.coding.files", "Files")}</span>
-        <button className="btn btn-ghost btn-sm" onClick={refresh} disabled={readOnly} title={roTitle}>{t("xrpcode.coding.refresh", "Refresh")}</button>
+        <button className="btn btn-ghost btn-sm" onClick={refresh} disabled={cantList} title={refreshTitle}>{t("xrpcode.coding.refresh", "Refresh")}</button>
       </div>
       {/* The list fills the pane, so right-click / drop on the empty area below the rows acts on the root. */}
       <ul
@@ -432,6 +442,11 @@ export function FileTree(props: FileTreeProps) {
         onDrop={(e) => onDropInto(e, "/")}
       >
         {rows.map(renderRow)}
+        {robotBusy && !listings["/"] && (
+          <li role="none" className="px-3 py-1 text-sm text-muted">
+            {t("xrpcode.coding.filesWhileRunning", "Files are shown when the program stops.")}
+          </li>
+        )}
       </ul>
       {error && (
         <div role="alert" className="flex items-center justify-between gap-2 border-t border-line bg-surface px-3 py-1 text-xs text-danger">

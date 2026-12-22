@@ -245,12 +245,12 @@ The Wi-Fi console. Uses the standard `WebSocket` class from `globalThis`, so the
 Implements the standard MicroPython raw REPL (same as `mpremote`) over any `Transport`.
 
 - `class RawRepl`
-  - `constructor(transport: Transport, opts?: { filter?: ByteFilter })`. `ByteFilter = {push(data): Uint8Array; flush(): Uint8Array; readonly holding: boolean}`; the session passes an `XppFilter` adapter. It is applied to `onConsole` bytes and to `execFollow` stdout **before** the end-of-stdout `\x04` is searched (XPP frames may contain `0x04`); while it holds bytes, an empty push is repeated every ~220 ms so stale bytes are released. Subscribes to `transport.onData` and keeps an internal byte buffer with `readUntil(marker: Uint8Array, timeoutMs: number): Promise<Uint8Array>` (returns the bytes before the marker and consumes the marker).
+  - `constructor(transport: Transport, opts?: { filter?: ByteFilter })`. `ByteFilter = {push(data): Uint8Array; flush(): Uint8Array; readonly holding: boolean}`; the session passes an `XppFilter` adapter. It is applied to **every received byte**, both console bytes and command output (stdout and stderr of `exec` and `execFollow`), before any marker is searched: XPP frames may contain `0x04`, and frames still in flight when a program is stopped must not end up in a traceback (#198). While it holds bytes, an empty push is repeated every ~220 ms so stale bytes are released. A filter that still holds part of a frame when a command's code is sent is flushed and the bytes dropped. Subscribes to `transport.onData` and keeps an internal byte buffer with `readUntil(marker: Uint8Array, timeoutMs: number): Promise<Uint8Array>` (returns the bytes before the marker and consumes the marker).
   - `onConsole(cb: (data: Uint8Array) => void): () => void`: every byte received while **not** inside `enter()`/`exec()`/`exit()` is forwarded here (friendly REPL output and program output).
   - `enter(): Promise<void>`: writes `\r\x03\x03`, waits 100 ms, discards the buffer, writes `\x01`, waits for `raw REPL; CTRL-B to exit\r\n>` (2 s, retry with a fresh `\r\x03\x03\x01`, see the Stop rule). Throws `ReplProtocolError` if the banner never appears.
   - `exec(code: string, timeoutMs = 10000): Promise<ExecResult>`:
     1. Writes the UTF-8 code and `\x04`.
-    2. Expects `OK` (2 s).
+    2. Expects `OK` (2 s). Other bytes → `ReplProtocolError` with the received bytes as `printable()` text.
     3. Reads stdout until `\x04`, then stderr until `\x04`, then the `>` prompt (each within `timeoutMs`).
     - Must already be in raw mode.
   - `execFollow(code: string, onOutput: (data: Uint8Array) => void, timeoutMs = Infinity): Promise<ExecResult>`: like `exec`, but streams stdout bytes to `onOutput` as they arrive. Used for running programs.
@@ -349,7 +349,7 @@ Port of the frame format in "XPP data channel"; constants and the standard id ta
     - If `transport.interruptStopsProgram`: `transport.interrupt()`, waits up to 300 ms for `run()` to finish, repeats up to 3 times (see the Stop rule); if it still runs after 3 s, throws `RobotTimeoutError`. Then runs `SNIPPET_RESET_BOT` as a normal command (the official `resetbot` also stops the gamepad and dashboard, which turns Ctrl-C back on).
     - Otherwise (Bluetooth): `transport.stopByReset()`. The robot reboots and the official `main.py` skips the last program because `isrunning` is set, so the motors stop on reboot. `running` is cleared and `run()` resolves with `stderr = "stopped (robot reset)"`.
   - `identify()`: Wi-Fi → `postIdentify(transport.host)` (works while running); USB/Bluetooth → `SNIPPET_IDENTIFY` as a command (rejected while running).
-  - Snippet tracebacks become errors: `RobotError("not_found")` when the traceback contains `ENOENT`, otherwise `RobotError("robot_exception", <last traceback line>)`.
+  - Snippet tracebacks become errors: `RobotError("not_found")` when the traceback contains `ENOENT`, otherwise `RobotError("robot_exception", <last traceback line>)`. Text taken from the robot into an error message goes through `printable(text)` (`raw-repl.ts`: drops control characters and U+FFFD, trims), so binary data never reaches a message (#198).
   - `readFile`: `snippetStat` for the size, then `snippetReadFileChunk` in chunks of 3072 bytes over USB/Wi-Fi and 96 bytes over Bluetooth (base64 output ≤ 128 characters).
   - `writeFile`: writes to `path + ".tmp"` with `snippetWriteFileChunk` (chunks of 1536 bytes over USB/Wi-Fi, 768 over Bluetooth), then `snippetRename(path + ".tmp", path)`, so an interrupted upload never leaves a half-written file at `path`.
   - `close()`: exits raw mode if inside it, closes the transport.

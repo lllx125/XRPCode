@@ -1,7 +1,7 @@
 // Editor state that must survive switching subpages (specs/coding-panel.md -> "store.ts"):
 // open tabs and the console buffer per robot, plus the global font size.
 import { create } from "zustand";
-import type { RobotSession } from "@xrpcode/core";
+import type { DirEntry, RobotSession } from "@xrpcode/core";
 
 /** Which editor shows a file. */
 export type TabKind = "python" | "blocks" | "text" | "binary";
@@ -27,6 +27,9 @@ export interface RobotCodingState {
   console: string[];
   /** Cut / Copy in the file tree (#159); cleared after a cut is pasted. */
   clipboard: Clipboard | null;
+  /** File tree (#198): last listing per folder, and the expanded folders. */
+  listings: Record<string, DirEntry[]>;
+  expanded: string[];
 }
 
 export const MAX_CONSOLE_LINES = 5000;
@@ -64,7 +67,7 @@ export function languageForPath(path: string): "python" | "json" | "markdown" | 
   return "plaintext";
 }
 
-const emptyRobot = (): RobotCodingState => ({ tabs: [], activePath: null, console: [], clipboard: null });
+const emptyRobot = (): RobotCodingState => ({ tabs: [], activePath: null, console: [], clipboard: null, listings: {}, expanded: ["/"] });
 
 function readFontSize(): number {
   try {
@@ -112,6 +115,8 @@ interface CodingStore {
   clearConsole(robotKey: string): void;
   setFontSize(n: number): void;
   setClipboard(robotKey: string, clip: Clipboard | null): void;
+  setListing(robotKey: string, dir: string, entries: DirEntry[]): void;
+  setExpanded(robotKey: string, dirs: string[]): void;
   setMarkdownPreview(on: boolean): void;
 }
 
@@ -208,6 +213,10 @@ export const useCodingStore = create<CodingStore>()((set) => {
     clearConsole: (key) => update(key, (r) => ({ ...r, console: [] })),
 
     setClipboard: (key, clip) => update(key, (r) => ({ ...r, clipboard: clip })),
+
+    setListing: (key, dir, entries) => update(key, (r) => ({ ...r, listings: { ...r.listings, [dir]: entries } })),
+
+    setExpanded: (key, dirs) => update(key, (r) => ({ ...r, expanded: dirs })),
 
     setMarkdownPreview: (on) => {
       try {
