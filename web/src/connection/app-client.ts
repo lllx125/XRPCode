@@ -453,7 +453,9 @@ export class AppRobotSession implements RobotSession {
       timeoutMs: (timeoutMs ?? 10_000) + 5000,
     });
   }
-  async run(path: string, onOutput: (data: Uint8Array) => void): Promise<ExecResult> {
+  async run(path: string, onOutput: (data: Uint8Array) => void, source?: string): Promise<ExecResult> {
+    // The app's run route takes files only; nothing on the website runs loose source code.
+    if (source !== undefined) throw new RobotError("not_supported", "Running source code is not supported here");
     this.ensureSocket();
     const off = this.onConsole(onOutput);
     this.runningLocal = true;

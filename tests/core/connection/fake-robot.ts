@@ -53,6 +53,7 @@ import {
   SNIPPET_INFO,
   SNIPPET_LEASE_CLAIM,
   SNIPPET_LEASE_RELEASE,
+  SNIPPET_PREPARE_RUN,
   SNIPPET_RESET_BOT,
   XppFilter,
   base64Decode,
@@ -748,6 +749,7 @@ export class FakeRobot {
       this.resetBotCount++;
       return;
     }
+    if (code === SNIPPET_PREPARE_RUN) return; // the clean-up before loose source code
     if (code === SNIPPET_IDENTIFY) {
       this.identifyCount++;
       return;

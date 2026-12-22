@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,7 @@ import { ChatStore } from "../../../app/src/agent/chats";
 const ID = "00000000000a1b2c";
 
 /** Everything a tools test needs: a FakeRobot behind a session, fake manager/workspace/docs. */
-async function setup(files: Record<string, string> = {}) {
+async function setup(files: Record<string, string> = {}, folder = "/tmp/ws") {
   const fake = new FakeRobot({ files });
   await fake.transport.open();
   const session = new ReplRobotSession(fake.transport);
@@ -32,11 +32,15 @@ async function setup(files: Record<string, string> = {}) {
   // Like the app's ManagedSession, forward the output of every run() to `onRunOutput`.
   const runListeners: ((d: Uint8Array) => void)[] = [];
   const realRun = session.run.bind(session);
-  session.run = (path, onOutput) =>
-    realRun(path, (d) => {
-      runListeners.forEach((l) => l(d));
-      onOutput(d);
-    });
+  session.run = (path, onOutput, source) =>
+    realRun(
+      path,
+      (d) => {
+        runListeners.forEach((l) => l(d));
+        onOutput(d);
+      },
+      source,
+    );
   (session as unknown as { onRunOutput: unknown }).onRunOutput = (cb: (d: Uint8Array) => void) => runListeners.push(cb);
   const listeners: ((id: string, s: RobotSession) => void)[] = [];
   const manager = {
@@ -54,7 +58,7 @@ async function setup(files: Record<string, string> = {}) {
   const uploads: unknown[][] = [];
   let uploadResult: SyncResult = { done: [], conflicts: [], errors: {} };
   const workspaces = {
-    path: async () => "/tmp/ws",
+    path: async () => folder,
     syncDir: async () => "/tmp/ws/robot",
     info: async () => ({ path: "/tmp/ws", syncRoot: "robot" }),
     workspace: async () => ({
@@ -131,6 +135,39 @@ describe("XrpTools", () => {
     s.fake.setProgram("/loop.py", FakeRobot.programLoop({ intervalMs: 10 }));
     await call(s.tools, "run_program", { path: "/loop.py", wait_s: 1 });
     await expect(call(s.tools, "read_robot_file", { path: "/x.py" })).rejects.toThrow(/stop_program/);
+    await call(s.tools, "stop_program");
+  });
+
+  it("run_scratch runs a scratch file without writing it to the robot (#186)", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "scratch-"));
+    const s = await setup({}, folder);
+    cleanup.push(s.dir, folder);
+    // The first call creates the folder and tells where to write.
+    await expect(call(s.tools, "run_scratch", { path: "t.py" })).rejects.toThrow(/does not exist/);
+    const dir = join(folder, ".xrpcode", "tmp");
+    expect(readFileSync(join(dir, ".gitignore"), "utf8")).toBe("*\n");
+    writeFileSync(join(dir, "t.py"), "print('hi')");
+    for (const path of ["t.py", ".xrpcode/tmp/t.py", join(dir, "t.py")]) {
+      const r = (await call(s.tools, "run_scratch", { path })) as { finished: boolean; output: string; error: string | null };
+      expect(r).toEqual({ finished: true, output: "hi\r\n", error: null });
+    }
+    expect(s.uploads).toEqual([]);
+    expect(s.fake.files.size).toBe(0);
+    expect(s.fake.resetBotCount).toBe(3); // the motors are reset after every run
+  });
+
+  it("run_scratch refuses files outside the folder, large files and a busy robot (#186)", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "scratch-"));
+    const s = await setup({}, folder);
+    cleanup.push(s.dir, folder);
+    writeFileSync(join(folder, "main.py"), "print(1)");
+    await expect(call(s.tools, "run_scratch", { path: "../../main.py" })).rejects.toThrow(/only runs files in/);
+    writeFileSync(join(folder, ".xrpcode", "tmp", "big.py"), "#".repeat(64 * 1024 + 1));
+    await expect(call(s.tools, "run_scratch", { path: "big.py" })).rejects.toThrow(/larger than 64 KB/);
+    expect(s.fake.commands).toEqual([]);
+    s.fake.setProgram("/loop.py", FakeRobot.programLoop({ intervalMs: 10 }));
+    await call(s.tools, "run_program", { path: "/loop.py", wait_s: 1 });
+    await expect(call(s.tools, "run_scratch", { path: "big.py" })).rejects.toThrow(/stop_program/);
     await call(s.tools, "stop_program");
   });
 

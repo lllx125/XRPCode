@@ -118,6 +118,7 @@ Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.te
 | `upload_files` | act | `robot?`, `paths?`, `force=false` | `SyncResult` (workspace → robot) |
 | `pull_files` | act | `robot?`, `paths?` | `SyncResult` (robot → workspace; never overwrites local changes) |
 | `run_program` | act | `robot?`, `path`, `upload_first=true`, `wait_s=20` | see below |
+| `run_scratch` | act | `robot?`, `path`, `wait_s=20` | like `run_program`, see below |
 | `stop_program` | act | `robot?` | `{stopped: true}` |
 | `exec_python` | act | `robot?`, `code`, `timeout_s=10` | `ExecResult` of a short snippet in the raw REPL (for quick checks, e.g. reading a sensor) |
 | `docs_index` | read | – | `/llms.txt` |
@@ -128,9 +129,16 @@ Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.te
   1. If `upload_first`: `upload_files(robot)`; conflicts → `ToolError` naming the files.
   2. `mark = consoleLog.mark(robotId)`; start `session.run(path, () => {})` without awaiting (output reaches the console log through `onConsole`).
   3. Wait until the run promise settles or `wait_s` (max 120) passes. Return `{finished: boolean, output: consoleLog.since(mark).slice(-8000), error: stderr || null}`. A program still running keeps running; the agent can call `read_console` and `stop_program`.
+- `run_scratch` (#186): `readScratch(folder, path, 64 KB)`, approval (the detail shows the code), then `session.run(path, cb, source)`: the code runs through the raw REPL and is never written to the robot. Refused while a program runs. Output and `wait_s` as in `run_program`.
 - `exec_python` refuses code longer than 4 KB and while a program runs.
 - `stop_program` is always allowed without approval (it only makes the robot safer).
 - Every other `act` tool call passes through `approvals.check(ctx.chatId, call)` first (see below).
+
+### app/src/agent/scratch.ts
+
+- `SCRATCH_DIR = ".xrpcode/tmp"` below the linked project folder: test and debug programs. Dot folders are never synced, so they never become robot files (#186).
+- `ensureScratchDir(folder): Promise<string>`: creates it with a `.gitignore` containing `*` (never committed); an existing `.gitignore` is kept.
+- `readScratch(folder, path, maxBytes): Promise<string>`: `path` is inside the scratch folder, starts with `.xrpcode/tmp/`, or is absolute; links are resolved. Outside the folder, missing, not a file or too large → `ToolError`.
 
 ### app/src/agent/approvals.ts
 
@@ -422,6 +430,7 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 - `read_robot_file` while a program runs → `ToolError` mentioning `stop_program`.
 - In a chat a missing `robot` is the chat's robot and another robot is refused (#183).
 - With no session a robot tool fails after 10 s with the "disconnected" text; a session that appears within the wait is used (#183, fake timers).
+- `run_scratch` (#186): a file named three ways (inside the folder, from the project folder, absolute) runs with its output returned, no robot file written and the motors reset; the folder gets a `.gitignore`; a missing file, one outside the folder, one over 64 KB and a running program are refused.
 - `exec_python` over 4 KB → `ToolError`.
 - `robot_wiring` reads `twin.json` once and caches it.
 - There is no `write_robot_file` tool.

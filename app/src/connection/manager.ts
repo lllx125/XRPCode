@@ -407,8 +407,9 @@ export class ManagedSession implements RobotSession {
    * Runs a program. Output goes to `onOutput` and to `onRunOutput` listeners.
    * If the link is switched while it runs (USB ↔ Wi-Fi), the program is
    * followed over the new link and this resolves when it ends there.
+   * `source`: code to run instead of the file (see `RobotSession.run`).
    */
-  async run(path: string, onOutput: (data: Uint8Array) => void): Promise<ExecResult> {
+  async run(path: string, onOutput: (data: Uint8Array) => void, source?: string): Promise<ExecResult> {
     await this.waitSwitch();
     const inner = this.current();
     if (this.running) throw new RobotBusyError("A program is running");
@@ -426,10 +427,15 @@ export class ManagedSession implements RobotSession {
     this.host.runningChanged(this.robotId);
     try {
       try {
-        return await inner.run(path, run.out);
+        return await inner.run(path, run.out, source);
       } catch (e) {
         // The old link was closed by a switch: follow the program on the new one.
-        if (run.adopted) return await run.adopted.promise;
+        if (run.adopted) {
+          const result = await run.adopted.promise;
+          // `snippetRun` resets the motors when it ends; loose source code does not.
+          if (source !== undefined) await this.call((s) => s.exec(SNIPPET_RESET_BOT));
+          return result;
+        }
         throw e;
       }
     } finally {

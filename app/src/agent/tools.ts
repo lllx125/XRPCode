@@ -1,11 +1,12 @@
 // The XRP tool table shared by the MCP server and the chat bridge.
 import { z, type ZodRawShape } from "zod";
-import { RobotBusyError, RobotError, TransportClosedError, formatSlug, shortIdFromId, type RobotSession, type RobotSummary } from "@xrpcode/core";
+import { RobotBusyError, RobotError, TransportClosedError, formatSlug, shortIdFromId, type ExecResult, type RobotSession, type RobotSummary } from "@xrpcode/core";
 import { HttpError } from "../errors.js";
 import type { ApprovalBroker } from "./approvals.js";
 import type { ChatStore } from "./chats.js";
 import type { ConsoleLog } from "./console-log.js";
 import type { DocsClient } from "./docs-client.js";
+import { readScratch } from "./scratch.js";
 import { ToolError, resolveRobot, type ManagerPort, type WorkspacesPort } from "./robots.js";
 
 /** Who is calling: the chat panel's chat id, or `null` for an external CLI. */
@@ -26,6 +27,7 @@ export interface ToolDef {
 
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_EXEC_BYTES = 4 * 1024;
+const MAX_SCRATCH_BYTES = 64 * 1024;
 const MAX_RUN_OUTPUT = 8000;
 /** `robot_wiring` is cached this long (the user edits notes in the browser, which the app never sees). */
 const WIRING_TTL_MS = 5 * 60 * 1000;
@@ -132,6 +134,29 @@ export class XrpTools {
   /** Asks the user (chat panel only) before an `act` tool; `stop_program` never calls this. */
   private approve(ctx: ToolContext, name: string, label: string, args: Record<string, unknown>): Promise<void> {
     return this.approvals.check(ctx.chatId, { name, args: { ...args, robot: label } });
+  }
+
+  /**
+   * Waits up to `waitS` seconds (default 20, max 120) for a started program and returns its
+   * output so far. A program that is not finished keeps running.
+   */
+  private async follow(id: string, started: Promise<ExecResult>, waitS?: number): Promise<{ finished: boolean; output: string; error: string | null }> {
+    // `run()` sends nothing before its first await, so no output can be missed here.
+    const mark = this.consoleLog.mark(id);
+    const run = started.then(
+      (result) => ({ result }),
+      (error: unknown) => ({ error }),
+    );
+    const waitMs = Math.min(Math.max(waitS ?? 20, 1), 120) * 1000;
+    let timer: NodeJS.Timeout | undefined;
+    const outcome = await Promise.race([run, new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), waitMs)))]);
+    clearTimeout(timer);
+    if (outcome && "error" in outcome) throw outcome.error;
+    return {
+      finished: outcome !== null,
+      output: this.consoleLog.since(id, mark).slice(-MAX_RUN_OUTPUT),
+      error: outcome?.result.stderr || null,
+    };
   }
 
   private async syncOrThrow(
@@ -299,28 +324,26 @@ export class XrpTools {
           if (a.upload_first ?? true) {
             await this.syncOrThrow(await (await this.workspaces.workspace(id)).upload(undefined, false));
           }
-          const mark = this.consoleLog.mark(id);
-          // Not awaited: output reaches the console log while the program runs.
-          const run = session.run(a.path, () => undefined).then(
-            (result) => ({ result }),
-            (error: unknown) => ({ error }),
-          );
-          const waitMs = Math.min(Math.max(a.wait_s ?? 20, 1), 120) * 1000;
-          let timer: NodeJS.Timeout | undefined;
-          const outcome = await Promise.race([
-            run,
-            new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), waitMs))),
-          ]);
-          clearTimeout(timer);
-          if (outcome === null) {
-            return { finished: false, output: this.consoleLog.since(id, mark).slice(-MAX_RUN_OUTPUT), error: null };
-          }
-          if ("error" in outcome) throw outcome.error;
-          return {
-            finished: true,
-            output: this.consoleLog.since(id, mark).slice(-MAX_RUN_OUTPUT),
-            error: outcome.result.stderr || null,
-          };
+          return this.follow(id, session.run(a.path, () => undefined), a.wait_s);
+        },
+      },
+      {
+        name: "run_scratch",
+        kind: "act",
+        description:
+          "Run a test or debug program from <project folder>/.xrpcode/tmp/ on the robot (the robot MOVES) without saving it there: write the file with your file tools first (at most 64 KB). It can import the robot's files. Returns output like run_program.",
+        input: {
+          robot: robotArg,
+          path: z.string().describe("File inside .xrpcode/tmp/, e.g. test_sensor.py"),
+          wait_s: z.number().optional().describe("Default 20, max 120"),
+        },
+        handler: async (a, ctx) => {
+          const { id, session, label } = await this.target(ctx, a.robot);
+          this.requireIdle(session);
+          const source = await readScratch(await this.workspaces.path(id), a.path, MAX_SCRATCH_BYTES);
+          await this.approve(ctx, "run_scratch", label, { path: a.path, code: source });
+          this.requireIdle(session); // one may have started while the user decided
+          return this.follow(id, session.run(a.path, () => undefined, source), a.wait_s);
         },
       },
       {
@@ -345,7 +368,7 @@ export class XrpTools {
           timeout_s: z.number().optional().describe("Default 10"),
         },
         handler: async (a, ctx) => {
-          if (Buffer.byteLength(a.code, "utf8") > MAX_EXEC_BYTES) throw new ToolError("The code is longer than 4 KB; put it in a file and use run_program");
+          if (Buffer.byteLength(a.code, "utf8") > MAX_EXEC_BYTES) throw new ToolError("The code is longer than 4 KB; put it in a scratch file and use run_scratch");
           const { session, label } = await this.target(ctx, a.robot);
           this.requireIdle(session);
           await this.approve(ctx, "exec_python", label, a);

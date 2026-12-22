@@ -29,6 +29,8 @@ function summarize(call: ApprovalCall): string {
   switch (call.name) {
     case "run_program":
       return `Run ${String(call.args.path)} on ${robot}`;
+    case "run_scratch":
+      return `Run the test program ${String(call.args.path)} on ${robot}`;
     case "upload_files":
       return `Upload workspace files to ${robot}`;
     case "pull_files":

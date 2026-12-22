@@ -185,15 +185,21 @@ const RESET_BOT_IN_FINALLY = SNIPPET_RESET_BOT.split("\n")
   .map((line) => "  " + line)
   .join("\n");
 
-const RUN = String.raw`def _x(p):
- import sys
+/** Body lines (one space deep) of the official memory clean-up before a program; `g` = the globals. */
+const CLEAN_UP = String.raw` import sys
  for k in list(sys.modules):
   if not(k=='ble' or k.startswith('ble.') or k.startswith('XRPLib') or k.startswith('xrpcode')):del sys.modules[k]
  g=globals()
  for k in list(g):
   if not k.startswith('__'):del g[k]
  import gc
- gc.collect()
+ gc.collect()`;
+
+/** Only the clean-up of `snippetRun`: sent before source code that is not a file on the robot (#186). */
+export const SNIPPET_PREPARE_RUN = `def _x():\n${CLEAN_UP}\n_x()`;
+
+const RUN = String.raw`def _x(p):
+${CLEAN_UP}
  try:
   exec(compile(open(p).read(),p,'exec'),g)
  finally:

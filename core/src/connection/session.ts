@@ -14,6 +14,7 @@ import {
   SNIPPET_INFO,
   SNIPPET_LEASE_CLAIM,
   SNIPPET_LEASE_RELEASE,
+  SNIPPET_PREPARE_RUN,
   SNIPPET_RESET_BOT,
   snippetListDir,
   snippetMkdir,
@@ -50,8 +51,11 @@ export interface RobotSession {
   info(): Promise<RobotInfo>;
   refreshInfo(): Promise<RobotInfo>;
   exec(code: string, timeoutMs?: number): Promise<ExecResult>;
-  /** Resolves when the program ends or is stopped. */
-  run(path: string, onOutput: (data: Uint8Array) => void): Promise<ExecResult>;
+  /**
+   * Resolves when the program ends or is stopped. With `source`, that code runs instead of the
+   * file at `path` and nothing is written to the robot (#186; `path` is then only a name).
+   */
+  run(path: string, onOutput: (data: Uint8Array) => void, source?: string): Promise<ExecResult>;
   stop(): Promise<void>;
   listDir(path: string): Promise<DirEntry[]>;
   /** `RobotError("not_found")` if missing. */
@@ -532,8 +536,11 @@ export class ReplRobotSession implements RobotSession {
    * Runs a program file. Output (with XPP frames removed) streams to
    * `onOutput`; a traceback in stderr is also passed to `onOutput` so the
    * console shows it. Resolves when the program ends or is stopped.
+   *
+   * `source` is sent as is, after the clean-up and followed by the motor reset, rather than
+   * wrapped in one snippet: that would hold a long program in the robot's memory twice.
    */
-  run(path: string, onOutput: (data: Uint8Array) => void): Promise<ExecResult> {
+  run(path: string, onOutput: (data: Uint8Array) => void, source?: string): Promise<ExecResult> {
     return this.command(async () => {
       this.runningFlag = true;
       this.takenOverDuringRun = false;
@@ -545,8 +552,10 @@ export class ReplRobotSession implements RobotSession {
       try {
         await this.repl.enter();
         try {
-          const result = await this.repl.execFollow(snippetRun(path), output);
+          if (source !== undefined) await this.repl.exec(SNIPPET_PREPARE_RUN);
+          const result = await this.repl.execFollow(source ?? snippetRun(path), output);
           if (result.stderr) onOutput(utf8Encode(result.stderr));
+          if (source !== undefined) await this.repl.exec(SNIPPET_RESET_BOT);
           return result;
         } catch (e) {
           if (this.takenOverDuringRun) {

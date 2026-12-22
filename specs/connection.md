@@ -308,7 +308,7 @@ Port of the frame format in "XPP data channel"; constants and the standard id ta
   - `info(): Promise<RobotInfo>` (cached after the first call; `refreshInfo()` re-reads)
   - `refreshInfo(): Promise<RobotInfo>`
   - `exec(code: string, timeoutMs?: number): Promise<ExecResult>`
-  - `run(path: string, onOutput: (data: Uint8Array) => void): Promise<ExecResult>` (resolves when the program ends or is stopped)
+  - `run(path: string, onOutput: (data: Uint8Array) => void, source?: string): Promise<ExecResult>` (resolves when the program ends or is stopped; with `source` that code runs instead of the file and nothing is written to the robot, #186; the website's `AppRobotSession` rejects `source` with `not_supported`)
   - `stop(): Promise<void>`
   - `listDir(path: string): Promise<DirEntry[]>`
   - `readFile(path: string, onProgress?: (done: number, total: number) => void): Promise<Uint8Array>` (`RobotError("not_found")` if missing)
@@ -345,6 +345,7 @@ Port of the frame format in "XPP data channel"; constants and the standard id ta
   - While `running` is `true`, queued commands are rejected with `RobotBusyError`.
   - `info()`: runs `SNIPPET_INFO`, parses JSON, fills `shortId`. If `expectedId` is set and differs, closes the transport and throws `RobotMismatchError`.
   - `run(path, onOutput)`: sets `running`, `enter()`, `execFollow(snippetRun(path), onOutput)`, `exit()`, clears `running`. A traceback in stderr is also passed to `onOutput` so the console shows it.
+    - With `source`: `exec(SNIPPET_PREPARE_RUN)` (the clean-up of `snippetRun` alone), `execFollow(source)`, `exec(SNIPPET_RESET_BOT)`. The code is not wrapped in a snippet, which would hold it in memory twice. `ManagedSession.run` passes `source` on and, if the run was adopted by another link, sends `SNIPPET_RESET_BOT` itself after it ends.
   - `stop()`:
     - If `transport.interruptStopsProgram`: `transport.interrupt()`, waits up to 300 ms for `run()` to finish, repeats up to 3 times (see the Stop rule); if it still runs after 3 s, throws `RobotTimeoutError`. Then runs `SNIPPET_RESET_BOT` as a normal command (the official `resetbot` also stops the gamepad and dashboard, which turns Ctrl-C back on).
     - Otherwise (Bluetooth): `transport.stopByReset()`. The robot reboots and the official `main.py` skips the last program because `isrunning` is set, so the motors stop on reboot. `running` is cleared and `run()` resolves with `stderr = "stopped (robot reset)"`.
