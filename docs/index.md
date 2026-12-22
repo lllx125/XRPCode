@@ -12,6 +12,7 @@ These docs collect everything you need while working with the robot.
 | [Coding the robot](code.md) | How files, Run, the start file, repo mode (many robots on the same code) and Wi-Fi setup work. |
 | [Control panels](control-panels.md) | Design your own gamepad layouts for the Control page: widgets, named inputs (`$lights`), keys and gamepad maps. |
 | [XRPCode Official Issues](xrpcode-official-issues/index.md) | Known problems in the official XRP software (Bluetooth, Wi-Fi, firmware) and how XRPCode works around them. |
+| [Potential issues](potential-issues/index.md) | Hardware and setup problems you may hit with a real robot (for example motors that do not turn) and how to diagnose them. |
 
 ## Official XRP resources
 
