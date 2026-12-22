@@ -1,8 +1,9 @@
 // The XRP tool table shared by the MCP server and the chat bridge.
 import { z, type ZodRawShape } from "zod";
-import { RobotBusyError, RobotError, formatSlug, type RobotSession, type RobotSummary } from "@xrpcode/core";
+import { RobotBusyError, RobotError, TransportClosedError, formatSlug, shortIdFromId, type RobotSession, type RobotSummary } from "@xrpcode/core";
 import { HttpError } from "../errors.js";
 import type { ApprovalBroker } from "./approvals.js";
+import type { ChatStore } from "./chats.js";
 import type { ConsoleLog } from "./console-log.js";
 import type { DocsClient } from "./docs-client.js";
 import { ToolError, resolveRobot, type ManagerPort, type WorkspacesPort } from "./robots.js";
@@ -30,12 +31,21 @@ const MAX_RUN_OUTPUT = 8000;
 const WIRING_TTL_MS = 5 * 60 * 1000;
 const BUSY_TEXT = "A program is running on the robot. Call stop_program first, or wait.";
 
-const robotArg = z.string().optional().describe("Robot name, slug (name-shortid) or id; optional when exactly one robot is connected");
+const DISCONNECTED_TEXT = "The robot is disconnected; ask the student to reconnect it.";
+/** A robot that dropped off gets this long to come back before a tool gives up (#183). */
+const RECONNECT_WAIT_MS = 10_000;
+const RECONNECT_POLL_MS = 250;
+
+const robotArg = z
+  .string()
+  .optional()
+  .describe("Robot name, slug (name-shortid) or id; leave it out in an XRPCode chat (its own robot) or when exactly one robot is connected");
 
 /** Robot-side failures become short texts the agent can act on. */
 function toToolError(e: unknown): unknown {
   if (e instanceof ToolError) return e;
   if (e instanceof RobotBusyError) return new ToolError(BUSY_TEXT);
+  if (e instanceof TransportClosedError) return new ToolError(DISCONNECTED_TEXT);
   if (e instanceof RobotError) return new ToolError(`Robot error (${e.code}): ${e.message}`);
   if (e instanceof HttpError) return new ToolError(e.message);
   return e;
@@ -51,6 +61,7 @@ export class XrpTools {
     private readonly consoleLog: ConsoleLog,
     private readonly docs: DocsClient,
     private readonly approvals: ApprovalBroker,
+    private readonly chats: Pick<ChatStore, "get">,
   ) {
     const defs = this.defs();
     // Every handler's robot errors are mapped once, here.
@@ -73,14 +84,36 @@ export class XrpTools {
 
   // -- helpers -------------------------------------------------------------
 
+  /** The robot a call is about. A chat belongs to one robot (#183); other callers name any robot. */
+  private async robotId(ctx: ToolContext, robot?: string): Promise<string> {
+    if (ctx.chatId === null) return resolveRobot(this.manager, robot);
+    const own = (await this.chats.get(ctx.chatId)).robotId;
+    if (robot && resolveRobot(this.manager, robot) !== own) {
+      throw new ToolError(`This chat is about ${this.label(own)}. Open the other robot's Agent tab to work with it.`);
+    }
+    return own;
+  }
+
   /** Resolves the `robot` argument to an id, its connected session and a readable label. */
-  private target(robot?: string): { id: string; session: RobotSession; label: string } {
-    const id = resolveRobot(this.manager, robot);
+  private async target(ctx: ToolContext, robot?: string): Promise<{ id: string; session: RobotSession; label: string }> {
+    const id = await this.robotId(ctx, robot);
+    return { id, session: await this.waitForSession(id), label: this.label(id) };
+  }
+
+  /** The robot's session; a dropped connection gets a short time to come back. */
+  private async waitForSession(id: string): Promise<RobotSession> {
+    const deadline = Date.now() + RECONNECT_WAIT_MS;
+    for (;;) {
+      const session = this.manager.session(id);
+      if (session) return session;
+      if (Date.now() >= deadline) throw new ToolError(DISCONNECTED_TEXT);
+      await new Promise((resolve) => setTimeout(resolve, RECONNECT_POLL_MS));
+    }
+  }
+
+  private label(id: string): string {
     const summary = this.summary(id);
-    const label = summary ? this.slugOf(summary) ?? id : id;
-    const session = this.manager.session(id);
-    if (!session) throw new ToolError(`Robot ${label} is not connected`);
-    return { id, session, label };
+    return (summary && this.slugOf(summary)) ?? shortIdFromId(id);
   }
 
   private summary(id: string): RobotSummary | undefined {
@@ -140,8 +173,8 @@ export class XrpTools {
         description:
           "Connection summary, cached robot info (name, model, firmware, XRPLib version) and the workspace folder. Set refresh=true to re-read the info from the robot (slow).",
         input: { robot: robotArg, refresh: z.boolean().optional().describe("Re-read info from the robot (default false)") },
-        handler: async (a) => {
-          const id = resolveRobot(mgr, a.robot);
+        handler: async (a, ctx) => {
+          const id = await this.robotId(ctx, a.robot);
           const session = mgr.session(id);
           let info: unknown = null;
           if (session) info = a.refresh ? await session.refreshInfo() : await session.info();
@@ -154,8 +187,8 @@ export class XrpTools {
         description:
           "What the user wrote about the robot's wiring: notes per connector, motors and ports (from /lib/xrpcode/twin.json on the robot). Read this before writing code that uses motors, servos or sensors. Returns {} when nothing was saved.",
         input: { robot: robotArg },
-        handler: async (a) => {
-          const { id, session } = this.target(a.robot);
+        handler: async (a, ctx) => {
+          const { id, session } = await this.target(ctx, a.robot);
           const hit = this.wiring.get(id);
           if (hit && Date.now() - hit.at < WIRING_TTL_MS) return hit.value;
           this.requireIdle(session);
@@ -175,8 +208,8 @@ export class XrpTools {
         kind: "read",
         description: "List a folder on the robot itself (not the workspace). Talks to the robot.",
         input: { robot: robotArg, path: z.string().optional().describe('Folder, default "/"') },
-        handler: async (a) => {
-          const { session } = this.target(a.robot);
+        handler: async (a, ctx) => {
+          const { session } = await this.target(ctx, a.robot);
           this.requireIdle(session);
           return session.listDir(a.path ?? "/");
         },
@@ -186,8 +219,8 @@ export class XrpTools {
         kind: "read",
         description: "Read a text file (up to 256 KB) from the robot itself. Prefer the workspace copy of your files; this talks to the robot.",
         input: { robot: robotArg, path: z.string().describe("Absolute path on the robot") },
-        handler: async (a) => {
-          const { session } = this.target(a.robot);
+        handler: async (a, ctx) => {
+          const { session } = await this.target(ctx, a.robot);
           this.requireIdle(session);
           const bytes = await session.readFile(a.path);
           if (bytes.length > MAX_FILE_BYTES) throw new ToolError(`${a.path} is larger than 256 KB`);
@@ -204,8 +237,8 @@ export class XrpTools {
         description:
           "The robot's linked project folder (`path`), its sync root (`syncRoot`, relative to `path`; only files under it are robot files) and the absolute sync directory (`syncDir`), plus the sync state of every file (paths relative to syncDir): synced, local_changed, robot_changed, conflict, local_only, robot_only. refresh=true scans the robot first.",
         input: { robot: robotArg, refresh: z.boolean().optional().describe("Scan the robot first (default false)") },
-        handler: async (a) => {
-          const id = resolveRobot(mgr, a.robot);
+        handler: async (a, ctx) => {
+          const id = await this.robotId(ctx, a.robot);
           const ws = await this.workspaces.workspace(id);
           const info = await this.workspaces.info(id);
           return { path: info.path, syncRoot: info.syncRoot, syncDir: await this.workspaces.syncDir(id), files: await ws.status(a.refresh ?? false) };
@@ -216,8 +249,8 @@ export class XrpTools {
         kind: "read",
         description: "Recent console output of the robot (print() output and errors), from the app's buffer. Does not talk to the robot.",
         input: { robot: robotArg, max_bytes: z.number().int().optional().describe("Default 4000, at most 65536") },
-        handler: async (a) => {
-          const id = resolveRobot(mgr, a.robot);
+        handler: async (a, ctx) => {
+          const id = await this.robotId(ctx, a.robot);
           return this.consoleLog.tail(id, Math.min(Math.max(a.max_bytes ?? 4000, 1), 65536));
         },
       },
@@ -232,7 +265,7 @@ export class XrpTools {
           force: z.boolean().optional().describe("Overwrite robot files that changed too (default false)"),
         },
         handler: async (a, ctx) => {
-          const { id, label } = this.target(a.robot);
+          const { id, label } = await this.target(ctx, a.robot);
           await this.approve(ctx, "upload_files", label, a);
           return (await this.workspaces.workspace(id)).upload(a.paths, a.force ?? false);
         },
@@ -243,7 +276,7 @@ export class XrpTools {
         description: "Copy files from the robot into the workspace (never overwrites local changes).",
         input: { robot: robotArg, paths: z.array(z.string()).optional().describe("Workspace-relative paths; default all changed files") },
         handler: async (a, ctx) => {
-          const { id, label } = this.target(a.robot);
+          const { id, label } = await this.target(ctx, a.robot);
           await this.approve(ctx, "pull_files", label, a);
           return (await this.workspaces.workspace(id)).pull(a.paths);
         },
@@ -260,7 +293,7 @@ export class XrpTools {
           wait_s: z.number().optional().describe("Default 20, max 120"),
         },
         handler: async (a, ctx) => {
-          const { id, session, label } = this.target(a.robot);
+          const { id, session, label } = await this.target(ctx, a.robot);
           await this.approve(ctx, "run_program", label, a);
           if (session.running) throw new ToolError(BUSY_TEXT);
           if (a.upload_first ?? true) {
@@ -295,9 +328,9 @@ export class XrpTools {
         kind: "act",
         description: "Stop the program running on the robot and its motors. Always allowed.",
         input: { robot: robotArg },
-        handler: async (a) => {
+        handler: async (a, ctx) => {
           // Stopping only makes the robot safer: no approval.
-          await this.target(a.robot).session.stop();
+          await (await this.target(ctx, a.robot)).session.stop();
           return { stopped: true };
         },
       },
@@ -313,7 +346,7 @@ export class XrpTools {
         },
         handler: async (a, ctx) => {
           if (Buffer.byteLength(a.code, "utf8") > MAX_EXEC_BYTES) throw new ToolError("The code is longer than 4 KB; put it in a file and use run_program");
-          const { session, label } = this.target(a.robot);
+          const { session, label } = await this.target(ctx, a.robot);
           this.requireIdle(session);
           await this.approve(ctx, "exec_python", label, a);
           return session.exec(a.code, Math.min(Math.max(a.timeout_s ?? 10, 1), 60) * 1000);

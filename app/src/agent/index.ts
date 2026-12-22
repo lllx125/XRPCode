@@ -38,7 +38,7 @@ export function createAgent(deps: AgentDeps): AgentModule {
 
   const store = new ChatStore();
   const approvals = new ApprovalBroker(store);
-  const tools = new XrpTools(manager, workspaces, new ConsoleLog(manager), new DocsClient(WEBSITE_ORIGIN), approvals);
+  const tools = new XrpTools(manager, workspaces, new ConsoleLog(manager), new DocsClient(WEBSITE_ORIGIN), approvals, store);
   const providers = {
     codex: CodexProvider.create(deps.settings, version),
     claude: new ClaudeProvider(),

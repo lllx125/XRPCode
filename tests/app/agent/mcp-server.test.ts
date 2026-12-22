@@ -29,7 +29,7 @@ beforeEach(async () => {
   const workspaces = { path: async () => "/tmp", syncDir: async () => "/tmp", info: async () => ({ path: "/tmp", syncRoot: "." }), workspace: async () => ({}) as never };
   const consoleLog = { mark: () => 0, since: () => "", tail: () => "" };
   const docs = { index: async () => "", search: async () => [], read: async () => "" };
-  const tools = new XrpTools(manager, workspaces, consoleLog as never, docs as never, approvals);
+  const tools = new XrpTools(manager, workspaces, consoleLog as never, docs as never, approvals, store);
 
   const handler = createMcpHandler(tools, approvals, "0.0.0");
   app = Fastify();

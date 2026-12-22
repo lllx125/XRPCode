@@ -67,8 +67,8 @@ async function setup(files: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "tools-"));
   const store = new ChatStore(dir);
   const approvals = new ApprovalBroker(store);
-  const tools = new XrpTools(manager, workspaces, consoleLog, docs as never, approvals);
-  return { fake, session, tools, uploads, setUpload: (r: SyncResult) => (uploadResult = r), dir };
+  const tools = new XrpTools(manager, workspaces, consoleLog, docs as never, approvals, store);
+  return { manager, store, fake, session, tools, uploads, setUpload: (r: SyncResult) => (uploadResult = r), dir };
 }
 
 let cleanup: string[] = [];
@@ -132,6 +132,37 @@ describe("XrpTools", () => {
     await call(s.tools, "run_program", { path: "/loop.py", wait_s: 1 });
     await expect(call(s.tools, "read_robot_file", { path: "/x.py" })).rejects.toThrow(/stop_program/);
     await call(s.tools, "stop_program");
+  });
+
+  it("a chat works with its own robot only (#183)", async () => {
+    const s = await setup();
+    cleanup.push(s.dir);
+    const own = await s.store.create(ID, "codex");
+    const other = await s.store.create("00000000000fffff", "codex");
+    const status = (chatId: string, args = {}) => s.tools.find("robot_status")!.handler(args, { chatId });
+    expect(await status(own.id, { robot: "alice" })).toMatchObject({ summary: { id: ID } });
+    expect(await status(other.id)).toMatchObject({ summary: null }); // its own robot, not the connected one
+    await expect(status(other.id, { robot: "alice" })).rejects.toThrow(/This chat is about/);
+  });
+
+  it("a robot tool waits for a dropped robot, then says it is disconnected (#183)", async () => {
+    const s = await setup();
+    cleanup.push(s.dir);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      s.manager.session = () => null as never;
+      const failed = expect(call(s.tools, "list_robot_files", { robot: ID })).rejects.toThrow("The robot is disconnected; ask the student to reconnect it.");
+      await vi.advanceTimersByTimeAsync(11_000);
+      await failed;
+      const waiting = call(s.tools, "stop_program", { robot: ID });
+      await vi.advanceTimersByTimeAsync(3000);
+      const stop = vi.fn(async () => undefined);
+      s.manager.session = () => ({ stop }) as never;
+      await vi.advanceTimersByTimeAsync(300);
+      expect(await waiting).toEqual({ stopped: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("exec_python over 4 KB is a ToolError", async () => {

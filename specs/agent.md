@@ -99,7 +99,9 @@ Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.te
 
 ### app/src/agent/tools.ts
 
-- `class XrpTools(manager, workspaces, consoleLog, docs, approvals)`.
+- `class XrpTools(manager, workspaces, consoleLog, docs, approvals, chats: Pick<ChatStore, "get">)`.
+  - **One robot per chat (#183)**: in a chat (`ctx.chatId` set) a missing `robot` means the chat's robot (connected or not), and naming another robot is `ToolError("This chat is about <label>. Open the other robot's Agent tab to work with it.")`. External CLIs (`chatId: null`) use `resolveRobot` and may address any robot.
+  - **Disconnects (#183)**: a tool that talks to the robot waits up to 10 s (`RECONNECT_WAIT_MS`, checked every 250 ms) for `manager.session(id)`, then fails with `ToolError("The robot is disconnected; ask the student to reconnect it.")`. The same text is returned when the connection ends during a call (`TransportClosedError`). The turn and the chat go on; tools that need no robot (`list_robots`, `robot_status`, `workspace_status`, `read_console`, docs) keep working.
   - `TOOLS: ToolDef[]` where `ToolDef = {name; kind: "read" | "act"; description; input: ZodRawShape; handler(args, ctx: {chatId: string | null}): Promise<unknown>}`. Results are JSON-serializable (returned to MCP as one text content block with the JSON, or the string itself).
   - Robot errors are turned into `ToolError` with a short explanation (busy → "A program is running on the robot. Call stop_program first, or wait.").
 - `kind`: `"read"` (no robot changes) or `"act"` (changes files on the robot or moves it). The table is the complete tool set; descriptions become the MCP tool descriptions. Every robot has a workspace in the app (Coding Panel creates it on first connect), so there is no tool that writes robot files directly: agents edit the workspace and call `upload_files`.
@@ -418,6 +420,8 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 - `list_robots` and `robot_status` cause no robot traffic (`fake.commands` stays empty) unless `refresh=true`.
 - `run_program` uploads changed workspace files first, returns the output of a 3-line program with `finished: true`; a `while True` program returns `finished: false` after `wait_s`, and `stop_program` then stops it.
 - `read_robot_file` while a program runs → `ToolError` mentioning `stop_program`.
+- In a chat a missing `robot` is the chat's robot and another robot is refused (#183).
+- With no session a robot tool fails after 10 s with the "disconnected" text; a session that appears within the wait is used (#183, fake timers).
 - `exec_python` over 4 KB → `ToolError`.
 - `robot_wiring` reads `twin.json` once and caches it.
 - There is no `write_robot_file` tool.
