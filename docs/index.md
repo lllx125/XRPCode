@@ -11,6 +11,8 @@ These docs collect everything you need while working with the robot.
 | [XRP Official Docs](xrp-official-docs/index.md) | A copy of Open-STEM's XRP User's Guide (building, driving, motors, sensors, the gamepad) and the XRPLib API reference. Start here if you are new to the XRP. |
 | [Coding the robot](code.md) | How files, Run, the start file, repo mode (many robots on the same code) and Wi-Fi setup work. |
 | [Control panels](control-panels.md) | Design your own gamepad layouts for the Control page: widgets, named inputs (`$lights`), keys and gamepad maps. |
+| [Digital twin notes](digital-twin.md) | Record what is plugged in where: how to write a note, and the `twin.json` file. |
+| [Using the AI agent](ai-agent.md) | Set up Codex, Claude Code or Antigravity to code your robot with you: chats, approvals, privacy. |
 | [XRPCode Official Issues](xrpcode-official-issues/index.md) | Known problems in the official XRP software (Bluetooth, Wi-Fi, firmware) and how XRPCode works around them. |
 | [Potential issues](potential-issues/index.md) | Hardware and setup problems you may hit with a real robot (for example motors that do not turn) and how to diagnose them. |
 

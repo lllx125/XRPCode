@@ -6,16 +6,16 @@ The **Control** page drives the robot with on-screen widgets, the keyboard or a 
 
 Open the **Layout** menu in the Control page header:
 
-- **None**: an empty panel.
 - **Default gamepad**: the built-in gamepad (sticks, A/B/X/Y, D-pad, bumpers).
-- **Every panel on the robot**: one entry per file in `/panels/` (and the older `/control_panel.json`). A file with a mistake is listed with a warning sign; pick it to see the error and press **Edit layout**.
-- **Edit layout** opens the selected file in the Code page. **Custom panel** asks for a name, creates `/panels/<name>.json` from the default gamepad and opens it. **Reload panels** reads the robot again.
+- **Every panel on the robot**: one entry per file in `/panels/` (and the older `/control_panel.json`). A file with a mistake has a warning sign; pick it to see the error and press **Edit layout**.
+- **Add custom panel** asks for a name, creates `/panels/<name>.json` from the default gamepad and opens it.
+- **Edit layout** opens the selected file in the Code page.
 
 The choice is remembered per robot. While a program is running the robot cannot be read, so the last loaded list is used.
 
 ## The `/panels/` folder
 
-Every `/panels/<name>.json` file is one panel. There is no index file: add a file and press **Reload panels**.
+Every `/panels/<name>.json` file is one panel. There is no index file: add a file and it appears in the menu.
 
 ## File format
 
@@ -77,3 +77,40 @@ while True:
 `keys` maps a keyboard code to an input: `"Space": "BUTTON_A"`, `"KeyL": "$lights"`, or `{ "input": "$arm", "value": 90 }` to send a fixed value while held. A layout's keys replace the default key for the same code.
 
 `gamepad` remaps physical gamepad controls: the keys are `buttons[0]` to `buttons[16]` and `axes[0]` to `axes[3]`, the values are inputs (axes can only target an axis or a named input). A remapped control no longer drives its standard input.
+
+## Example: two arrows for one motor
+
+`/panels/motor-l.json` has two buttons, which also work with the arrow keys:
+
+```json
+{
+  "version": 1,
+  "title": "Motor L",
+  "grid": [8, 4],
+  "widgets": [
+    { "type": "button", "x": 1, "y": 1, "w": 3, "h": 2, "input": "DPAD_UP", "label": "Forward", "icon": "arrow-up" },
+    { "type": "button", "x": 4, "y": 1, "w": 3, "h": 2, "input": "DPAD_DN", "label": "Backward", "icon": "arrow-down" }
+  ],
+  "keys": { "ArrowUp": "DPAD_UP", "ArrowDown": "DPAD_DN" }
+}
+```
+
+The panel only sends inputs; a program on the robot turns them into motion:
+
+```python
+from time import sleep_ms
+from XRPLib.encoded_motor import EncodedMotor
+from XRPLib.gamepad import Gamepad
+
+motor = EncodedMotor.get_default_encoded_motor(1)   # the port marked Motor L
+gp = Gamepad.get_default_gamepad()
+
+try:
+    while True:
+        forward = gp.is_button_pressed(gp.DPAD_UP)
+        backward = gp.is_button_pressed(gp.DPAD_DN)
+        motor.set_effort(0.5 * (int(forward) - int(backward)))   # both or none: stop
+        sleep_ms(20)
+finally:
+    motor.set_effort(0)   # also when you press Stop
+```
