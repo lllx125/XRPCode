@@ -57,6 +57,9 @@ const STOP_TIMEOUT_MS = 3_000;
 /** Wi-Fi probes that must fail in a row before a Wi-Fi link is declared lost. */
 const WIFI_LOST_AFTER_FAILURES = 2;
 
+/** Wait before the second try of a Wi-Fi open that the robot reset. */
+const WIFI_REOPEN_MS = 300;
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** USB and Wi-Fi can interrupt a program without resetting the robot. */
@@ -656,7 +659,9 @@ export class ConnectionManager implements SessionHost {
     const snap = this.discovery.snapshot();
 
     // USB: identified ports merge by id; others are listed by port.
-    for (const u of snap.usb) {
+    for (const seen of snap.usb) {
+      // A port without a usable serial number is known once we connected to it (#169).
+      const u = { ...seen, robotId: seen.robotId ?? this.idByPort.get(seen.path) ?? null };
       const s = u.robotId ? ensure(u.robotId) : unidentified(null);
       s.transports.usb = { available: true, detail: u.path };
       if (!u.robotId) byKey.set(summaryKey(s), s);
@@ -938,7 +943,14 @@ export class ConnectionManager implements SessionHost {
     const ble = target.kind === "bluetooth";
     if (ble) this.discovery.pauseBle(true);
     try {
-      await transport.open();
+      try {
+        await transport.open();
+      } catch (e) {
+        // The robot often resets a console socket that is reopened quickly: try once more.
+        if (target.kind !== "wifi" || !(e instanceof TransportClosedError)) throw e;
+        await sleep(WIFI_REOPEN_MS);
+        await transport.open();
+      }
     } finally {
       if (ble) this.discovery.pauseBle(false);
     }
@@ -956,9 +968,12 @@ export class ConnectionManager implements SessionHost {
           if (!knownId) throw new RobotBusyError("A program is running on the robot");
         } else {
           info = await session.info();
+          if (target.kind === "usb") this.idByPort.set(target.path, info.id);
         }
       }
     } catch (e) {
+      // Another robot is on this port now: list it as unidentified again.
+      if (target.kind === "usb" && e instanceof RobotMismatchError) this.idByPort.delete(target.path);
       await session.close().catch(() => undefined);
       throw e;
     }
@@ -1029,6 +1044,9 @@ export class ConnectionManager implements SessionHost {
     this.emitState(entry);
     this.emitRobots();
   }
+
+  /** Robot ids learned by connecting to a USB port, until the port disappears (#169). */
+  private readonly idByPort = new Map<string, string>();
 
   /** Robots whose `onSession` already fired. */
   private readonly hasHadSession = new Set<string>();
@@ -1142,6 +1160,9 @@ export class ConnectionManager implements SessionHost {
 
   private handleDiscoveryChange(): void {
     const snap = this.discovery.snapshot();
+    // An unplugged port may come back with another robot on it.
+    const ports = new Set(snap.usb.map((u) => u.path));
+    for (const path of this.idByPort.keys()) if (!ports.has(path)) this.idByPort.delete(path);
     for (const e of this.entries.values()) {
       if (e.link?.kind !== "wifi") continue;
       if ((snap.wifiFailures.get(e.id) ?? 0) >= WIFI_LOST_AFTER_FAILURES) {

@@ -156,9 +156,10 @@ RFC 6455 server side, only what the console needs.
 ### robot/lib/xrpcode/httpd.py
 
 - `start(port, routes) -> None`: creates a listening socket (`SO_REUSEADDR`, `listen(2)`, non-blocking) and registers an accept handler.
-- Accept handler: accepts every pending connection; if `MAX_HTTP_CLIENTS` are already open, the oldest non-WebSocket connection is closed. Each connection gets a `Conn` with its own `RequestParser` and a receive handler.
+- Accept handler: accepts every pending connection; if `MAX_HTTP_CLIENTS` are already open, the oldest non-WebSocket connection is closed. Each connection gets a `Conn` with its own `RequestParser` and a receive handler. The handler is also called once right after the accept: a request that arrived before `SO_REGISTER_HANDLER` was set triggers no callback (#203).
 - `class Conn`: `sock`, `tx: bytearray` queue, `send(data)` appends and calls `flush()`, `flush()` writes as much as the socket accepts (looping on partial writes, W3), `close()`. A connection whose `tx` cannot drain for 5 s is closed.
-  - Pending `tx` is flushed from the receive handler and from a 20 ms `machine.Timer` that runs only while some `Conn.tx` is non-empty.
+  - The receive handler reads until nothing is left (at most 4 × 1024 bytes per call). While a plain HTTP connection waits for its request, the 20 ms timer polls it too, so a missed callback costs 20 ms instead of the 3 s timeout.
+  - Pending `tx` is flushed from the receive handler and from a 20 ms `machine.Timer` that runs only while some `Conn.tx` is non-empty or a plain HTTP connection is open.
 - A plain HTTP connection is closed after its response is fully sent, or after 3 s without a complete request.
 - A WebSocket connection is handed to `console.accept` and stays open.
 

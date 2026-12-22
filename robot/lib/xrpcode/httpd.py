@@ -17,6 +17,7 @@ MAX_HTTP_CLIENTS = 3
 REQUEST_TIMEOUT_MS = 3000   # plain connection: complete request within 3 s
 TX_STALL_MS = 5000          # output that cannot drain for this long closes the conn
 TICK_MS = 20                # flush timer period
+MAX_READS = 4               # recv calls per callback (keeps the callback short)
 
 try:
     from time import ticks_ms, ticks_diff
@@ -119,29 +120,36 @@ class Conn:
 
     # ---- input --------------------------------------------------------
     def _on_readable(self, _sock):
+        """Read everything that has arrived (also called without a callback, see _accept)."""
         try:
-            try:
-                data = self.sock.recv(1024)
-            except OSError:
-                return  # EAGAIN: nothing to read
-            if data is None:
-                return
-            if not data:  # peer closed
-                self.close()
-                return
-            if self.handler is not None:
-                self.handler.on_data(data)
-                return
-            try:
-                req = self.parser.feed(data)
-            except httpparse.BadRequest:
-                self.send(httpparse.response(400, {}, b""))
-                self.close_when_sent()
-                return
-            if req is not None:
-                self._dispatch(req)
+            for _ in range(MAX_READS):
+                if self.closed or self.close_after_send:
+                    return
+                try:
+                    data = self.sock.recv(1024)
+                except OSError:
+                    return  # EAGAIN: nothing to read
+                if data is None:
+                    return
+                if not data:  # peer closed
+                    self.close()
+                    return
+                self._on_input(data)
         except Exception:
             self.close()
+
+    def _on_input(self, data):
+        if self.handler is not None:
+            self.handler.on_data(data)
+            return
+        try:
+            req = self.parser.feed(data)
+        except httpparse.BadRequest:
+            self.send(httpparse.response(400, {}, b""))
+            self.close_when_sent()
+            return
+        if req is not None:
+            self._dispatch(req)
 
     def _dispatch(self, req):
         out = _routes(self, req)
@@ -171,8 +179,12 @@ def _accept(_sock):
                     sock.close()
                     continue
                 old[0].close()
-            _conns.append(Conn(sock))
+            c = Conn(sock)
+            _conns.append(c)
             kick()
+            # The request may have arrived before the receive handler was set; such
+            # data triggers no callback, so look once now (#203).
+            c._on_readable(sock)
     except Exception:
         pass
 
@@ -185,6 +197,10 @@ def _tick(_t):
             if c.handler is None and ticks_diff(now, c.opened) > REQUEST_TIMEOUT_MS and not c.tx:
                 c.close()  # request never completed
                 continue
+            if c.handler is None and not c.tx:
+                c._on_readable(None)  # in case a receive callback was missed (#203)
+                if c.closed:
+                    continue
             if c.tx or c.handler is not None:
                 if c.handler is not None:
                     try:

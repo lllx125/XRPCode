@@ -4,6 +4,7 @@
  * (see `specs/connection.md` → "app/src/connection/transports/serial.ts").
  */
 
+import { execFile } from "node:child_process";
 import { SerialPort } from "serialport";
 import { BaseTransport, RobotError, XRP_USB_IDS } from "@xrpcode/core";
 
@@ -112,6 +113,86 @@ export async function listXrpPorts(): Promise<UsbPortInfo[]> {
     const productId = p.productId ? parseInt(p.productId, 16) : NaN;
     if (!XRP_USB_IDS.some((id) => id.vendorId === vendorId && id.productId === productId)) continue;
     result.push({ path: p.path, serialNumber: p.serialNumber ? p.serialNumber.toLowerCase() : null });
+  }
+  if (process.platform === "win32") await fillWindowsSerials(result);
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Windows: robot id of a COM port from the registry (#169)
+// ---------------------------------------------------------------------------
+
+const ROBOT_ID_RE = /^[0-9a-f]{16}$/;
+const USB_ENUM_KEY = "HKLM\\SYSTEM\\CurrentControlSet\\Enum\\USB";
+
+/** Looked-up id per COM port (`null` = not found), kept until the port disappears. */
+const windowsIds = new Map<string, string | null>();
+
+/** Replaces serials that are not a robot id by the one Windows stored for the USB device. */
+async function fillWindowsSerials(ports: UsbPortInfo[]): Promise<void> {
+  const present = new Set(ports.map((p) => p.path));
+  for (const path of windowsIds.keys()) if (!present.has(path)) windowsIds.delete(path);
+
+  const unknown = ports.filter((p) => !ROBOT_ID_RE.test(p.serialNumber ?? ""));
+  if (unknown.some((p) => !windowsIds.has(p.path))) {
+    const ids = robotIdsByPort(await queryUsbRegistry());
+    for (const p of unknown) windowsIds.set(p.path, ids.get(p.path) ?? null);
+  }
+  for (const p of unknown) p.serialNumber = windowsIds.get(p.path) ?? p.serialNumber;
+}
+
+/** `reg query` output of the XRP device keys and of their serial interface (`MI_00`). */
+async function queryUsbRegistry(): Promise<string> {
+  const hex = (n: number) => n.toString(16).toUpperCase().padStart(4, "0");
+  const keys = XRP_USB_IDS.flatMap(({ vendorId, productId }) => {
+    const device = `${USB_ENUM_KEY}\\VID_${hex(vendorId)}&PID_${hex(productId)}`;
+    return [device, `${device}&MI_00`];
+  });
+  const outputs = await Promise.all(
+    keys.map(
+      (key) =>
+        new Promise<string>((resolve) => {
+          // A missing key (that board was never plugged in) is an error: treat it as empty.
+          execFile("reg.exe", ["query", key, "/s"], { windowsHide: true, timeout: 5_000 }, (err, stdout) =>
+            resolve(err ? "" : stdout),
+          );
+        }),
+    ),
+  );
+  return outputs.join("\n");
+}
+
+/**
+ * COM port → robot id. A USB device key is named after its serial number; the
+ * key of its serial interface holds the port name. Both have the same `ContainerID`.
+ */
+export function robotIdsByPort(regOutput: string): Map<string, string> {
+  const serialByContainer = new Map<string, string>();
+  const portByInstance = new Map<string, string>();
+  const containerByInstance = new Map<string, string>();
+  /** The device instance (`VID_…\<name>`) the current lines belong to. */
+  let instance = "";
+  for (const line of regOutput.split(/\r?\n/)) {
+    const key = /^HKEY_.*?\\Enum\\USB\\([^\\]+\\[^\\]+)/i.exec(line);
+    if (key) {
+      instance = key[1];
+      continue;
+    }
+    if (/^HKEY_/.test(line)) instance = "";
+    const value = /^\s+(ContainerID|PortName)\s+REG_SZ\s+(\S+)/i.exec(line);
+    if (!value || !instance) continue;
+    if (value[1].toLowerCase() === "portname") {
+      portByInstance.set(instance, value[2]);
+      continue;
+    }
+    containerByInstance.set(instance, value[2]);
+    const name = instance.split("\\")[1].toLowerCase();
+    if (ROBOT_ID_RE.test(name)) serialByContainer.set(value[2], name);
+  }
+  const result = new Map<string, string>();
+  for (const [inst, port] of portByInstance) {
+    const serial = serialByContainer.get(containerByInstance.get(inst) ?? "");
+    if (serial) result.set(port, serial);
   }
   return result;
 }

@@ -61,6 +61,7 @@ Website (`web/src/connection/`):
 
 Local app (`app/src/connection/`):
 
+- `app/src/connection/websocket-polyfill.ts` (`WebSocket` for the Electron main process)
 - `app/src/connection/transports/serial.ts` (USB via `serialport`)
 - `app/src/connection/transports/ble.ts` (Bluetooth via `@stoprocent/noble`)
 - `app/src/connection/store.ts` (known-robots file)
@@ -223,7 +224,7 @@ Carries Control Panel input to the official `XRPLib.gamepad.Gamepad` (and, later
 
 ### core/src/connection/transports/websocket.ts
 
-The Wi-Fi console. Uses the standard `WebSocket` class, available in browsers and in Node ≥ 22 (the app's Electron runtime), so the robot page and the app share this file.
+The Wi-Fi console. Uses the standard `WebSocket` class from `globalThis`, so the robot page and the app share this file. Browsers have it; the app's Electron main process (Node 20) does not, so the app installs one at startup (`app/src/connection/websocket-polyfill.ts`, #170).
 
 - `class WebSocketTransport extends BaseTransport`
   - `constructor(opts: { host: string; clientId: string; takeover?: boolean })`. `host` is an IP or hostname (the robot page passes `location.host`).
@@ -638,6 +639,13 @@ Wi-Fi networks remembered in this browser (issue #158), so many robots can be se
 - `listXrpPorts(): Promise<UsbPortInfo[]>`: `SerialPort.list()` filtered by `XRP_USB_IDS` (its `vendorId` / `productId` are hex strings). `UsbPortInfo = {path: string; serialNumber: string | null}`.
   - `serialNumber` is lowercased. On MicroPython rp2 builds the USB serial number equals the hex `unique_id()` in uppercase (verified on 2026-11-20: SparkFun XRP RP2350 reports `BD545C596A4D500A`, `unique_id()` is `bd545c596a4d500a`). The hardware test keeps checking it. A port whose serial is not 16 hex characters is treated as unidentified.
 
+  - Windows (#169): `serialport` may report something else than the USB serial number for a port of a composite device. For a port whose serial is not 16 hex characters, the id is looked up in the registry: `HKLM\SYSTEM\CurrentControlSet\Enum\USB\VID_xxxx&PID_xxxx\<serial>` (the USB device) and `...&MI_00\<instance>` (its serial interface, with `Device Parameters\PortName` = the COM port) carry the same `ContainerID`. The result (also "not found") is remembered per port until the port disappears, so the registry is read once per plug-in.
+- `robotIdsByPort(regOutput: string): Map<string, string>` (pure, exported for tests): COM port → lowercased 16-hex serial, from the text of `reg query <key> /s` of both keys.
+
+### app/src/connection/websocket-polyfill.ts
+
+- `installWebSocket(): void`: if `globalThis.WebSocket` is missing, sets it to a subclass of `ws`'s `WebSocket` that turns off `perMessageDeflate` (the robot does not support it). Called first by `main.ts` (#170).
+
 ### app/src/connection/transports/ble.ts
 
 - `class BleTransport extends BaseTransport` (`@stoprocent/noble`, which has native Windows and macOS support; the first hardware check of this module is that it connects and streams on both, see Tests)
@@ -671,6 +679,7 @@ Wi-Fi networks remembered in this browser (issue #158), so many robots can be se
   - **Bluetooth loop**: `scanXrpDevices` for 5 s every 15 s, plus continuously while the Connection Panel has subscribers (`setActive(true)`). Devices become `BleSeen {address, name, shortId, rssi, peripheral}` (keyed by address; `name` is the device name `XRP-<short id>`). An entry is dropped 20 s after its last advertisement (a connected robot stops advertising; the manager counts the connected transport as available itself). The scanner is paused while a Bluetooth connection is being opened.
   - **Wi-Fi loop** (every 5 s): for each known robot with `lastIp`, `fetchRobotStatus(lastIp)`.
     - If the reply's `id` equals the robot's id → `WifiSeen {ip, status}`.
+    - No answer (#203): a robot that is currently listed gets one immediate second try in the same round. It stays listed (last status) after one failed round and is dropped after 2 failed rounds in a row, so one lost request does not make it flicker. If another robot answers at that IP, it is dropped at once.
     - If it fails 3 times in a row, try `<name>.local` once per minute; on success, update `lastIp`.
     - Consecutive failed probes per robot id are counted in the snapshot (`wifiFailures`); a success resets the count to 0 (entry removed). A robot connected over Wi-Fi whose probe fails 2 times in a row: the manager calls `transport.markLost()`.
     - The `.local` fallback uses the known robot's `name`; on success `WifiSeen.ip` (and the stored `lastIp`) is `status.wifi.ip`, or the `.local` hostname if the status has no IP.
@@ -685,13 +694,14 @@ Wi-Fi networks remembered in this browser (issue #158), so many robots can be se
   - `constructor(store: KnownRobotStore, discovery: Discovery, clientId: string)`. `clientId` is the app's id, used for the Wi-Fi lease.
   - `summaries(): RobotSummary[]`: merges the discovery snapshot and the store.
     - Every known robot of the store is listed (all transports unavailable when nothing sees it). USB entries with an id merge by id. Bluetooth entries merge into a known robot whose `bleAddress` equals the device address, else by short id when exactly one known robot has that short id; otherwise they stay separate entries keyed `ble:<device name>` (`summaryKey`; `detail` is the device name). Wi-Fi entries merge by id (the status `name` and `running` win).
+    - An unidentified USB port whose robot was learned by connecting (`info()`) merges into that robot until the port disappears or another robot answers on it (#169), so one robot is never listed twice.
     - A robot's current connection transport is always listed as available (a connected Bluetooth robot does not advertise).
     - `running` is the session's `running` while connected, else the Wi-Fi status `running`, else `null`.
     - `best` is the first available transport in `TRANSPORT_PRIORITY`.
   - `connect(key: string, opts?: {transport?: TransportKind; takeover?: boolean}): Promise<ManagedSession>`:
     - `key` is a robot id or an unidentified `usb:<port>` / `ble:<device name>` key; an unknown key throws App shell's `HttpError(404, "unknown_robot")`, an unavailable transport `HttpError(409, "transport_unavailable")`. Operations on one robot run one at a time.
     - No `transport` picks `best`. Opens the transport (`SerialTransport`, `BleTransport`, or core's `WebSocketTransport` with the robot's IP and `clientId`), then a `ReplRobotSession` (with `expectedId` when the id is known). Connecting over the transport already in use returns the existing session.
-    - For USB/Bluetooth it calls `info()` (this enters the raw REPL, like the official IDE). For Wi-Fi it uses the status reply as the identity and does not call `info()` until needed.
+    - For USB/Bluetooth it calls `info()` (this enters the raw REPL, like the official IDE). For Wi-Fi it uses the status reply as the identity and does not call `info()` until needed. A Wi-Fi open that ends early with `TransportClosedError` (the robot often resets a quick reopen) is tried once more after 300 ms.
     - Stores and updates the known robot (`lastIp` from `info().wifi.ip` when connected, `lastTransport`, `bleAddress`, `lastSeen`).
     - If a session to the same robot already exists on another transport, the new transport is verified first, then the old one is closed (one active link). The session object given to callers stays the same: a `ManagedSession` whose inner session is replaced.
   - `disconnect(robotId)`: closes the session and clears any pin.

@@ -53,6 +53,8 @@ const BLE_INTERVAL_MS = 15_000;
 /** A Bluetooth device not heard from for this long is dropped. */
 const BLE_EXPIRE_MS = 20_000;
 const WIFI_INTERVAL_MS = 5_000;
+/** Failed probe rounds after which a listed robot is dropped (one lost request is common). */
+const WIFI_FAILS_BEFORE_DROP = 2;
 /** Failed probes after which the `<name>.local` fallback is tried. */
 const WIFI_FAILS_BEFORE_LOCAL = 3;
 /** The `.local` fallback is tried at most this often per robot. */
@@ -282,15 +284,17 @@ export class Discovery {
 
   /** One status probe of a known robot, with the `.local` fallback. */
   private async probe(id: string, ip: string, name: string): Promise<void> {
-    const status = await fetchRobotStatus(ip).catch(() => null);
+    let status = await fetchRobotStatus(ip).catch(() => null);
+    // A robot that answered last time gets a second try at once (#203).
+    if (!status && this.wifi.has(id)) status = await fetchRobotStatus(ip).catch(() => null);
     if (status && status.id === id) {
       this.wifi.set(id, { ip, status });
       this.wifiFailures.delete(id);
       return;
     }
     // No answer, or another robot answered at that IP (ignored).
-    this.wifi.delete(id);
     const fails = (this.wifiFailures.get(id) ?? 0) + 1;
+    if (status || fails >= WIFI_FAILS_BEFORE_DROP) this.wifi.delete(id);
     this.wifiFailures.set(id, fails);
     if (fails < WIFI_FAILS_BEFORE_LOCAL || !name) return;
 

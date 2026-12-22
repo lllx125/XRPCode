@@ -145,6 +145,22 @@ describe("Discovery", () => {
     await d.stop();
   });
 
+  it("keeps a Wi-Fi robot after one failed round and drops it after two (#203)", async () => {
+    m.status.set("10.0.0.5", status(ID));
+    const d = new Discovery(fakeStore([{ lastIp: "10.0.0.5" }]), () => undefined);
+    d.start();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(m.probes).toHaveLength(1);
+    m.status.clear();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(m.probes).toHaveLength(3); // a listed robot gets a second try at once
+    expect(d.snapshot().wifi.has(ID)).toBe(true);
+    expect(d.snapshot().wifiFailures.get(ID)).toBe(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(d.snapshot().wifi.has(ID)).toBe(false);
+    await d.stop();
+  });
+
   it("tries <name>.local after 3 failed probes and updates lastIp", async () => {
     const store = fakeStore([{ lastIp: "10.0.0.5" }]);
     m.status.set("robo.local", status(ID, { wifi: { ssid: "n", ip: "10.0.0.77", rssi: -40 } }));

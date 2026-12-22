@@ -13,7 +13,7 @@ vi.mock("@xrpcode/core", async (importOriginal) => ({
 }));
 
 import { FakeRobot } from "../../core/connection/fake-robot";
-import { RobotBusyError, encodeXpp, utf8Decode, utf8Encode, summaryKey } from "@xrpcode/core";
+import { RobotBusyError, TransportClosedError, encodeXpp, utf8Decode, utf8Encode, summaryKey } from "@xrpcode/core";
 import { ConnectionManager, type AppEvent } from "../../../app/src/connection/manager";
 import type { KnownRobotStore } from "../../../app/src/connection/store";
 import {
@@ -83,6 +83,31 @@ describe("summaries", () => {
     const s = await mgr.connect("usb:/dev/x");
     expect(s.robotId).toBe(ID2);
     expect(store.get(ID2)?.lastTransport).toBe("usb");
+  });
+});
+
+describe("USB port without a serial number (#169)", () => {
+  it("merges into its robot after connecting, until the port disappears", async () => {
+    addRobot("usb", "COM10");
+    disc.set({ usb: [usbSeen("COM10", null)] });
+    await mgr.connect("usb:COM10");
+    expect(mgr.summaries().map(summaryKey)).toEqual([ID]);
+    await mgr.disconnect(ID);
+    expect(mgr.summaries().map(summaryKey)).toEqual([ID]);
+    disc.set({ usb: [] });
+    disc.set({ usb: [usbSeen("COM10", null)] });
+    expect(mgr.summaries().map(summaryKey).sort()).toEqual([ID, "usb:COM10"].sort());
+  });
+});
+
+describe("Wi-Fi open", () => {
+  it("is tried once more when the robot closes the socket early (#170)", async () => {
+    await store.upsert(known(ID));
+    const r = addRobot("wifi", "10.0.0.5");
+    disc.set({ wifi: wifiMap("10.0.0.5") });
+    r.transport.failNextOpen = new TransportClosedError({ code: "device_lost", message: "reset" });
+    await mgr.connect(ID, { transport: "wifi" });
+    expect(mgr.session(ID)).not.toBeNull();
   });
 });
 

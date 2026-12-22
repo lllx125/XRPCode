@@ -6,6 +6,7 @@ import { WEBSITE_ORIGIN, PORT, createServer, type AppServer } from "./server.js"
 import { loadSettings, saveSettings } from "./settings.js";
 import { setWorkspacesOverride } from "./paths.js";
 import { createTray } from "./tray.js";
+import { installWebSocket } from "./connection/websocket-polyfill.js";
 
 const URL_SCHEME = "xrpcode";
 
@@ -13,6 +14,9 @@ const URL_SCHEME = "xrpcode";
 const isSchemeStart = (args: string[]) => args.some((a) => a.startsWith(`${URL_SCHEME}://`));
 
 async function main(): Promise<void> {
+  // Electron's main process has no WebSocket; the Wi-Fi connection needs one (#170).
+  installWebSocket();
+
   // 0. Keep the data folder from before the rename to xrpVibe (settings, robots, chats,
   //    folder links). Electron derives `userData` from the product name, so pin it.
   app.setPath("userData", join(app.getPath("appData"), "XRPCode"));
