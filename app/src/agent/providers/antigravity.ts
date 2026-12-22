@@ -240,6 +240,7 @@ const XRP_TOOL_NAMES = new Set([
   "read_console", "upload_files", "pull_files", "run_program", "run_scratch", "stop_program", "exec_python",
   "commit_and_push", "current_page", "open_page", "page_screenshot",
   "connect", "disconnect", "switch_transport", "configure_wifi", "robot_settings",
+  "twin_update",
   "docs_index", "docs_search", "docs_read",
 ]);
 

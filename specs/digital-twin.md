@@ -16,7 +16,9 @@ Decisions: the standard XRP model is built from open-source CAD (2026-11-20, iss
 Website (`web/src/twin/`):
 
 - `web/src/twin/DigitalTwin.tsx` (page component)
-- `web/src/twin/twin-file.ts` (`TwinFile` type, parse/validate, defaults)
+- `core/src/twin/twin-file.ts` (`TwinFile` type, parse/validate, defaults; in core because the app's agent edits the file, #188); `web/src/twin/twin-file.ts` re-exports it
+- `core/src/twin/twin-changes.ts` (`newMotor`, `applyTwinChanges`: edits by the agent, #188)
+- `web/src/twin/reload.ts` (`requestTwinReload`, `onTwinReload`, #188)
 - `web/src/twin/twin-sync.ts` (`useTwin(robot)`: load/save `twin.json`, offline cache)
 - `web/src/twin/board-map.ts` (types for the board connector map; loads the asset)
 - `web/src/twin/Scene.tsx` (React Three Fiber canvas, camera, lights, OrbitControls)
@@ -43,9 +45,9 @@ Website (`web/src/twin/`):
 - `web/scripts/twin-assets/proxies.mjs` (generated shapes: motors, and stand-ins for parts whose license is unknown)
 - Sources (git submodules, `update = none`; the SparkFun one is shallow): `assets-src/SparkFun_XRP_Controller`, `assets-src/XRP-3D-Printing-Files`; motor CAD exports: `assets-src/motors/Motor.3mf`, `assets-src/motors/N20 Motor.3mf`.
 
-No local app code.
+No local app code (the agent's `twin_update` tool is in `specs/agent.md`).
 
-Tests: `tests/web/twin/*.test.ts(x)`.
+Tests: `tests/web/twin/*.test.ts(x)`, `tests/core/twin/*.test.ts`.
 
 ## Imports
 
@@ -146,7 +148,7 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 
 - `boxMesh(doc, sizeMm)`, `cylinderMesh(doc, diameterMm, lengthMm, axis, segments = 32)`, `motorDocument(spec): Document`: plain glTF-Transform primitives (positions, normals, indices).
 
-### web/src/twin/twin-file.ts
+### core/src/twin/twin-file.ts (re-exported by web/src/twin/twin-file.ts)
 
 `/lib/xrpcode/twin.json` on the robot (≤ 8 KB, compact JSON):
 
@@ -168,12 +170,23 @@ Tests: `tests/web/twin/*.test.ts(x)`.
 - `parseTwin(text): TwinFile` (invalid or missing → `emptyTwin()`; unknown fields are dropped); `serializeTwin(t): string` (compact; throws `TwinTooLargeError` above 8 KB, which the UI reports as "Too many notes").
 - `emptyTwin(): TwinFile` (`chassis: "standard"`).
 
+### core/src/twin/twin-changes.ts (#188)
+
+- `isConnectorId(id): boolean`: a connector id of the XRP boards (all ids of `board-map.json`; a test keeps the two in step).
+- `newMotor(twin, type): TwinMotor`: id `m<n>` (lowest free), label `Motor <n>`, not connected, the first free slot beside the robot (positions under AddMotorMenu). Used by the page and by `applyTwinChanges`.
+- `TwinChanges = {chassis?, remove_motors?: id[], motors?: {id?, type?, port?, label?, position?, rotation?}[], clear_notes?: connectorId[], notes?: {connector, text, link?, position?}[]}`.
+- `applyTwinChanges(twin, changes): TwinFile`: a changed copy. Removals come first (a freed port can be reused). A motor without `id` is added with `newMotor` defaults (`type` required); with `id` only the given fields change. A note replaces the text; left-out `link` and `position` are kept. Unknown motors or connectors and `validateTwin` problems throw an `Error` with a readable text.
+
+### web/src/twin/reload.ts (#188)
+
+- `requestTwinReload(robotId)` / `onTwinReload(cb: (robotId) => void): () => void`: the agent changed the robot's file; the twin on screen reads it again.
+
 ### web/src/twin/twin-sync.ts
 
 - `useTwin(robot: CurrentRobot): { twin: TwinFile; update(fn: (t) => TwinFile): void; saved: "saved" | "pending" | "saving" | "error"; source: "robot" | "cache"; error: string | null }`. `error` is "Too many notes" when an edit is refused for size. `robot.robotId === null` makes `update` a no-op (read-only). "Running" is `robot.summary.running ?? session.running` (reactive through Connection's summary).
   - Load: from the cache `localStorage["xrpcode.twin." + robotId]` immediately; then, if connected and not running, **one** `readFile("/lib/xrpcode/twin.json")`. The newer of the two (`updated`) wins; if the cache is newer, it is written back.
   - Save: `update` applies the change, sets `updated = now`, writes the cache at once, and writes the robot file debounced 2 s (only when connected and not running; otherwise `pending`, retried when the session becomes idle). The write goes through `writeFile`, which is atomic.
-  - Never reads the file again while the page stays open (no polling).
+  - Never reads the file again while the page stays open (no polling), except on `requestTwinReload(robotId)` (#188): unsaved edits are dropped and the robot's copy wins over the cache whatever its `updated`; a failed read keeps the cache.
 
 ### web/src/twin/board-map.ts
 
@@ -325,9 +338,13 @@ Uses only data Connection already holds: `robot.summary` and the cached `session
 
 - The example file round-trips; invalid JSON → `emptyTwin()`; notes over 500 characters, bad links (`javascript:`), five motors, two motors on one port and a bad note position (`[0, "a", 0]`) are rejected; a motor on a non-motor port (`servo_1`) and a note with a position round-trip; a file over 8 KB throws `TwinTooLargeError`. A file without `chassis` parses as `"custom"` when it has a model and `"standard"` otherwise; `chassis: "custom"` without a model is rejected; `"none"` round-trips.
 
+### tests/core/twin/twin-changes.test.ts (#188)
+
+- Adds motors in free slots, changes one without losing its other fields, reuses a freed port, sets and clears notes, explains impossible changes; every id of `board-map.json` is a known connector.
+
 ### tests/web/twin/twin-sync.test.ts (mock session, fake timers)
 
-- Exactly one `readFile` on load; the newer of cache and robot wins (and a newer cache is written back); updates write the cache immediately and the robot once after 2 s for a burst of changes; while running, saves stay `pending` and are written when the session becomes idle.
+- Exactly one `readFile` on load; the newer of cache and robot wins (and a newer cache is written back); updates write the cache immediately and the robot once after 2 s for a burst of changes; while running, saves stay `pending` and are written when the session becomes idle; a reload request for this robot reads again and takes the robot's copy, dropping an unsaved edit (#188).
 
 ### tests/web/twin/model-import.test.ts (Node worker harness)
 

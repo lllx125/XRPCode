@@ -312,4 +312,19 @@ describe("page tools and commit_and_push (#189, #191)", () => {
     await call(t.tools, "robot_settings", { name: "bob" });
     expect(asked).toHaveBeenCalledTimes(1);
   });
+
+  it("updates the twin on the robot, the wiring cache and the open page (#188)", async () => {
+    const old = { version: 1, notes: {}, motors: [], chassis: "standard", model: null, updated: 9_000_000_000 };
+    const t = await setup({ "/lib/xrpcode/twin.json": JSON.stringify(old) });
+    const requests = openPage(t, () => true);
+    const changes = { motors: [{ type: "n20", port: "motor_3", label: "Lift" }], notes: [{ connector: "motor_3", text: "Lifts the arm" }] };
+    await call(t.tools, "twin_update", { changes });
+    const saved = JSON.parse(new TextDecoder().decode(await t.session.readFile("/lib/xrpcode/twin.json")));
+    expect(saved).toMatchObject({ updated: 9_000_000_001, motors: [{ id: "m1", port: "motor_3" }], notes: { motor_3: { text: "Lifts the arm" } } });
+    expect(await call(t.tools, "robot_wiring")).toEqual(saved);
+    expect(requests.map((r) => r.action)).toEqual(["twin_reload"]);
+
+    await expect(call(t.tools, "twin_update", { changes: { remove_motors: ["m7"] } })).rejects.toThrow(/no motor "m7"/);
+    expect(JSON.parse(new TextDecoder().decode(await t.session.readFile("/lib/xrpcode/twin.json")))).toEqual(saved);
+  });
 });

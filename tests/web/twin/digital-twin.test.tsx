@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchRobotStatus = vi.fn(async () => ({ wifi: { ssid: "RedRover", ip: "10.0.0.5", rssi: -61 } }));
 // Mocked by file path: the tests directory has no `@xrpcode/core` link of its own, and the
 // mock must name the same file the components import (web/node_modules/@xrpcode/core -> core).
-vi.mock("../../../core/src/index.ts", () => ({ fetchRobotStatus: (...a: unknown[]) => (fetchRobotStatus as any)(...a) }));
+vi.mock("../../../core/src/index.ts", async (original) => ({ ...(await original<object>()), fetchRobotStatus: (...a: unknown[]) => (fetchRobotStatus as any)(...a) }));
 vi.mock("@/robot-setup/board", () => ({ boardIdFor: () => "xrp-2350" }));
 vi.mock("@/xrp-local/install", () => ({ SERVICE_VERSION: "1.0.0" }));
 vi.mock("@/connection/react", async () => {

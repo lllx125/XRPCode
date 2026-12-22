@@ -66,7 +66,7 @@ Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.te
 - Connection (app side, `app/src/connection/manager.ts`): `ConnectionManager.summaries()`, `.session(robotId)`, `.connect()`, `.disconnect()`, `.switch()`, `.addListener()`, `.onSession()`; `ManagedSession`.
 - Connection (`@xrpcode/core`): `RobotSession` (`info`, `refreshInfo`, `exec`, `run`, `stop`, `listDir`, `readFile`, `onConsole`, `running`), `ExecResult`, `DirEntry`, `RobotError`, `RobotBusyError`, `resolveSlug`, `formatSlug`, `SYSTEM_PATHS`; Coding Panel's `FileStatus`, `SyncResult` (`core/src/workspace/types.ts`).
 - Coding Panel (app side, `app/src/workspace/manager.ts`): `WorkspaceManager.workspace(robotId)`, `Workspace.status`, `.pull`, `.upload`, `WorkspaceManager.path(robotId)`; `gitCommitPush`, `gitStatus` (`app/src/workspace/git.ts`); on the website `setupWifi`, `readConfig`, `setName` (`xrp-local`), `restart` (Robot setup), `loadSavedNetworks`, `CommitPushDialog`, `workspaceClient`, `useCodingStore`, `editorSelection`.
-- Digital Twin: `parseTwin` rules and the `/lib/xrpcode/twin.json` format (`specs/digital-twin.md` → `twin-file.ts`), read as a file (the app re-implements only the JSON parse; unknown fields are passed through).
+- Digital Twin: `parseTwin`, `serializeTwin`, `applyTwinChanges` (`@xrpcode/core`), `requestTwinReload` (website). `robot_wiring` returns the file's JSON as it is (unknown fields are passed through).
 - Doc: `/docs/<page>.md`, `/llms.txt`, `/docs-index.json` on the website (`specs/doc.md`).
 - App shell: `dataDir()`, `Settings` (`codexPath`), `readJsonFile` / `writeJsonFile`, `HttpError`; App shell registers `routes` at `/api/agent` and hands `/mcp` to `mcpHandler`; the `/mcp` security rule (`specs/app-shell.md` → `security.ts`).
 - Website: `useConnection()` (`mode`), `appRequest`, `appSocket` from Connection, `CurrentRobot` from Site.
@@ -108,7 +108,7 @@ The link between the app and the robot pages open in the browser.
   - `isOpen(robotId): boolean`.
   - `request<T>(robotId, action: PageAction, args?, timeoutMs = 10 000): Promise<T>`: sends `{type: "request", id, action, args}` and waits for `{type: "reply", id, result}` or `{type: "reply", id, error}`. No page open → `ToolError("The robot's page is not open. Ask the student to open the robot on the XRPCode website, on this computer.")`; an error reply → `ToolError(error)`; no answer in time → `ToolError("The robot's page did not answer.")`.
   - Malformed messages are ignored.
-- `PageAction`: `"current_page" | "open_page" | "screenshot" | "git_setup" | "configure_wifi" | "robot_settings"`.
+- `PageAction`: `"current_page" | "open_page" | "screenshot" | "git_setup" | "configure_wifi" | "robot_settings" | "twin_reload"`.
 
 ### app/src/agent/tools.ts
 
@@ -125,6 +125,7 @@ The link between the app and the robot pages open in the browser.
 | `list_robots` | read | – | `[{id, name, slug, model, transport, state, running}]` from `summaries()` (no robot traffic) |
 | `robot_status` | read | `robot?`, `refresh=false` | summary + cached `info()` (`refreshInfo()` only if `refresh`) + workspace path |
 | `robot_wiring` | read | `robot?` | parsed `/lib/xrpcode/twin.json` (notes per connector, motors and ports), read once per session and cached; `{}` if missing |
+| `twin_update` | act | `robot?`, `changes`: `TwinChanges` (`specs/digital-twin.md` → `twin-changes.ts`) | `{chassis, motors, notes}` after the change, see below (#188) |
 | `list_robot_files` | read | `robot?`, `path="/"` | `DirEntry[]` from the robot |
 | `read_robot_file` | read | `robot?`, `path` | text (≤ 256 KB; binary → error) |
 | `workspace_status` | read | `robot?`, `refresh=false` | `{path, syncRoot, syncDir, files: FileStatus[]}` (linked folder, its sync root and the absolute sync directory) |
@@ -158,6 +159,7 @@ The link between the app and the robot pages open in the browser.
 - Connection tools (#190): `connect`, `disconnect` and `switch_transport` do what the Connection page's buttons do and need no open page. In a chat `connect` is about the chat's robot, also while it is disconnected.
 - `configure_wifi` (#190): done by the open page (`configure_wifi`, up to 180 s) on the same path as the Wi-Fi setup dialog: `setupWifi` (tests the network on the robot, saves only what works), then `restart` with reconnect. Refused while a program runs and while the robot is connected over Wi-Fi (use USB or Bluetooth). Without `password` the page uses the network remembered in this browser; an unknown network fails with a text that asks the student to use **Set up Wi-Fi** on the Connection page. The password is never shown in the approval (`"(hidden)"`). The tool description tells agents not to ask for passwords first, because a chat goes to the agent's provider.
 - `robot_settings` (#190): done by the open page (`readConfig`, `setName`); asks for approval only when `name` is given. Invalid names (`isValidName`) are refused before the approval.
+- `twin_update` (#188): refused while a program runs; after the approval it reads `twin.json` (missing or invalid → empty twin; any other read error fails), applies `applyTwinChanges`, sets `updated` to now (at least the old value + 1), writes the file (8 KB limit), refreshes the `robot_wiring` cache and sends `twin_reload` to an open page (failures ignored). A change that is not possible → `ToolError` with the reason. Motor rule (in the description): a motor is a motors entry on its port plus a note on that port saying what it does; other parts are a note with the part's name first, then instructions for the student, then a link; the battery is left out. The robot never sends camera pictures (user decision 2026-12-16).
 - The page tools (#189) go through `PageBridge.request`; they never talk to the robot. `page_screenshot` waits up to 30 s.
 - `stop_program` and `open_page` are always allowed without approval (they do not touch files or move the robot).
 - Every other `act` tool call passes through `approvals.check(ctx.chatId, call)` first (see below).
@@ -368,6 +370,7 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
   - `configure_wifi {ssid, password?}` (#190): password from the arguments, else from `loadSavedNetworks()`; `setupWifi`, then `restart(session, () => reconnect(robotId))`; a typed password is remembered only when the browser's "remember" choice is on (as in the dialog); a `WifiFailedError` becomes a plain sentence for its `wifiFailureReason`.
   - `robot_settings {name?}` (#190): `setName` when given, then `readConfig` → `{name, wirelessMode, wifiNetwork}`.
   - Without a session both fail with "The robot is disconnected; ask the student to reconnect it."
+  - `twin_reload` (#188): `requestTwinReload(robotId)`.
   - An exception becomes the reply's `error`.
 
 ### web/src/agent/screenshot.ts (#189)
@@ -490,6 +493,7 @@ All app tests run in the Vitest `app` project with `electron` mocked (`safeStora
 - `run_scratch` (#186): a file named three ways (inside the folder, from the project folder, absolute) runs with its output returned, no robot file written and the motors reset; the folder gets a `.gitignore`; a missing file, one outside the folder, one over 64 KB and a running program are refused.
 - `exec_python` over 4 KB → `ToolError`.
 - `robot_wiring` reads `twin.json` once and caches it.
+- `twin_update` writes the changed file with a newer `updated`, updates what `robot_wiring` returns and asks the open page to reload; an impossible change writes nothing. (#188)
 - There is no `write_robot_file` tool.
 
 - `commit_and_push`: commits through a mocked `gitCommitPush`; `git_auth` asks the page for `git_setup` and fails with the explanation; without a page the text names the Code page. `current_page`, `open_page` (file only with `code`) and `page_screenshot` (an `ImageResult`) forward to the page. (#189, #191)

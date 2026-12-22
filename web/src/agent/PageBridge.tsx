@@ -13,6 +13,7 @@ import { useConnection } from "@/connection/react";
 import { restart } from "@/robot-setup/updates";
 import { useCurrentRobot } from "@/site/RobotContext";
 import { subpageHref, type SubpageId } from "@/site/routes";
+import { requestTwinReload } from "@/twin/reload";
 import { readConfig, setName, wirelessMode } from "@/xrp-local/robot-config";
 import { setupWifi, wifiFailureReason, type WifiFailedError } from "@/xrp-local/wifi";
 import { takeScreenshot } from "./screenshot";
@@ -112,6 +113,9 @@ export function PageBridge({ robotId, slug, subpage }: PageBridgeProps) {
         const config = await readConfig(robot);
         return { name: config.name, wirelessMode: wirelessMode(config), wifiNetwork: config.wifi?.ssid ?? null };
       }
+      case "twin_reload":
+        requestTwinReload(robotId);
+        return true;
       default:
         throw new Error("This page does not know that request; reload it.");
     }

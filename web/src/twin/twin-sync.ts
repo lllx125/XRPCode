@@ -3,6 +3,7 @@
 // (minimal robot rule). See specs/digital-twin.md -> twin-sync.ts.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CurrentRobot } from "@/site/RobotContext";
+import { onTwinReload } from "./reload";
 import { emptyTwin, parseTwin, serializeTwin, type TwinFile } from "./twin-file";
 
 export const TWIN_PATH = "/lib/xrpcode/twin.json";
@@ -56,6 +57,9 @@ export function useTwin(robot: CurrentRobot): UseTwin {
   const writing = useRef(false);
   const readFor = useRef<string | null>(null); // robot id whose file was already read this visit
 
+  const takeRobotCopy = useRef(false); // the next read wins over the cache (the agent changed the file)
+  const [reloads, setReloads] = useState(0);
+
   // Switching robots resets everything to that robot's cache.
   useEffect(() => {
     setTwin(readCache(robotId));
@@ -82,7 +86,22 @@ export function useTwin(robot: CurrentRobot): UseTwin {
     }
   }, [robotId, session]);
 
-  // One read per robot per page visit, when connected and idle.
+  // The agent changed the file on the robot (#188): read it again and drop unsaved edits.
+  useEffect(
+    () =>
+      onTwinReload((id) => {
+        if (id !== robotId) return;
+        dirty.current = false;
+        if (timer.current) clearTimeout(timer.current);
+        setSaved("saved");
+        readFor.current = null;
+        takeRobotCopy.current = true;
+        setReloads((n) => n + 1);
+      }),
+    [robotId],
+  );
+
+  // One read per robot per page visit (and per reload request), when connected and idle.
   useEffect(() => {
     if (!robotId || !session || !connected || running || readFor.current === robotId) return;
     readFor.current = robotId;
@@ -96,7 +115,9 @@ export function useTwin(robot: CurrentRobot): UseTwin {
       }
       if (cancelled) return;
       const local = twinRef.current;
-      if (remote.updated > local.updated) {
+      const forced = takeRobotCopy.current && remote.updated > 0; // 0: the read failed
+      takeRobotCopy.current = false;
+      if (forced || remote.updated > local.updated) {
         setTwin(remote);
         writeCache(robotId, JSON.stringify(remote));
         setSource("robot");
@@ -114,7 +135,7 @@ export function useTwin(robot: CurrentRobot): UseTwin {
       // Allow a retry if the effect was torn down before the read finished.
       if (readFor.current === robotId) readFor.current = null;
     };
-  }, [robotId, session, connected, running, flush]);
+  }, [robotId, session, connected, running, flush, reloads]);
 
   // Debounced robot write, or deferred until connected and idle.
   useEffect(() => {

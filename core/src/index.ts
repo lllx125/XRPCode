@@ -20,3 +20,5 @@ export * from "./workspace/types";
 export * from "./workspace/git-types";
 export * from "./workspace/ignore-match";
 export * from "./agent/types";
+export * from "./twin/twin-file";
+export * from "./twin/twin-changes";

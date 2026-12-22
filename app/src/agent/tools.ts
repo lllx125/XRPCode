@@ -1,6 +1,6 @@
 // The XRP tool table shared by the MCP server and the chat bridge.
 import { z, type ZodRawShape } from "zod";
-import { isValidName, RobotBusyError, RobotError, TransportClosedError, formatSlug, shortIdFromId, type ExecResult, type RobotSession, type RobotSummary } from "@xrpcode/core";
+import { applyTwinChanges, isValidName, parseTwin, serializeTwin, RobotBusyError, RobotError, TransportClosedError, formatSlug, shortIdFromId, type ExecResult, type RobotSession, type RobotSummary } from "@xrpcode/core";
 import { HttpError } from "../errors.js";
 import type { ApprovalBroker } from "./approvals.js";
 import type { ChatStore } from "./chats.js";
@@ -52,6 +52,7 @@ const MAX_SCRATCH_BYTES = 64 * 1024;
 const MAX_RUN_OUTPUT = 8000;
 /** `robot_wiring` is cached this long (the user edits notes in the browser, which the app never sees). */
 const WIRING_TTL_MS = 5 * 60 * 1000;
+const TWIN_PATH = "/lib/xrpcode/twin.json";
 const BUSY_TEXT = "A program is running on the robot. Call stop_program first, or wait.";
 
 const DISCONNECTED_TEXT = "The robot is disconnected; ask the student to reconnect it.";
@@ -59,6 +60,7 @@ const DISCONNECTED_TEXT = "The robot is disconnected; ask the student to reconne
 const RECONNECT_WAIT_MS = 10_000;
 const RECONNECT_POLL_MS = 250;
 
+const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 const robotArg = z
   .string()
   .optional()
@@ -263,13 +265,81 @@ export class XrpTools {
           this.requireIdle(session);
           let value: unknown = {};
           try {
-            const text = new TextDecoder().decode(await session.readFile("/lib/xrpcode/twin.json"));
+            const text = new TextDecoder().decode(await session.readFile(TWIN_PATH));
             value = JSON.parse(text); // unknown fields are passed through untouched
           } catch (e) {
             if (!(e instanceof RobotError && e.code === "not_found") && !(e instanceof SyntaxError)) throw e;
           }
           this.wiring.set(id, { at: Date.now(), value });
           return value;
+        },
+      },
+      {
+        name: "twin_update",
+        kind: "act",
+        description:
+          "Change the robot's digital twin (what robot_wiring returns and the Robot page shows) after the wiring changes. " +
+          "A motor is a motors entry on its port plus a note on the same port that says only what it does. Any other part is a note on its connector: " +
+          "the part's name first, then how the student connects it, and a docs link. Leave out the battery. Positions are meters, rotations radians. " +
+          "This changes the drawing only: also tell the student how to wire the robot.",
+        input: {
+          robot: robotArg,
+          changes: z.object({
+            chassis: z.enum(["standard", "none", "custom"]).optional().describe("custom needs a model the student imported"),
+            remove_motors: z.array(z.string()).optional().describe("Motor ids"),
+            motors: z
+              .array(
+                z.object({
+                  id: z.string().optional().describe("Change this motor; leave out to add one"),
+                  type: z.enum(["xrp-motor", "n20"]).optional(),
+                  port: z.string().nullable().optional().describe("Connector id such as motor_3; null = not connected"),
+                  label: z.string().max(60).optional(),
+                  position: vec3.optional(),
+                  rotation: vec3.optional(),
+                }),
+              )
+              .optional()
+              .describe("At most 4 motors on the robot"),
+            clear_notes: z.array(z.string()).optional().describe("Connector ids"),
+            notes: z
+              .array(
+                z.object({
+                  connector: z.string().describe("Connector id: motor_l, motor_r, motor_3, motor_4, servo_1..4, rangefinder, line, qwiic_0, qwiic_1, exp_j4_1..exp_j7_20 (header pins)"),
+                  text: z.string().max(500),
+                  link: z.string().optional().describe("https:// URL or /docs/ path"),
+                  position: vec3.optional().describe("Where the note floats; default just above its connector"),
+                }),
+              )
+              .optional(),
+          }),
+        },
+        handler: async (a, ctx) => {
+          const { id, session, label } = await this.target(ctx, a.robot);
+          this.requireIdle(session);
+          await this.approve(ctx, "twin_update", label, a.changes);
+          // Read after the approval: the student may have edited the twin while deciding.
+          let text: string | null = null;
+          try {
+            text = new TextDecoder().decode(await session.readFile(TWIN_PATH));
+          } catch (e) {
+            if (!(e instanceof RobotError && e.code === "not_found")) throw e;
+          }
+          const old = parseTwin(text);
+          let content: string;
+          let twin;
+          try {
+            // Always newer than the old file, even when a clock is wrong: the newer copy wins.
+            const updated = Math.max(Math.floor(Date.now() / 1000), old.updated + 1);
+            twin = { ...applyTwinChanges(old, a.changes), updated };
+            content = serializeTwin(twin);
+          } catch (e) {
+            throw new ToolError(e instanceof Error ? e.message : String(e));
+          }
+          await session.writeFile(TWIN_PATH, new TextEncoder().encode(content));
+          this.wiring.set(id, { at: Date.now(), value: twin });
+          // An open Robot page shows the change; without one the next visit reads the file.
+          if (this.pages.isOpen(id)) await this.pages.request(id, "twin_reload").catch(() => undefined);
+          return { chassis: twin.chassis, motors: twin.motors, notes: twin.notes };
         },
       },
       {

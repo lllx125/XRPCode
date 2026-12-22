@@ -19,7 +19,7 @@ import { NoteCards } from "./NoteCards";
 import { RobotModel, customModelBanner, useCustomModel } from "./RobotModel";
 import { StatusPanel } from "./StatusPanel";
 import { saveThumbnail } from "./thumbnail";
-import { MAX_MOTORS, type Chassis, type MotorType, type TwinFile, type TwinModel, type TwinMotor, type Vec3 } from "./twin-file";
+import { MAX_MOTORS, newMotor, type Chassis, type MotorType, type TwinFile, type TwinModel, type TwinMotor, type Vec3 } from "./twin-file";
 import { useTwin } from "./twin-sync";
 import type { SceneHandle } from "./Scene";
 
@@ -39,14 +39,6 @@ const CHASSIS_OPTIONS: { value: Chassis; label: string }[] = [
   { value: "standard", label: "Default chassis" },
   { value: "none", label: "No chassis" },
   { value: "custom", label: "Custom robot" },
-];
-
-/** Where new motors appear: beside the robot, the first free slot. */
-const MOTOR_SLOTS: Vec3[] = [
-  [0.12, 0.03, 0.04],
-  [-0.12, 0.03, 0.04],
-  [0.12, 0.03, -0.06],
-  [-0.12, 0.03, -0.06],
 ];
 
 /** A cover photo chosen by the user; the automatic thumbnail then stops for that robot. */
@@ -223,17 +215,9 @@ export function DigitalTwin({ robot }: { robot: CurrentRobot }) {
   };
 
   function addMotor(type: MotorType) {
-    const ids = new Set(twin.motors.map((x) => x.id));
-    let n = 1;
-    while (ids.has("m" + n)) n++;
-    const taken = new Set(twin.motors.map((m) => JSON.stringify(m.position)));
-    const position = MOTOR_SLOTS.find((p) => !taken.has(JSON.stringify(p))) ?? MOTOR_SLOTS[0];
-    const id = "m" + n;
-    update((t) => ({
-      ...t,
-      motors: [...t.motors, { id, type, port: null, label: "Motor " + n, position, rotation: [0, 0, 0] }],
-    }));
-    setSelection({ kind: "motor", id });
+    const motor = newMotor(twin, type);
+    update((t) => ({ ...t, motors: [...t.motors, motor] }));
+    setSelection({ kind: "motor", id: motor.id });
     setGizmoMode("translate");
     flash("Click the motor's glowing port, then a port on the board", 4000);
   }

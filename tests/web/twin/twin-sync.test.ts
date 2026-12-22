@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CurrentRobot } from "@/site/RobotContext";
 import { emptyTwin, serializeTwin, type TwinFile } from "@/twin/twin-file";
+import { requestTwinReload } from "@/twin/reload";
 import { useTwin } from "@/twin/twin-sync";
 
 const enc = (t: TwinFile) => new TextEncoder().encode(serializeTwin(t));
@@ -48,6 +49,22 @@ describe("useTwin", () => {
     expect(session.readFile).toHaveBeenCalledTimes(1);
     expect(result.current.twin.notes.a.text).toBe("remote");
     expect(result.current.source).toBe("robot");
+  });
+
+  it("takes the robot's copy when the agent changed it (#188)", async () => {
+    const session = makeSession({ ...emptyTwin(), updated: 100 });
+    const robot = robotOf(session);
+    const { result } = renderHook(() => useTwin(robot));
+    await flush();
+    act(() => result.current.update((t) => ({ ...t, notes: { x: { text: "unsaved" } } })));
+    session.readFile.mockResolvedValue(enc({ ...emptyTwin(), updated: 200, notes: { a: { text: "agent" } } }));
+    act(() => requestTwinReload("another robot"));
+    await flush();
+    expect(session.readFile).toHaveBeenCalledTimes(1);
+    act(() => requestTwinReload("rid"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(result.current.twin.notes).toEqual({ a: { text: "agent" } });
+    expect(session.writeFile).not.toHaveBeenCalled();
   });
 
   it("writes a newer cache back to the robot", async () => {
