@@ -25,6 +25,26 @@ export function buildInstructions(info: { name: string; slug: string; model: str
   return instructionsTemplate.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m);
 }
 
+/**
+ * What agents outside the website get as the MCP server's `instructions` (#180). It starts with
+ * the most important rules because some clients (Claude Code) cut the text after about 2 KB.
+ */
+const EXTERNAL_LEAD = `These tools drive a student's XRP robots (MicroPython, XRPLib) through the xrpVibe app.
+
+- \`list_robots\` lists the robots. Pass \`robot\` to choose one when there are several.
+- Each robot has a project folder on this computer: \`workspace_status\` returns its path and \`syncRoot\`. Only files under \`syncRoot\` are the robot's. Edit them there, then call \`upload_files\`. \`start.py\` runs when the robot turns on. Follow the folder's AGENTS.md or CLAUDE.md.
+- Tools that change or move the robot wait until the student clicks Allow on the robot's page of the XRPCode website, so ask them to keep it open. Never work around a decline.
+- The robot moves: keep programs bounded (time limit, stop condition, motors stopped at the end) and call \`stop_program\` when something is wrong. Never edit {systemPaths}.
+- Call \`robot_wiring\` before writing code that uses motors or sensors. Do not poll \`read_console\` faster than every 2 seconds.
+- Put test programs in \`.xrpcode/tmp/\` and use \`run_scratch\`. Look things up with \`docs_search\` and \`docs_read\`.
+- Students are in elementary to high school: plain words, comments in the code, explain a change before you make it.
+`;
+
+export function externalInstructions(): string {
+  const rules = instructionsTemplate.slice(Math.max(0, instructionsTemplate.indexOf("## Rules")));
+  return `${EXTERNAL_LEAD}\n${rules}`.replaceAll("{systemPaths}", SYSTEM_PATHS.join(", "));
+}
+
 /** Instruction files of a project, in the order they are added (#184). */
 const PROJECT_FILES = ["AGENTS.md", "CLAUDE.md", "GEMINI.md"];
 /** Longest text taken from one of them. */

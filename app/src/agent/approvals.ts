@@ -1,10 +1,12 @@
 // Asks the user before an agent moves the robot.
 import { randomUUID } from "node:crypto";
-import type { AgentEvent, ApprovalDecision, Chat } from "@xrpcode/core";
+import type { AgentEvent, ApprovalDecision, Chat, ExternalApproval } from "@xrpcode/core";
 import { ToolError } from "./robots.js";
 
 /** A pending approval times out (= declined) after this long. */
 export const APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
+/** How long an external agent's call waits for the robot's page to be opened (#180). */
+export const NO_PAGE_TIMEOUT_MS = 60 * 1000;
 
 /** The part of `ChatStore` the broker needs. */
 export interface ChatPolicyStore {
@@ -18,8 +20,24 @@ export interface ApprovalCall {
   args: Record<string, unknown>;
 }
 
+/** Where the questions of external agents are shown: the open robot pages. */
+export interface ApprovalPages {
+  isOpen(robotId: string): boolean;
+  showApprovals(robotId: string, pending: ExternalApproval[]): void;
+}
+
+/** An agent outside the website: the user's own Claude Code, Codex or Antigravity (#180). */
+export interface ExternalCaller {
+  robotId: string;
+  /** Shown to the user, e.g. "Claude Code". */
+  agent: string;
+  /** Aborted when the agent gave up on the call. */
+  signal?: AbortSignal;
+}
+
 interface Pending {
-  chatId: string;
+  /** `null` for an external agent, which has no chat here. */
+  chatId: string | null;
   settle(decision: ApprovalDecision): void;
 }
 
@@ -60,7 +78,13 @@ export class ApprovalBroker {
   private readonly pending = new Map<string, Pending>();
   private listener: ((chatId: string, event: AgentEvent) => void) | null = null;
 
-  constructor(private readonly store: ChatPolicyStore) {}
+  /** What external agents wait for, per robot. */
+  private readonly external = new Map<string, ExternalApproval[]>();
+
+  constructor(
+    private readonly store: ChatPolicyStore,
+    private readonly pages: ApprovalPages = { isOpen: () => false, showApprovals: () => undefined },
+  ) {}
 
   /**
    * The bridge stores and broadcasts what the broker emits: `approval_request`
@@ -75,10 +99,8 @@ export class ApprovalBroker {
     return this.pending.has(requestId);
   }
 
-  /** Resolves when the call may run; throws `ToolError` when the user declined. */
-  async check(chatId: string | null, call: ApprovalCall): Promise<void> {
-    // An external CLI shows its own permission prompts.
-    if (chatId === null) return;
+  /** Resolves when the chat's call may run; throws `ToolError` when the user declined. */
+  async check(chatId: string, call: ApprovalCall): Promise<void> {
     let chat: Chat;
     try {
       chat = await this.store.get(chatId);
@@ -108,15 +130,63 @@ export class ApprovalBroker {
     if (decision === "decline") throw new ToolError("The user declined this action.");
   }
 
+  /**
+   * The same for an agent outside the website (#180): the robot's page shows the question. With
+   * no page open the call is declined after a minute; a call the agent gave up on is withdrawn,
+   * so a late "Allow" can never move the robot.
+   */
+  async checkExternal(caller: ExternalCaller, call: ApprovalCall): Promise<void> {
+    const { robotId, agent, signal } = caller;
+    const requestId = randomUUID();
+    let reason = "The user declined this action.";
+    const decline = (why: string) => {
+      reason = why;
+      void this.resolve(requestId, "decline");
+    };
+    const cancelled = () => decline("The call was cancelled.");
+    if (signal?.aborted) throw new ToolError("The call was cancelled.");
+
+    const decision = await new Promise<ApprovalDecision>((resolve) => {
+      const noPage = setTimeout(() => {
+        if (!this.pages.isOpen(robotId)) {
+          decline("Nobody could answer: the robot's page is not open. Ask the student to open the robot on the XRPCode website, on this computer, then try again.");
+        }
+      }, NO_PAGE_TIMEOUT_MS);
+      const timer = setTimeout(() => decline("The user did not answer."), APPROVAL_TIMEOUT_MS);
+      signal?.addEventListener("abort", cancelled, { once: true });
+      this.pending.set(requestId, {
+        chatId: null,
+        settle: (d) => {
+          clearTimeout(noPage);
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", cancelled);
+          this.setExternal(robotId, (list) => list.filter((a) => a.requestId !== requestId));
+          resolve(d);
+        },
+      });
+      const approval = { requestId, agent, summary: summarize(call), detail: JSON.stringify(call.args, null, 2) };
+      this.setExternal(robotId, (list) => [...list, approval]);
+    });
+    if (decision === "decline") throw new ToolError(reason);
+  }
+
+  /** Changes a robot's list of waiting questions and shows it on its pages. */
+  private setExternal(robotId: string, change: (list: ExternalApproval[]) => ExternalApproval[]): void {
+    const list = change(this.external.get(robotId) ?? []);
+    if (list.length > 0) this.external.set(robotId, list);
+    else this.external.delete(robotId);
+    this.pages.showApprovals(robotId, list);
+  }
+
   /** Applies the user's decision; `accept_for_chat` also changes the chat's policy. */
   async resolve(requestId: string, decision: ApprovalDecision): Promise<void> {
     const p = this.pending.get(requestId);
     if (!p) return;
     this.pending.delete(requestId);
-    if (decision === "accept_for_chat") {
-      await this.store.update(p.chatId, { policy: "allow_robot_actions" });
+    if (p.chatId !== null) {
+      if (decision === "accept_for_chat") await this.store.update(p.chatId, { policy: "allow_robot_actions" });
+      this.listener?.(p.chatId, { type: "approval_resolved", requestId, decision });
     }
-    this.listener?.(p.chatId, { type: "approval_resolved", requestId, decision });
     p.settle(decision);
   }
 }

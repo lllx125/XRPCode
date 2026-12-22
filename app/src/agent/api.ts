@@ -7,6 +7,7 @@ import { HttpError } from "../errors.js";
 import { setApiKey, deleteApiKey, validateApiKey } from "./secrets.js";
 import type { AgentBridge } from "./bridge.js";
 import type { ChatStore } from "./chats.js";
+import type { ExternalAgents } from "./external.js";
 import type { PageBridge } from "./pages.js";
 import type { AgentProvider } from "./providers/base.js";
 
@@ -20,6 +21,8 @@ export interface AgentApiDeps {
   store: ChatStore;
   /** Open robot pages (#189); absent in tests that do not need them. */
   pages?: PageBridge;
+  /** Registration in the user's own agents (#180); absent in tests that do not need it. */
+  external?: ExternalAgents;
   /** Every provider by id; Antigravity is present once it is wired in. */
   providers: Partial<Record<AgentProviderId, AgentProvider>>;
   /** Replaceable for tests. */
@@ -53,6 +56,26 @@ export function agentRoutes(deps: AgentApiDeps): FastifyPluginAsync {
       if (!p.install || !(await p.status()).canInstall) throw new HttpError(400, "not_installable", `${p.label} cannot be installed from here`);
       void p.install().catch(() => undefined); // failures are reported through `installError`
       reply.status(202).send();
+    });
+
+    // "Use in Claude Code / Codex / Antigravity" (#180): the MCP server in the user's own agent.
+    const external = (id: string): { agents: ExternalAgents; id: AgentProviderId } => {
+      if (!deps.external) throw new HttpError(400, "not_supported", "Not available");
+      return { agents: deps.external, id: provider(id).id };
+    };
+    fastify.get<{ Params: { id: string } }>("/providers/:id/external", async (req) => {
+      const { agents, id } = external(req.params.id);
+      return { registered: await agents.registered(id) };
+    });
+    fastify.post<{ Params: { id: string } }>("/providers/:id/external", async (req, reply) => {
+      const { agents, id } = external(req.params.id);
+      await agents.add(id);
+      reply.status(204).send();
+    });
+    fastify.delete<{ Params: { id: string } }>("/providers/:id/external", async (req, reply) => {
+      const { agents, id } = external(req.params.id);
+      await agents.remove(id);
+      reply.status(204).send();
     });
 
     // Sign-in. Codex: `{verificationUrl, userCode}` (device code) or, with

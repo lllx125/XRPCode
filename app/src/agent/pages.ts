@@ -1,7 +1,7 @@
 // The robot pages open in the browser (#189): agent tools that read or change what the
 // student sees send a request to the page over its WebSocket and wait for the reply.
 import { randomUUID } from "node:crypto";
-import type { AppToPage, PageAction, PageToApp } from "@xrpcode/core";
+import type { AppToPage, ExternalApproval, PageAction, PageToApp } from "@xrpcode/core";
 import { ToolError } from "./robots.js";
 
 const NOT_OPEN = "The robot's page is not open. Ask the student to open the robot on the XRPCode website, on this computer.";
@@ -24,10 +24,14 @@ export class PageBridge {
   /** Open pages per robot; the last one in the list was active last. */
   private readonly pages = new Map<string, PageSocket[]>();
   private readonly pending = new Map<string, PendingRequest>();
+  /** What external agents wait for, per robot (#180); a page opened later shows it too. */
+  private readonly approvals = new Map<string, ExternalApproval[]>();
 
   /** Registers a page that just opened its socket. */
   attach(robotId: string, socket: PageSocket): void {
     this.activate(robotId, socket);
+    const waiting = this.approvals.get(robotId);
+    if (waiting) this.sendApprovals(socket, waiting);
     socket.on("message", (data) => {
       let message: PageToApp;
       try {
@@ -49,6 +53,18 @@ export class PageBridge {
 
   isOpen(robotId: string): boolean {
     return this.pages.has(robotId);
+  }
+
+  /** Shows a robot's waiting approvals on all of its pages (an empty list takes them away). */
+  showApprovals(robotId: string, pending: ExternalApproval[]): void {
+    if (pending.length > 0) this.approvals.set(robotId, pending);
+    else this.approvals.delete(robotId);
+    for (const socket of this.pages.get(robotId) ?? []) this.sendApprovals(socket, pending);
+  }
+
+  private sendApprovals(socket: PageSocket, pending: ExternalApproval[]): void {
+    const message: AppToPage = { type: "approvals", pending };
+    socket.send(JSON.stringify(message));
   }
 
   /** Asks the robot's last active page to do something; every failure is a `ToolError`. */

@@ -13,7 +13,12 @@ import { ToolError, resolveRobot, type ManagerPort, type WorkspacesPort } from "
 
 /** Who is calling: the chat panel's chat id, or `null` for an external CLI. */
 export interface ToolContext {
+  /** `null`: the call comes from an agent outside the website (#180). */
   chatId: string | null;
+  /** The outside agent's name, e.g. "Claude Code". */
+  agent?: string;
+  /** Aborted when the caller closed the request. */
+  signal?: AbortSignal;
 }
 
 export interface ToolDef {
@@ -166,9 +171,14 @@ export class XrpTools {
     if (session.running) throw new ToolError(BUSY_TEXT);
   }
 
-  /** Asks the user (chat panel only) before an `act` tool; `stop_program` never calls this. */
-  private approve(ctx: ToolContext, name: string, label: string, args: Record<string, unknown>): Promise<void> {
-    return this.approvals.check(ctx.chatId, { name, args: { ...args, robot: label } });
+  /**
+   * Asks the user before an `act` tool, in the chat or (outside agents) on the robot's page;
+   * `stop_program` never calls this.
+   */
+  private approve(ctx: ToolContext, name: string, robotId: string, args: Record<string, unknown>): Promise<void> {
+    const call = { name, args: { ...args, robot: this.label(robotId) } };
+    if (ctx.chatId !== null) return this.approvals.check(ctx.chatId, call);
+    return this.approvals.checkExternal({ robotId, agent: ctx.agent ?? "An AI agent", signal: ctx.signal }, call);
   }
 
   /**
@@ -314,9 +324,9 @@ export class XrpTools {
           }),
         },
         handler: async (a, ctx) => {
-          const { id, session, label } = await this.target(ctx, a.robot);
+          const { id, session } = await this.target(ctx, a.robot);
           this.requireIdle(session);
-          await this.approve(ctx, "twin_update", label, a.changes);
+          await this.approve(ctx, "twin_update", id, a.changes);
           // Read after the approval: the student may have edited the twin while deciding.
           let text: string | null = null;
           try {
@@ -404,8 +414,8 @@ export class XrpTools {
           force: z.boolean().optional().describe("Overwrite robot files that changed too (default false)"),
         },
         handler: async (a, ctx) => {
-          const { id, label } = await this.target(ctx, a.robot);
-          await this.approve(ctx, "upload_files", label, a);
+          const { id } = await this.target(ctx, a.robot);
+          await this.approve(ctx, "upload_files", id, a);
           return (await this.workspaces.workspace(id)).upload(a.paths, a.force ?? false);
         },
       },
@@ -415,8 +425,8 @@ export class XrpTools {
         description: "Copy files from the robot into the workspace (never overwrites local changes).",
         input: { robot: robotArg, paths: z.array(z.string()).optional().describe("Workspace-relative paths; default all changed files") },
         handler: async (a, ctx) => {
-          const { id, label } = await this.target(ctx, a.robot);
-          await this.approve(ctx, "pull_files", label, a);
+          const { id } = await this.target(ctx, a.robot);
+          await this.approve(ctx, "pull_files", id, a);
           return (await this.workspaces.workspace(id)).pull(a.paths);
         },
       },
@@ -432,8 +442,8 @@ export class XrpTools {
           wait_s: z.number().optional().describe("Default 20, max 120"),
         },
         handler: async (a, ctx) => {
-          const { id, session, label } = await this.target(ctx, a.robot);
-          await this.approve(ctx, "run_program", label, a);
+          const { id, session } = await this.target(ctx, a.robot);
+          await this.approve(ctx, "run_program", id, a);
           if (session.running) throw new ToolError(BUSY_TEXT);
           if (a.upload_first ?? true) {
             await this.syncOrThrow(await (await this.workspaces.workspace(id)).upload(undefined, false));
@@ -452,10 +462,10 @@ export class XrpTools {
           wait_s: z.number().optional().describe("Default 20, max 120"),
         },
         handler: async (a, ctx) => {
-          const { id, session, label } = await this.target(ctx, a.robot);
+          const { id, session } = await this.target(ctx, a.robot);
           this.requireIdle(session);
           const source = await readScratch(await this.workspaces.path(id), a.path, MAX_SCRATCH_BYTES);
-          await this.approve(ctx, "run_scratch", label, { path: a.path, code: source });
+          await this.approve(ctx, "run_scratch", id, { path: a.path, code: source });
           this.requireIdle(session); // one may have started while the user decided
           return this.follow(id, session.run(a.path, () => undefined, source), a.wait_s);
         },
@@ -483,9 +493,9 @@ export class XrpTools {
         },
         handler: async (a, ctx) => {
           if (Buffer.byteLength(a.code, "utf8") > MAX_EXEC_BYTES) throw new ToolError("The code is longer than 4 KB; put it in a scratch file and use run_scratch");
-          const { session, label } = await this.target(ctx, a.robot);
+          const { id, session } = await this.target(ctx, a.robot);
           this.requireIdle(session);
-          await this.approve(ctx, "exec_python", label, a);
+          await this.approve(ctx, "exec_python", id, a);
           return session.exec(a.code, Math.min(Math.max(a.timeout_s ?? 10, 1), 60) * 1000);
         },
       },
@@ -499,7 +509,7 @@ export class XrpTools {
           const id = await this.robotId(ctx, a.robot);
           const message = a.message.trim();
           if (!message) throw new ToolError("The commit message is empty.");
-          await this.approve(ctx, "commit_and_push", this.label(id), { message });
+          await this.approve(ctx, "commit_and_push", id, { message });
           const folder = await this.workspaces.path(id);
           try {
             await gitCommitPush(folder, await this.workspaces.syncDir(id), message);
@@ -550,7 +560,7 @@ export class XrpTools {
         input: { robot: robotArg, transport: z.enum(["usb", "bluetooth", "wifi"]).optional().describe("Default: the best available") },
         handler: async (a, ctx) => {
           const id = await this.robotId(ctx, a.robot);
-          await this.approve(ctx, "connect", this.label(id), a);
+          await this.approve(ctx, "connect", id, a);
           await mgr.connect(id, { transport: a.transport });
           return this.connectionState(id);
         },
@@ -562,7 +572,7 @@ export class XrpTools {
         input: { robot: robotArg },
         handler: async (a, ctx) => {
           const id = await this.robotId(ctx, a.robot);
-          await this.approve(ctx, "disconnect", this.label(id), a);
+          await this.approve(ctx, "disconnect", id, a);
           await mgr.disconnect(id);
           return this.connectionState(id);
         },
@@ -574,7 +584,7 @@ export class XrpTools {
         input: { robot: robotArg, transport: z.enum(["usb", "bluetooth", "wifi", "auto"]) },
         handler: async (a, ctx) => {
           const id = await this.robotId(ctx, a.robot);
-          await this.approve(ctx, "switch_transport", this.label(id), a);
+          await this.approve(ctx, "switch_transport", id, a);
           await mgr.switch(id, a.transport === "auto" ? null : a.transport);
           return this.connectionState(id);
         },
@@ -586,13 +596,13 @@ export class XrpTools {
           "Set up Wi-Fi on the robot (connected over USB or Bluetooth) and restart it. The robot tests the network first; only 2.4 GHz networks work, enterprise networks (eduroam) do not. Leave out the password to use a network remembered in the student's browser. Do not ask for a password first: this chat is sent to the agent's provider. Needs the robot's page open.",
         input: { robot: robotArg, ssid: z.string().min(1).max(32), password: z.string().max(63).optional().describe('"" for an open network') },
         handler: async (a, ctx) => {
-          const { id, session, label } = await this.target(ctx, a.robot);
+          const { id, session } = await this.target(ctx, a.robot);
           this.requireIdle(session);
           if (this.summary(id)?.connection?.transport === "wifi") {
             throw new ToolError("The robot is connected over Wi-Fi. Switch to USB or Bluetooth first, then set up the new network.");
           }
           const shown = { ssid: a.ssid, ...(a.password === undefined ? {} : { password: "(hidden)" }) };
-          await this.approve(ctx, "configure_wifi", label, shown);
+          await this.approve(ctx, "configure_wifi", id, shown);
           const { ip } = await this.pages.request<{ ip: string }>(id, "configure_wifi", { ssid: a.ssid, password: a.password }, WIFI_SETUP_TIMEOUT_MS);
           return { ip, restarted: true, robot: this.connectionState(id) };
         },
@@ -604,11 +614,11 @@ export class XrpTools {
           "The robot's saved settings: name, wireless mode, Wi-Fi network. Pass name to rename the robot (1-24 lowercase letters, digits and dashes). Needs the robot's page open.",
         input: { robot: robotArg, name: z.string().optional().describe("New name") },
         handler: async (a, ctx) => {
-          const { id, session, label } = await this.target(ctx, a.robot);
+          const { id, session } = await this.target(ctx, a.robot);
           this.requireIdle(session);
           if (a.name !== undefined) {
             if (!isValidName(a.name)) throw new ToolError("A robot name has 1-24 lowercase letters, digits and dashes.");
-            await this.approve(ctx, "robot_settings", label, { name: a.name });
+            await this.approve(ctx, "robot_settings", id, { name: a.name });
           }
           return this.pages.request(id, "robot_settings", { name: a.name }, 30_000);
         },

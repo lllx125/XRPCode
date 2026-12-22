@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentEvent, Chat } from "@xrpcode/core";
-import { ApprovalBroker, APPROVAL_TIMEOUT_MS } from "../../../app/src/agent/approvals";
+import type { AgentEvent, Chat, ExternalApproval } from "@xrpcode/core";
+import { ApprovalBroker, APPROVAL_TIMEOUT_MS, NO_PAGE_TIMEOUT_MS } from "../../../app/src/agent/approvals";
 import { ToolError } from "../../../app/src/agent/robots";
 
 /** In-memory chat policy store. */
@@ -26,12 +26,6 @@ const call = { name: "run_program", args: { path: "/main.py" } };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe("ApprovalBroker", () => {
-  it("lets external CLI calls (no chat id) through", async () => {
-    const { broker, events } = setup();
-    await broker.check(null, call);
-    expect(events).toEqual([]);
-  });
-
   it("asks in an `ask` chat and runs after accept", async () => {
     const { broker, request } = setup();
     const done = broker.check("c1", call);
@@ -60,6 +54,51 @@ describe("ApprovalBroker", () => {
     await broker.check("c1", call);
     expect(events.length).toBe(n);
     expect(events.some((e) => e.type === "approval_resolved")).toBe(true);
+  });
+
+  // An agent outside the website: the robot's page asks (#180).
+  describe("external agents", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    function external(open: boolean) {
+      const pages = { open, shown: [] as ExternalApproval[], isOpen: () => pages.open, showApprovals: (_id: string, p: ExternalApproval[]) => void (pages.shown = p) };
+      const broker = new ApprovalBroker(makeStore(), pages);
+      const cancel = new AbortController();
+      const done = broker.checkExternal({ robotId: "r1", agent: "Claude Code", signal: cancel.signal }, call);
+      done.catch(() => undefined);
+      return { pages, broker, done, cancel };
+    }
+
+    it("asks on the page and runs after accept", async () => {
+      const { pages, broker, done } = external(true);
+      expect(pages.shown).toMatchObject([{ agent: "Claude Code", summary: expect.stringContaining("/main.py") }]);
+      await broker.resolve(pages.shown[0].requestId, "accept");
+      await expect(done).resolves.toBeUndefined();
+      expect(pages.shown).toEqual([]);
+    });
+
+    it("declines after a minute without a page, but keeps waiting on an open one", async () => {
+      const closed = external(false);
+      await vi.advanceTimersByTimeAsync(NO_PAGE_TIMEOUT_MS + 1);
+      await expect(closed.done).rejects.toThrow(/page is not open/);
+
+      const opened = external(false);
+      opened.pages.open = true;
+      await vi.advanceTimersByTimeAsync(NO_PAGE_TIMEOUT_MS + 1);
+      expect(opened.pages.shown).toHaveLength(1);
+      await opened.broker.resolve(opened.pages.shown[0].requestId, "decline");
+      await expect(opened.done).rejects.toThrow(/declined/);
+    });
+
+    it("withdraws the question when the agent gives up", async () => {
+      const { pages, broker, done, cancel } = external(true);
+      const { requestId } = pages.shown[0];
+      cancel.abort();
+      await expect(done).rejects.toThrow(/cancelled/);
+      expect(pages.shown).toEqual([]);
+      await broker.resolve(requestId, "accept"); // too late: nothing happens
+    });
   });
 
   describe("timeout", () => {

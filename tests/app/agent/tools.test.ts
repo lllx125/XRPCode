@@ -78,7 +78,11 @@ async function setup(files: Record<string, string> = {}, folder = "/tmp/ws") {
   const docs = { index: vi.fn(async () => "index"), search: vi.fn(async () => []), read: vi.fn(async () => "page") };
   const dir = mkdtempSync(join(tmpdir(), "tools-"));
   const store = new ChatStore(dir);
-  const approvals = new ApprovalBroker(store);
+  // Calls without a chat ask on the robot's page (#180); this page allows everything at once.
+  const approvals: ApprovalBroker = new ApprovalBroker(store, {
+    isOpen: () => true,
+    showApprovals: (_id, [first]) => void (first && approvals.resolve(first.requestId, "accept")),
+  });
   const pages = new PageBridge();
   const tools = new XrpTools(manager, workspaces, consoleLog, docs as never, approvals, store, pages);
   return { summary, approvals, pages, manager, store, fake, session, tools, uploads, setUpload: (r: SyncResult) => (uploadResult = r), dir };
@@ -292,7 +296,7 @@ describe("page tools and commit_and_push (#189, #191)", () => {
 
   it("sets up Wi-Fi through the page, never over Wi-Fi, and hides the password (#190)", async () => {
     const t = await setup();
-    const asked = vi.spyOn(t.approvals, "check");
+    const asked = vi.spyOn(t.approvals, "checkExternal");
     const requests = openPage(t, () => ({ ip: "10.0.0.5" }));
     const result = await call(t.tools, "configure_wifi", { ssid: "Lab", password: "s3cret-pw" });
     expect(result).toMatchObject({ ip: "10.0.0.5", restarted: true });
@@ -304,7 +308,7 @@ describe("page tools and commit_and_push (#189, #191)", () => {
 
   it("asks only when robot_settings renames (#190)", async () => {
     const t = await setup();
-    const asked = vi.spyOn(t.approvals, "check");
+    const asked = vi.spyOn(t.approvals, "checkExternal");
     openPage(t, () => ({ name: "bob" }));
     await call(t.tools, "robot_settings");
     expect(asked).not.toHaveBeenCalled();

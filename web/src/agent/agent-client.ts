@@ -22,6 +22,16 @@ export class AgentClient {
     return appRequest(`${BASE}/providers/${id}/login`, { method: "POST", json: opts.apiKey ? { apiKey: opts.apiKey } : {}, timeoutMs: 30_000 });
   }
 
+  /** Whether the user's own agent (terminal or app) knows XRPCode's tools (#180). */
+  external(id: AgentProviderId): Promise<{ registered: boolean }> {
+    return appRequest(`${BASE}/providers/${id}/external`, { timeoutMs: 40_000 });
+  }
+
+  /** Adds XRPCode's tools to the user's own agent, or removes them. */
+  setExternal(id: AgentProviderId, registered: boolean): Promise<void> {
+    return appRequest(`${BASE}/providers/${id}/external`, { method: registered ? "POST" : "DELETE", timeoutMs: 100_000 });
+  }
+
   cancelLogin(id: AgentProviderId): Promise<void> {
     return appRequest(`${BASE}/providers/${id}/login/cancel`, { method: "POST" });
   }

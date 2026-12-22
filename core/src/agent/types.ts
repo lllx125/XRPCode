@@ -125,8 +125,20 @@ export interface Chat {
 /** What an agent tool can ask of the open robot page (#189, #191). */
 export type PageAction = "current_page" | "open_page" | "screenshot" | "git_setup" | "configure_wifi" | "robot_settings" | "twin_reload";
 
-/** App → page, over `WS /api/agent/pages/:robotId`. */
-export type AppToPage = { type: "request"; id: string; action: PageAction; args: Record<string, unknown> };
+/** A robot action an agent outside the website (#180) waits for the user to allow. */
+export interface ExternalApproval {
+  requestId: string;
+  /** The program that asks, e.g. "Claude Code". */
+  agent: string;
+  summary: string;
+  /** The tool's arguments as JSON. */
+  detail: string;
+}
+
+/** App → page, over `WS /api/agent/pages/:robotId`. `approvals`: everything that waits now (#180). */
+export type AppToPage =
+  | { type: "request"; id: string; action: PageAction; args: Record<string, unknown> }
+  | { type: "approvals"; pending: ExternalApproval[] };
 
 /** Page → app. `active`: this page was opened or focused; the last active page answers requests. */
 export type PageToApp = { type: "active" } | { type: "reply"; id: string; result?: unknown; error?: string };

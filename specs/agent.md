@@ -37,6 +37,7 @@ Local app (`app/src/agent/`, TypeScript):
 - `app/src/agent/tools.ts` (`XrpTools`: tool table and implementations, shared by MCP and the chat bridge)
 - `app/src/agent/approvals.ts` (`ApprovalBroker`)
 - `app/src/agent/mcp-server.ts` (`createMcpHandler`)
+- `app/src/agent/external.ts` (`ExternalAgents`: registers the MCP server in the user's own agents, #180)
 - `app/src/agent/instructions.md` (system instructions given to chat agents; bundled as text)
 - `app/src/agent/providers/base.ts` (`AgentProvider` interface, `ProviderNotReady`)
 - `app/src/agent/providers/codex.ts` (`CodexProvider`, `CodexRpc`)
@@ -57,6 +58,7 @@ Website (`web/src/agent/`):
 - `web/src/agent/last-chat.ts` (the last opened chat per robot)
 - `web/src/agent/ChatView.tsx` (the messages of one chat), `chat-state.ts` (events → turns), `WorkLog.tsx` (steps, approvals), `Composer.tsx` (input, images, model), `dictation.ts`
 - `web/src/agent/ProviderSetup.tsx` (provider cards and the step-by-step setup; #173)
+- `web/src/agent/ExternalAgent.tsx`, `web/src/agent/ExternalApprovals.tsx` (use the robot tools from an agent outside the website, #180)
 - `web/src/agent/logos.tsx` (provider logo marks; #173)
 
 Tests: `tests/app/agent/*.test.ts` (Vitest `app` project), `tests/web/agent/*.test.tsx`.
@@ -106,6 +108,7 @@ The link between the app and the robot pages open in the browser.
 - `class PageBridge` (messages: `AppToPage` / `PageToApp` in `core/src/agent/types.ts`):
   - `attach(robotId, socket)`: called by `WS /api/agent/pages/:robotId`. The page sends `{type: "active"}` when it opens and whenever its window gets the focus; the last active page of a robot answers the requests. Closing the socket detaches the page and fails its open requests.
   - `isOpen(robotId): boolean`.
+  - `showApprovals(robotId, pending: ExternalApproval[])` (#180): remembers what external agents wait for and sends `{type: "approvals", pending}` (always the whole list) to every page of the robot; a page that attaches later gets a non-empty list at once.
   - `request<T>(robotId, action: PageAction, args?, timeoutMs = 10 000): Promise<T>`: sends `{type: "request", id, action, args}` and waits for `{type: "reply", id, result}` or `{type: "reply", id, error}`. No page open → `ToolError("The robot's page is not open. Ask the student to open the robot on the XRPCode website, on this computer.")`; an error reply → `ToolError(error)`; no answer in time → `ToolError("The robot's page did not answer.")`.
   - Malformed messages are ignored.
 - `PageAction`: `"current_page" | "open_page" | "screenshot" | "git_setup" | "configure_wifi" | "robot_settings" | "twin_reload"`.
@@ -172,13 +175,13 @@ The link between the app and the robot pages open in the browser.
 
 ### app/src/agent/approvals.ts
 
-Robot actions physically move a robot, so chat-panel agents ask the user before each `act` tool (except `stop_program` and `open_page`).
+Robot actions physically move a robot, so every agent asks the user before each `act` tool (except `stop_program` and `open_page`).
 
-- `class ApprovalBroker`
-  - `check(chatId: string | null, call: {name; args}): Promise<void>`:
-    - `chatId` is `null` (an external Codex/Claude Code CLI, no `?chat=`): allowed; those CLIs show their own permission prompts.
+- `class ApprovalBroker(store, pages: ApprovalPages)` (`PageBridge` is the `ApprovalPages`)
+  - `check(chatId: string, call: {name; args}): Promise<void>`:
     - The chat's policy is `"allow_robot_actions"` (the user chose "Allow robot actions for this chat"): allowed.
     - Otherwise: emits an `approval_request` event for that chat (`kind: "robot"`, summary like "Run /drive.py on alice-0c85e", detail = arguments) through `onRequest` and waits for the user's decision (timeout 10 minutes → declined). Declined → `ToolError("The user declined this action.")`.
+  - `checkExternal({robotId, agent, signal?}, call): Promise<void>` (#180), for a call without a chat (the user's own Claude Code, Codex, …): there is no chat to ask in, so the question goes on the robot's page through `pages.showApprovals` and leaves it once settled. Always asks (no "for this chat"). Declined → the same `ToolError`; no page open 60 s after the call (`NO_PAGE_TIMEOUT_MS`; a page opened meanwhile shows the question) → `ToolError` asking to open the robot's page; 10 minutes without an answer → declined; `signal` aborted (the agent closed the request) → withdrawn, so a late "Allow" cannot move the robot.
   - `resolve(requestId, decision: "accept" | "accept_for_chat" | "decline")`: `accept_for_chat` also sets the chat's policy (through `ChatStore.update`).
   - `onRequest(cb)`: the bridge stores and broadcasts the event.
 
@@ -186,11 +189,20 @@ Robot actions physically move a robot, so chat-panel agents ask the user before 
 
 - `MCP_URL = "http://127.0.0.1:" + PORT + "/mcp"` is exported here (moved from the removed `integrations.ts`, #173).
 
-- `createMcpHandler(tools: XrpTools, approvals) -> (req, res, parsedBody) => Promise<void>`: **stateless** Streamable HTTP. For each request:
-  - `chatId` = the `chat` query parameter of `req.url` (or `null`).
+- `createMcpHandler(tools: XrpTools, instructions: string, version) -> (req, res, parsedBody) => Promise<void>`: **stateless** Streamable HTTP. For each request:
+  - `chatId` = the `chat` query parameter of `req.url` (or `null`: an agent outside the website, #180). The tool context also has `agent` (`agentName(user-agent)`: "Claude Code", "Codex", "Antigravity" or "An AI agent") and `signal` (aborted when `res` closes).
   - `server = new McpServer({name: "xrpcode", version}, {instructions: <short text: what the tools do, that the robot's files live in the sync directory of the linked project folder (see `workspace_status`: only files under `syncRoot` are synced; dot files, `README.md`, `AGENTS.md`, `CLAUDE.md` and `.xrpignore` patterns never are) and must be uploaded with upload_files before run_program, and that the robot is slow so avoid polling>})`; every tool of `TOOLS` registered with `server.registerTool(name, {description, inputSchema, annotations: {readOnlyHint: kind === "read", destructiveHint: false, openWorldHint: name.startsWith("docs_")}}, args => handler(args, {chatId}))`; an `ImageResult` becomes `{type: "image", data, mimeType}`; a `ToolError` becomes `{isError: true, content: [{type: "text", text: message}]}`.
   - `transport = new StreamableHTTPServerTransport({sessionIdGenerator: undefined})`, `server.connect(transport)`, `transport.handleRequest(req, res, parsedBody)`; both are closed when `res` closes. Building a server per request is cheap (no I/O) and gives each request its chat id without shared state.
+- `instructions` are sent only when `chatId` is `null` (chat agents have `instructions.md`): `externalInstructions()` from `bridge.ts`.
 - No token: App shell's security hook allows `/mcp` only with a `127.0.0.1`/`localhost` Host header and refuses any request that carries an `Origin` header (web pages cannot reach it; local programs can, which they could already do through the serial port).
+
+### app/src/agent/external.ts (#180)
+
+- `class ExternalAgents(deps: {find(id), run(path, args)})`; `ExternalAgents.create({codexPath})` uses `findCodex` / `findCli` and `runToEnd` (30 s) from the home folder with the user's own environment (never the app's private Claude config).
+  - `registered(id): Promise<boolean>`: `claude mcp get xrpcode` / `codex mcp get xrpcode` exits 0 and prints `MCP_URL`; `agy mcp list` prints `xrpcode`. No CLI → `false`.
+  - `add(id)`: removes an old entry, then `claude mcp add --transport http --scope user xrpcode <MCP_URL>`, `codex mcp add xrpcode --url <MCP_URL>`, `agy mcp add xrpcode <MCP_URL>`.
+  - `remove(id)`: `claude mcp remove --scope user xrpcode`, `codex mcp remove xrpcode`, `agy mcp remove xrpcode`; already gone is fine.
+  - Errors: `400 not_installed`, `502 external_failed` with the end of the command's output.
 
 ### app/src/agent/instructions.md
 
@@ -339,6 +351,7 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 - `class AgentBridge(store, providers: Record<string, AgentProvider>, tools, approvals, workspaces, manager)`:
   - `send(chatId, text, images: ImageUpload[] = [])`: when a turn is running in that chat (#197), interrupts it (repeated every 500 ms until it ended, because a turn that is just starting may miss an interrupt), waits for its cleanup, then starts the new turn; a turn that does not end within 10 s → `HttpError(409, "turn_running")`. Several waiting sends run in the order they came. Images are saved with `ChatStore.saveImage` before the running turn is interrupted. Starts the provider chat lazily: `cwd = await workspaces.path(robotId)` (the linked project folder, i.e. the repo root, whose instruction files are added below; the default folder is created if missing), `instructions` = `instructions.md` filled with the robot's name/slug/model, `SYSTEM_PATHS` and the sync root (from `await workspaces.info(robotId)`: "only files under `<syncRoot>/` are the robot's files"), `mcpUrl = "http://127.0.0.1:27823/mcp?chat=" + chatId`. Emits the `user` event, then runs `provider.send` without awaiting. Every event gets its `at`, is stored (unless transient) and broadcast to the chat's WebSocket subscribers.
   - `projectInstructions(folder) -> string` (#184): "" or a `## Project instructions` section with the root's `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` (missing, empty and identical files left out, each cut at 32 K characters), appended to `instructions` for every agent. Codex also loads `AGENTS.md` itself (harmless duplicate).
+  - `externalInstructions() -> string` (#180): a lead for agents outside the website (`list_robots`, the `robot` argument, `workspace_status` for the folder, upload, approvals on the robot's page, bounded programs), under 2 KB with everything essential because Claude Code cuts MCP instructions there, then `instructions.md` from `## Rules` on.
   - `interrupt(chatId)`, `resolve(requestId, decision)` (routes to `ApprovalBroker` or the provider that issued it), `subscribe(chatId, socket)`.
   - One running turn per chat; several chats may run at once (e.g. one per robot).
   - `close()`: interrupts running turns and closes providers (App shell shutdown).
@@ -348,6 +361,7 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 - `agentRoutes(bridge, providers): FastifyPluginAsync`, registered at `/api/agent`. Errors go through App shell's error handler as `{code, message}` (`409 turn_running`, `404 unknown_chat`, `412 provider_not_ready`).
   - `GET /providers` → `ProviderInfo[]` (Codex, Claude, Antigravity in that order).
   - `POST /providers/:id/install` → `202` (#173): starts `installCodex` / `installAntigravity` (also used for updates); progress is read from `GET /providers`. `400 not_installable` when the provider cannot install or `canInstall` is false.
+  - `GET /providers/:id/external` → `{registered}`; `POST` / `DELETE` (→ `204`) add or remove the MCP server in the user's own agent (`ExternalAgents`, #180).
   - `POST /providers/codex/login` → `{verificationUrl, userCode}` (device code, #173); body `{apiKey}` for API-key sign-in → `{}`. `POST /providers/antigravity/login` → `{}` (the app runs `agy login`, which opens the browser). `POST /providers/:id/login/cancel` → `204`.
   - `POST /providers/claude/api-key` `{apiKey}` → validates and stores (`400 invalid_api_key`); `DELETE /providers/claude/api-key`.
   - `GET /chats?robotId=` → `Chat[]`; `POST /chats` `{robotId, provider, model?}` → `Chat`; `GET /chats/:id` → `{chat, events}`; `PATCH /chats/:id` `{title?, policy?, model?}` (`model: null` = default; it applies from the next turn); `DELETE /chats/:id`.
@@ -360,10 +374,11 @@ One-click installs, so setup never needs a terminal. One job per CLI at a time (
 
 ### web/src/agent/agent-client.ts
 
-- `class AgentClient`: typed wrappers for every route above (#173: `install(id)`, `login(id, {apiKey?})`, `cancelLogin(id)`; the integrations wrappers are removed) through Connection's `appRequest` (errors arrive as `RobotError` with the route's `code`); `models(id)`, `image(chatId, name) -> Uint8Array`, `send(id, text, images?)`; `subscribe(chatId, cb, onOpen?) -> () => void` with `appSocket("/api/agent/chats/{id}/events")` (reconnects every 2 s). Event and chat types come from `core/src/agent/types.ts`.
+- `class AgentClient`: typed wrappers for every route above (#173: `install(id)`, `login(id, {apiKey?})`, `cancelLogin(id)`; the integrations wrappers are removed) through Connection's `appRequest` (errors arrive as `RobotError` with the route's `code`); `external(id)`, `setExternal(id, registered)` (#180); `models(id)`, `image(chatId, name) -> Uint8Array`, `send(id, text, images?)`; `subscribe(chatId, cb, onOpen?) -> () => void` with `appSocket("/api/agent/chats/{id}/events")` (reconnects every 2 s). Event and chat types come from `core/src/agent/types.ts`.
 
 ### web/src/agent/PageBridge.tsx (#189, #191)
 
+- `{type: "approvals", pending}` (#180) is shown by `<ExternalApprovals pending>`: one warning banner per question, "Claude Code wants to: **Run /drive.py on alice-0c85e**", **Decline** / **Allow** (`agentClient.resolve`), the arguments under **Details**. The list is cleared on every (re)connect; the app sends it again.
 - `<PageBridge robotId slug subpage>`: rendered by the robot shell in app mode when the robot's id is known (laptops only, not on phones). Opens `appSocket("/api/agent/pages/<robotId>")`, sends `{type: "active"}` on open and on window `focus`, and answers requests:
   - `current_page`: slug, subpage (`twin` is reported as `robot`), the active Code tab's path (`useCodingStore`, only while the Code page is shown) and `editorSelection()`.
   - `open_page {subpage, file?}`: `navigate(subpageHref(...))`; `robot` is the `twin` route; `file` becomes `?open=<path>`.
@@ -458,6 +473,7 @@ Modeled on WALI's account panel: one click per step, the page checks progress by
   - Codex: ① **Install** — done when `installed && !needsUpdate` (shows "Codex <version> found"); else one button **Install Codex** / **Update Codex** (`agentClient.install("codex")`), while `installing` a spinner "Downloading Codex…", `installError` in red with **Try again**; `canInstall` false → "Install Codex from https://developers.openai.com/codex" link instead. ② **Sign in** — **Sign in with ChatGPT** → `agentClient.login("codex")` → `{verificationUrl, userCode}`: opens `verificationUrl` in a new tab (`window.open` on the click, so popups are allowed) and shows "Enter this code on the OpenAI page:" with the code in large monospace and a **Copy** button, a "Open the sign-in page again" link and **Cancel** (`cancelLogin`); done when `signedIn`. A small link "Use an API key instead" opens the API-key field (password input, **Save**). ③ **Ready** — "Signed in as <account>", **Start chatting** → `onReady("codex")`, and **Sign out** is not offered (Codex manages its own login).
   - Claude: ① **Install** — like Codex, but **Install Claude Code** / **Update Claude Code** (`install("claude")`, "Installing Claude Code…"); done when `installed && !needsUpdate` ("Claude Code <version> found"); `canInstall` false → link to https://docs.anthropic.com/en/docs/claude-code/setup. ② **Add your API key** — explains it is billed by Anthropic to the user, a link **Get a key** (https://console.anthropic.com/settings/keys, new tab), password field, **Save** (validation error inline). ③ **Ready** — key shown as `sk-ant-…1234`, **Remove key**, **Start chatting**.
   - Antigravity: ① **Install** — **Install Antigravity** (`install("antigravity")`, "Installing Antigravity… (about a minute)"); done when `installed`. ② **Sign in** — **Sign in with Google** → `login("antigravity")`: "Finish signing in in the browser window that opened." with **Cancel**; done when `signedIn`. ③ **Ready** — **Start chatting**.
+- Below the steps, when the CLI is installed and new enough: `<ExternalAgent id name>` (#180, `ExternalAgent.tsx`), "Use in the Codex app or terminal" (Claude: "Use Claude Code with your subscription"). Explains that the user then chats in that program, not here, and that the robot's page must stay open because it asks before the robot changes or moves. One button **Add to <name>** / **Remove** with an "Added" chip; a note to start a new session; errors in red.
 - When the selected provider becomes ready while the page shows its steps, step ③ appears; nothing navigates by itself.
 
 ## Tests
@@ -466,9 +482,15 @@ Modeled on WALI's account panel: one click per step, the page checks progress by
 
 - A request reaches the last active page and resolves with its reply; an error reply and a timeout become `ToolError`; no page → `ToolError`; closing the socket fails open requests; replies with unknown ids and malformed messages are ignored.
 
+- `showApprovals` reaches every page and a page that attaches later (#180).
+
+### tests/app/agent/external.test.ts (#180; fake `find` / `run`)
+
+- The exact commands per agent; `registered` needs exit 0 and the current address; a failing `add` is `502` with the output; no CLI → `400 not_installed`; `remove` of a missing entry succeeds.
+
 ### tests/web/agent/page-bridge.test.tsx (#189, #191; `appSocket` mocked)
 
-- Sends `active` on open and focus; `current_page` reports subpage, file and selection; `open_page` navigates (with `?open=`); a failing action answers with `error`; `git_setup` shows the dialog with the message. `configure_wifi` uses the remembered password, restarts, and explains failures; `robot_settings` renames and reads (#190).
+- Sends `active` on open and focus; `current_page` reports subpage, file and selection; `open_page` navigates (with `?open=`); a failing action answers with `error`; `git_setup` shows the dialog with the message. `configure_wifi` uses the remembered password, restarts, and explains failures; `robot_settings` renames and reads (#190). An `approvals` message shows a banner whose buttons call `resolve`; an empty list removes it (#180).
 
 ### tests/app/agent/bundle-esm.test.ts
 

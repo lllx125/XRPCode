@@ -124,7 +124,7 @@ function shared<T>(key: "codex" | "agy" | "claude", start: () => Promise<T>): Pr
 }
 
 /** Runs a command to completion; resolves with its exit code and combined output. */
-function runToEnd(spawn: Spawn, cmd: string, args: string[], opts: SpawnOptions, timeoutMs: number): Promise<{ code: number | null; output: string }> {
+export function runToEnd(spawn: Spawn, cmd: string, args: string[], opts: SpawnOptions, timeoutMs: number): Promise<{ code: number | null; output: string }> {
   return new Promise((resolve) => {
     let output = "";
     const child = spawn(cmd, args, { ...opts, stdio: ["ignore", "pipe", "pipe"] });

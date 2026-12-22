@@ -22,6 +22,8 @@ const client = vi.hoisted(() => ({
   install: vi.fn(),
   login: vi.fn(),
   cancelLogin: vi.fn(),
+  external: vi.fn(),
+  setExternal: vi.fn(),
   saveClaudeKey: vi.fn(),
   deleteClaudeKey: vi.fn(),
 }));
@@ -57,6 +59,8 @@ beforeEach(() => {
   client.chat.mockResolvedValue({ chat, events: [] });
   client.send.mockResolvedValue(undefined);
   client.models.mockResolvedValue([]);
+  client.external.mockResolvedValue({ registered: false });
+  client.setExternal.mockResolvedValue(undefined);
   client.interrupt.mockResolvedValue(undefined);
   client.resolve.mockResolvedValue(undefined);
   client.subscribe.mockImplementation((_id: string, cb: (e: AgentEvent) => void) => {
@@ -70,7 +74,7 @@ describe("AgentChat", () => {
     client.providers.mockResolvedValue(notReady({}));
     mount();
     expect(await screen.findByText("Sign in with ChatGPT")).toBeTruthy();
-    expect(screen.queryByText(/terminal/i)).toBeNull();
+    expect(screen.queryByText(/(open|in) a terminal/i)).toBeNull(); // no step needs one (#173)
   });
 
   it("streams deltas and replaces them with the final message", async () => {
@@ -307,6 +311,17 @@ describe("ProviderSetup", () => {
     fireEvent.change(await screen.findByLabelText("Anthropic API key"), { target: { value: " sk-ant-x " } });
     fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(client.saveClaudeKey).toHaveBeenCalledWith("sk-ant-x"));
+  });
+
+  it("adds the robot tools to the user's own Claude Code (#180)", async () => {
+    client.providers.mockResolvedValue(notReady({}));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /Claude/ }));
+    expect(await screen.findByText("Use Claude Code with your subscription")).toBeTruthy();
+    fireEvent.click(await screen.findByText("Add to Claude Code"));
+    await waitFor(() => expect(client.setExternal).toHaveBeenCalledWith("claude", true));
+    fireEvent.click(await screen.findByText("Remove"));
+    await waitFor(() => expect(client.setExternal).toHaveBeenLastCalledWith("claude", false));
   });
 
   it("a ready provider offers Start chatting", async () => {

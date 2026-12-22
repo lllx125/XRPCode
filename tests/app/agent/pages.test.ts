@@ -31,6 +31,19 @@ describe("PageBridge (#189)", () => {
     expect(await reply).toBe(42);
   });
 
+  it("shows waiting approvals on every page, also one opened later (#180)", () => {
+    const bridge = new PageBridge();
+    const [a, b, c] = [page(), page(), page()];
+    const pending = [{ requestId: "q", agent: "Codex", summary: "s", detail: "{}" }];
+    bridge.attach(ID, a.socket);
+    bridge.showApprovals(ID, pending);
+    bridge.attach(ID, b.socket);
+    bridge.showApprovals(ID, []);
+    bridge.attach(ID, c.socket);
+    const messages = [{ type: "approvals", pending }, { type: "approvals", pending: [] }];
+    expect([a.sent, b.sent, c.sent]).toEqual([messages, messages, []]);
+  });
+
   it("turns errors, silence and closed pages into tool errors", async () => {
     vi.useFakeTimers();
     const bridge = new PageBridge();

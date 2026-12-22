@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +21,8 @@ vi.mock("@/coding/workspace-client", () => ({
 vi.mock("@/coding/repo/RepoDialogs", () => ({
   CommitPushDialog: (p: any) => <div>{`DIALOG ${p.initialSetup} ${p.initialMessage} ${p.folder} ${p.remote}`}</div>,
 }));
+const resolve = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@/agent/agent-client", () => ({ agentClient: { resolve } }));
 vi.mock("@/agent/screenshot", () => ({ takeScreenshot: () => Promise.reject(new Error("no canvas")) }));
 
 const local = vi.hoisted(() => ({
@@ -116,6 +118,17 @@ describe("PageBridge (#189, #191)", () => {
     expect((await ask("configure_wifi", { ssid: "Other" })).error).toMatch(/does not remember/);
     local.setupWifi.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "wifi_failed", status: -3 }));
     expect((await ask("configure_wifi", { ssid: "Lab" })).error).toBe("Wrong Wi-Fi password.");
+  });
+
+  it("asks before an outside agent moves the robot (#180)", async () => {
+    show("code");
+    const push = (pending: unknown[]) => act(() => app.handlers.onMessage(JSON.stringify({ type: "approvals", pending })));
+    push([{ requestId: "q1", agent: "Claude Code", summary: "Run /main.py on alice", detail: "{}" }]);
+    expect(screen.getByRole("alertdialog").textContent).toContain("Claude Code wants to: Run /main.py on alice");
+    fireEvent.click(screen.getByText("Allow"));
+    expect(resolve).toHaveBeenCalledWith("q1", "accept");
+    push([]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("renames and reports the settings (#190)", async () => {

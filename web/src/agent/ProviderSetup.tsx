@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Loader2, Copy, Check, ExternalLink } from "lucide-react";
 import type { LoginStart, ProviderId, ProviderInfo } from "@xrpcode/core";
 import { useTranslation } from "@/site/i18n";
+import { ExternalAgent } from "./ExternalAgent";
 import { StepBadge } from "./StepBadge";
 import { ProviderLogo } from "./logos";
 import { agentClient } from "./agent-client";
@@ -351,6 +352,9 @@ export function ProviderSetup({ initial, providers: known, onReady, onSelect }: 
           </h3>
           <ol className="list-none">{info.id === "codex" ? codexSteps(info) : info.id === "claude" ? claudeSteps(info) : antigravitySteps(info)}</ol>
           {err}
+          {info.installed && !info.needsUpdate && (
+            <ExternalAgent key={info.id} id={info.id} name={info.id === "claude" ? "Claude Code" : NAMES[info.id]} />
+          )}
         </div>
       )}
     </div>

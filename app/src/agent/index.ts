@@ -2,7 +2,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { FastifyPluginAsync } from "fastify";
 import { ApprovalBroker } from "./approvals.js";
-import { AgentBridge } from "./bridge.js";
+import { AgentBridge, externalInstructions } from "./bridge.js";
+import { ExternalAgents } from "./external.js";
 import { agentRoutes } from "./api.js";
 import { ChatStore } from "./chats.js";
 import { ConsoleLog } from "./console-log.js";
@@ -38,8 +39,8 @@ export function createAgent(deps: AgentDeps): AgentModule {
   const version = deps.version ?? "0.1.0";
 
   const store = new ChatStore();
-  const approvals = new ApprovalBroker(store);
   const pages = new PageBridge();
+  const approvals = new ApprovalBroker(store, pages);
   const tools = new XrpTools(manager, workspaces, new ConsoleLog(manager), new DocsClient(WEBSITE_ORIGIN), approvals, store, pages);
   const providers = {
     codex: CodexProvider.create(deps.settings, version),
@@ -49,8 +50,8 @@ export function createAgent(deps: AgentDeps): AgentModule {
   const bridge = new AgentBridge(store, providers, approvals, workspaces, manager);
 
   return {
-    routes: agentRoutes({ bridge, store, providers, pages }),
-    mcpHandler: createMcpHandler(tools, approvals, version),
+    routes: agentRoutes({ bridge, store, providers, pages, external: ExternalAgents.create(deps.settings) }),
+    mcpHandler: createMcpHandler(tools, externalInstructions(), version),
     close: () => bridge.close(),
   };
 }

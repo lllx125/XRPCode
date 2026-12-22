@@ -1,6 +1,6 @@
 // The robot page's side of the app's PageBridge (#189, #191): answers what agent tools ask
 // about the page (open tab, file, selection, picture) and opens tabs and dialogs for them.
-import type { AppToPage, PageToApp } from "@xrpcode/core";
+import type { AppToPage, ExternalApproval, PageToApp } from "@xrpcode/core";
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { editorSelection } from "@/coding/editor-selection";
@@ -16,6 +16,7 @@ import { subpageHref, type SubpageId } from "@/site/routes";
 import { requestTwinReload } from "@/twin/reload";
 import { readConfig, setName, wirelessMode } from "@/xrp-local/robot-config";
 import { setupWifi, wifiFailureReason, type WifiFailedError } from "@/xrp-local/wifi";
+import { ExternalApprovals } from "./ExternalApprovals";
 import { takeScreenshot } from "./screenshot";
 
 const CommitPushDialog = lazy(() => import("@/coding/repo/RepoDialogs").then((m) => ({ default: m.CommitPushDialog })));
@@ -35,6 +36,8 @@ export interface PageBridgeProps {
   subpage: string;
 }
 
+type PageRequest = Extract<AppToPage, { type: "request" }>;
+
 /** The dialog an unfinished `commit_and_push` opens. */
 interface PushDialog {
   setup: GitSetup;
@@ -48,6 +51,9 @@ export function PageBridge({ robotId, slug, subpage }: PageBridgeProps) {
   const { session } = useCurrentRobot();
   const { reconnect } = useConnection();
   const [push, setPush] = useState<PushDialog | null>(null);
+
+  /** What agents outside the website wait for (#180). */
+  const [approvals, setApprovals] = useState<ExternalApproval[]>([]);
 
   const requireSession = () => {
     if (!session) throw new Error("The robot is disconnected; ask the student to reconnect it.");
@@ -75,7 +81,7 @@ export function PageBridge({ robotId, slug, subpage }: PageBridgeProps) {
     return { ip };
   };
 
-  const answer = async ({ action, args }: AppToPage): Promise<unknown> => {
+  const answer = async ({ action, args }: PageRequest): Promise<unknown> => {
     switch (action) {
       case "current_page": {
         const onCode = subpage === "code";
@@ -128,9 +134,13 @@ export function PageBridge({ robotId, slug, subpage }: PageBridgeProps) {
     const send = (message: PageToApp) => socket.send(JSON.stringify(message));
     const active = () => send({ type: "active" });
     const socket = appSocket(`/api/agent/pages/${robotId}`, {
-      onOpen: active,
+      onOpen: () => {
+        setApprovals([]); // the app sends the current list, if any, after every (re)connect
+        active();
+      },
       onMessage: (data) => {
         const request = JSON.parse(String(data)) as AppToPage;
+        if (request.type === "approvals") setApprovals(request.pending);
         if (request.type !== "request") return;
         latest.current(request).then(
           (result) => send({ type: "reply", id: request.id, result }),
@@ -145,19 +155,23 @@ export function PageBridge({ robotId, slug, subpage }: PageBridgeProps) {
     };
   }, [robotId]);
 
-  if (!push) return null;
+  const banners = <ExternalApprovals pending={approvals} />;
+  if (!push) return banners;
   const close = () => setPush(null);
   return (
-    <Suspense fallback={null}>
-      <CommitPushDialog
-        robotId={robotId}
-        folder={push.folder}
-        remote={push.remote}
-        initialSetup={push.setup}
-        initialMessage={push.message}
-        onDone={close}
-        onClose={close}
-      />
-    </Suspense>
+    <>
+      {banners}
+      <Suspense fallback={null}>
+        <CommitPushDialog
+          robotId={robotId}
+          folder={push.folder}
+          remote={push.remote}
+          initialSetup={push.setup}
+          initialMessage={push.message}
+          onDone={close}
+          onClose={close}
+        />
+      </Suspense>
+    </>
   );
 }
